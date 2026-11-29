@@ -2651,6 +2651,22 @@ mod tests {
     }
 
     #[test]
+    fn mouse_back_and_forward_encode_as_buttons_8_and_9() {
+        let mut vt = Vt::new(80, 2);
+        let size = (80, 2, 10.0, 20.0);
+        let (back, forward) = (Some(GHOSTTY_MOUSE_BUTTON_EIGHT), Some(GHOSTTY_MOUSE_BUTTON_NINE));
+        vt.write(b"\x1b[?1000h\x1b[?1006h");
+        assert_eq!(vt.encode_mouse(GHOSTTY_MOUSE_ACTION_PRESS, back, 0, 15.0, 5.0, size, true), b"\x1b[<128;2;1M");
+        assert_eq!(vt.encode_mouse(GHOSTTY_MOUSE_ACTION_RELEASE, back, 0, 15.0, 5.0, size, false), b"\x1b[<128;2;1m");
+        assert_eq!(vt.encode_mouse(GHOSTTY_MOUSE_ACTION_PRESS, forward, 0, 15.0, 5.0, size, true), b"\x1b[<129;2;1M");
+        assert_eq!(vt.encode_mouse(GHOSTTY_MOUSE_ACTION_RELEASE, forward, 0, 15.0, 5.0, size, false), b"\x1b[<129;2;1m");
+        // Without mouse reporting nothing is sent.
+        let mut plain = Vt::new(80, 2);
+        assert!(!plain.mouse_tracking());
+        assert!(plain.encode_mouse(GHOSTTY_MOUSE_ACTION_PRESS, back, 0, 15.0, 5.0, size, true).is_empty());
+    }
+
+    #[test]
     fn mouse_hover_tracks_only_changed_cells_and_respects_button_mode() {
         let mut vt = Vt::new(80, 2);
         let size = (80, 2, 10.0, 20.0);
