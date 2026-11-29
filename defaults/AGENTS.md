@@ -272,7 +272,8 @@ Properties any node can have:
 - Root only: `"titlebar": "none"` hides the system title bar so the layout
   draws its own (a bar mod in a `window_drag` block). macOS keeps its window
   buttons over the layout at `"traffic_lights": [x, y]` (px); leave them
-  room. Where the system draws no buttons (`window().buttons`, Linux and
+  room, or hide them with `"window_buttons": false` (`window().buttons_hidden`).
+  Where the system draws no buttons (`window().buttons`, Linux and
   Windows), the bar draws them with `window.minimize`, `window.maximize`, `window.close`.
   Windows' shipped tab bar and system strip use vector window icons, with a
   restore icon when maximized, rather than font glyphs.

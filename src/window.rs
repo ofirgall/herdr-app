@@ -36,7 +36,7 @@ const HANDLE: f32 = 6.0;
 const TRAFFIC_LIGHT_WIDTH: f32 = 64.0;
 
 fn traffic_light_divider_inset(n: &Node, axis: Axis, index: usize, macos: bool, zoom: f32) -> f32 {
-    if !macos || axis != Axis::Row || n.titlebar != Some(crate::layout::Titlebar::Layout) {
+    if !macos || axis != Axis::Row || n.titlebar != Some(crate::layout::Titlebar::Layout) || n.window_buttons == Some(false) {
         return 0.0;
     }
     let Some([x, _]) = n.traffic_lights else { return 0.0 };
@@ -472,7 +472,7 @@ pub struct AppWindow {
     pointer: Point<Pixels>,
     /// Where a press on a `window_drag` node started, until it moves the window.
     drag_from: Option<Point<Pixels>>,
-    titlebar_applied: Option<(crate::layout::Titlebar, Option<[f32; 2]>)>,
+    titlebar_applied: Option<(crate::layout::Titlebar, Option<[f32; 2]>, bool)>,
     blur_applied: bool,
     focused_pane: Option<String>,
     /// The mod block holding the keyboard for directional navigation.

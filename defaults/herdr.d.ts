@@ -330,6 +330,8 @@ export function window(): {
   platform: "linux" | "macos" | "windows";
   titlebar: "system" | "none";
   buttons: boolean;
+  /** macOS: the layout hid the window buttons (`"window_buttons": false`); leave them no room. */
+  buttons_hidden?: boolean;
   maximized: boolean;
   fullscreen: boolean;
   active: boolean;
