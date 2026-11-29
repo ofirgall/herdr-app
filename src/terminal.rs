@@ -287,6 +287,17 @@ fn device_cell(cell: Size<Pixels>, scale: f32) -> (u32, u32) {
     (px(cell.width), px(cell.height))
 }
 
+/// The terminal's number for a pointer button; mouse back and forward are 8 and 9.
+fn ghostty_button(button: MouseButton) -> GhosttyMouseButton {
+    match button {
+        MouseButton::Left => GHOSTTY_MOUSE_BUTTON_LEFT,
+        MouseButton::Right => GHOSTTY_MOUSE_BUTTON_RIGHT,
+        MouseButton::Middle => GHOSTTY_MOUSE_BUTTON_MIDDLE,
+        MouseButton::Navigate(NavigationDirection::Back) => GHOSTTY_MOUSE_BUTTON_EIGHT,
+        MouseButton::Navigate(NavigationDirection::Forward) => GHOSTTY_MOUSE_BUTTON_NINE,
+    }
+}
+
 // Held-button events belong to the pane that received the press.
 fn track_mouse_button(buttons: &mut Vec<MouseButton>, action: GhosttyMouseAction, button: Option<MouseButton>) -> bool {
     if let Some(button) = button {
@@ -1165,12 +1176,7 @@ impl TerminalView {
         if !g.vt.mouse_tracking() || mods.shift {
             return false;
         }
-        let b = button.map(|b| match b {
-            MouseButton::Left => GHOSTTY_MOUSE_BUTTON_LEFT,
-            MouseButton::Right => GHOSTTY_MOUSE_BUTTON_RIGHT,
-            MouseButton::Middle => GHOSTTY_MOUSE_BUTTON_MIDDLE,
-            _ => GHOSTTY_MOUSE_BUTTON_UNKNOWN,
-        });
+        let b = button.map(ghostty_button);
         let ((x, y), size) = mouse_at(&g, pos);
         let any = !g.buttons_down.is_empty();
         let bytes = g.vt.encode_mouse(action, b, mouse_mods(mods), x, y, size, any);
@@ -2753,16 +2759,24 @@ impl Render for TerminalView {
                     cx.emit(TerminalEvent::ContextMenu(ev.position));
                 }
             }))
-            .on_mouse_down(MouseButton::Middle, cx.listener(|this, ev: &MouseDownEvent, _, _cx| {
+            // Back and forward only reach programs that track the mouse.
+            .on_mouse_down(MouseButton::Navigate(NavigationDirection::Back), cx.listener(|this, ev: &MouseDownEvent, _, _| {
+                this.mouse(GHOSTTY_MOUSE_ACTION_PRESS, Some(ev.button), ev.position, ev.modifiers);
+            }))
+            .on_mouse_down(MouseButton::Navigate(NavigationDirection::Forward), cx.listener(|this, ev: &MouseDownEvent, _, _| {
+                this.mouse(GHOSTTY_MOUSE_ACTION_PRESS, Some(ev.button), ev.position, ev.modifiers);
+            }))
+            .on_mouse_down(MouseButton::Middle, cx.listener(|this, ev: &MouseDownEvent, window, cx| {
+                this.focus.focus(window, cx);
                 if !this.mouse(GHOSTTY_MOUSE_ACTION_PRESS, Some(ev.button), ev.position, ev.modifiers) {
                     // macOS has no PRIMARY selection, so an unclaimed middle-click does nothing.
                     #[cfg(target_os = "linux")]
-                    if let Some(text) = _cx.read_from_primary().and_then(|item| item.text()).filter(|text| !text.is_empty()) {
+                    if let Some(text) = cx.read_from_primary().and_then(|item| item.text()).filter(|text| !text.is_empty()) {
                         let bytes = this.grid.borrow().vt.paste_bytes(&text);
                         this.send(&bytes);
                     }
                     #[cfg(target_os = "windows")]
-                    this.paste(_cx);
+                    this.paste(cx);
                 }
             }))
             .on_mouse_move(cx.listener(|this, ev: &MouseMoveEvent, _, cx| {
@@ -3208,6 +3222,32 @@ mod tests {
             cx.simulate_mouse_up(end, MouseButton::Left, Modifiers::default());
             assert!(!root.read_with(cx, |root, cx| root.text.read(cx).selected_text()).is_empty());
         }
+    }
+
+    #[gpui::test]
+    fn middle_click_focuses_an_unfocused_pane(cx: &mut gpui::TestAppContext) {
+        use gpui::*;
+
+        struct Root(Entity<super::TerminalView>, Entity<super::TerminalView>);
+        impl Render for Root {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                div().size_full().flex().child(div().w(px(200.)).h(px(100.)).child(self.0.clone())).child(div().w(px(200.)).h(px(100.)).child(self.1.clone()))
+            }
+        }
+
+        cx.update(gpui_base::init);
+        let (root, cx) = cx.add_window_view(|_, cx| Root(
+            cx.new(|cx| super::TerminalView::attach(crate::hc::offline(), "a".into(), (20, 5), cx)),
+            cx.new(|cx| super::TerminalView::attach(crate::hc::offline(), "b".into(), (20, 5), cx)),
+        ));
+        cx.run_until_parked();
+        let (a, b) = root.read_with(cx, |root, cx| (root.0.read(cx).focus.clone(), root.1.read(cx).focus.clone()));
+        cx.update(|window, cx| a.focus(window, cx));
+        assert!(cx.update(|window, _| a.is_focused(window) && !b.is_focused(window)));
+        let at = point(px(250.), px(50.));
+        cx.simulate_mouse_down(at, MouseButton::Middle, Modifiers::default());
+        cx.simulate_mouse_up(at, MouseButton::Middle, Modifiers::default());
+        assert!(cx.update(|window, _| b.is_focused(window) && !a.is_focused(window)));
     }
 
     #[gpui::test]
@@ -3955,6 +3995,14 @@ mod tests {
         assert!(!track_mouse_button(&mut buttons, GHOSTTY_MOUSE_ACTION_MOTION, left));
         assert!(!track_mouse_button(&mut buttons, GHOSTTY_MOUSE_ACTION_RELEASE, left));
         assert!(track_mouse_button(&mut buttons, GHOSTTY_MOUSE_ACTION_MOTION, None));
+    }
+
+    #[test]
+    fn pointer_buttons_map_to_ghostty_buttons() {
+        use super::*;
+        assert_eq!(ghostty_button(MouseButton::Navigate(NavigationDirection::Back)), GHOSTTY_MOUSE_BUTTON_EIGHT);
+        assert_eq!(ghostty_button(MouseButton::Navigate(NavigationDirection::Forward)), GHOSTTY_MOUSE_BUTTON_NINE);
+        assert_eq!(ghostty_button(MouseButton::Middle), GHOSTTY_MOUSE_BUTTON_MIDDLE);
     }
 
     #[test]
