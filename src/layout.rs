@@ -411,6 +411,10 @@ pub struct Node {
     /// Root only, macOS with `"titlebar": "none"`: where the window buttons sit, px `[x, y]`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub traffic_lights: Option<[f32; 2]>,
+    /// Root only, macOS with `"titlebar": "none"`: `false` hides the window buttons
+    /// (the window still resizes from its edges and moves from `window_drag` nodes).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub window_buttons: Option<bool>,
     /// Root only: a picture of the layout for the settings screen (svg or png,
     /// relative to the app's folder: `layouts/<name>.svg`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -465,6 +469,7 @@ impl Node {
             floating: Vec::new(),
             titlebar: None,
             traffic_lights: None,
+            window_buttons: None,
             preview: None,
             terminal_menu: None,
             link_handlers: Vec::new(),

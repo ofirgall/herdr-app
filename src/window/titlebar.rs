@@ -38,9 +38,14 @@ impl AppWindow {
         self.chrome.titlebar.unwrap_or_default()
     }
 
+    /// macOS: the layout draws its own title bar and asked for no window buttons.
+    pub(super) fn buttons_hidden(&self) -> bool {
+        cfg!(target_os = "macos") && self.titlebar() == Titlebar::Layout && self.chrome.window_buttons == Some(false)
+    }
+
     /// Makes the window match the shown layout's title bar. Cheap; runs on every render.
     pub(super) fn apply_titlebar(&mut self, window: &mut Window) {
-        let want = (self.titlebar(), self.chrome.traffic_lights);
+        let want = (self.titlebar(), self.chrome.traffic_lights, self.buttons_hidden());
         if self.titlebar_applied == Some(want) {
             return;
         }
@@ -50,10 +55,11 @@ impl AppWindow {
         #[cfg(target_os = "macos")]
         {
             let [x, y] = match want {
-                (Titlebar::Layout, Some(at)) => at,
+                (Titlebar::Layout, Some(at), _) => at,
                 _ => MAC_LIGHTS,
             };
             window.set_traffic_light_position(point(px(x), px(y)));
+            mac::hide_buttons(window, want.2);
         }
         #[cfg(not(any(target_os = "macos", windows)))]
         window.request_decorations(match want.0 {
@@ -91,6 +97,9 @@ impl AppWindow {
             "platform": platform,
             "titlebar": if self.titlebar() == Titlebar::Layout { "none" } else { "system" },
             "buttons": buttons,
+            // macOS: the layout hid the window buttons (`"window_buttons": false`), so a bar
+            // need not leave them room.
+            "buttons_hidden": self.buttons_hidden(),
             "maximized": window.is_maximized(),
             "fullscreen": window.is_fullscreen(),
             "active": self.window_active,
@@ -220,6 +229,27 @@ impl AppWindow {
             #[cfg(not(windows))]
             "window.maximize" => window.zoom_window(),
             _ => {}
+        }
+    }
+}
+
+#[cfg(target_os = "macos")]
+mod mac {
+    use super::*;
+    use objc2_app_kit::{NSView, NSWindowButton};
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+
+    /// Hides or shows the close, minimize and zoom buttons. GPUI only moves them.
+    pub(super) fn hide_buttons(window: &Window, hidden: bool) {
+        let Ok(handle) = HasWindowHandle::window_handle(window) else { return };
+        let RawWindowHandle::AppKit(h) = handle.as_raw() else { return };
+        // SAFETY: GPUI's content view, alive while the window is; this runs on the main thread.
+        let view: &NSView = unsafe { h.ns_view.cast().as_ref() };
+        let Some(ns_window) = view.window() else { return };
+        for kind in [NSWindowButton::CloseButton, NSWindowButton::MiniaturizeButton, NSWindowButton::ZoomButton] {
+            if let Some(button) = ns_window.standardWindowButton(kind) {
+                button.setHidden(hidden);
+            }
         }
     }
 }

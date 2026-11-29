@@ -618,12 +618,12 @@ fn a_described_mod_leaves_no_folder_behind(cx: &mut TestAppContext) {
 fn brand_leaves_room_for_macos_traffic_lights_only_outside_full_screen(cx: &mut TestAppContext) {
     cx.update(herdr_shell::init);
     let staged = Staged::new();
-    for (fullscreen, inset) in [(false, true), (true, false)] {
+    for (fullscreen, hidden, inset) in [(false, false, true), (true, false, false), (false, true, false)] {
         let mut values = fixture(true, props(), updates("current", "current"));
-        values.insert("window".into(), json!({"platform":"macos","titlebar":"none","fullscreen":fullscreen,"buttons":false}));
+        values.insert("window".into(), json!({"platform":"macos","titlebar":"none","fullscreen":fullscreen,"buttons":false,"buttons_hidden":hidden}));
         let tree = describe_with_values(cx, &staged, "mods/workspace-chrome", values, None).unwrap();
         let root = tree.lines().next().unwrap();
-        assert_eq!(root.contains(".pl[Number(76.0)]"), inset, "fullscreen={fullscreen}: {tree}");
+        assert_eq!(root.contains(".pl[Number(76.0)]"), inset, "fullscreen={fullscreen} hidden={hidden}: {tree}");
     }
 }
 
@@ -657,6 +657,17 @@ fn tabs_leave_room_for_macos_traffic_lights(cx: &mut TestAppContext) {
         assert!(root.contains(&format!(".pl[Number({expected}.0)]")), "{platform}/{titlebar}/{fullscreen}/{width}/{lights}: {tree}");
         assert!(tree.contains("tab-tab1"), "first tab must remain visible: {tree}");
     }
+}
+
+#[gpui::test]
+fn tabs_leave_no_room_for_hidden_macos_window_buttons(cx: &mut TestAppContext) {
+    cx.update(herdr_shell::init);
+    let staged = Staged::new();
+    let mut values = fixture(true, props(), updates("current", "current"));
+    values.insert("window".into(), json!({"platform":"macos","titlebar":"none","fullscreen":false,"buttons":false,"buttons_hidden":true}));
+    values.get_mut("layout").unwrap()["children"][0]["size"]["px"] = json!(44);
+    let tree = describe_with_values(cx, &staged, "mods/tabs", values, None).unwrap();
+    assert!(tree.lines().next().unwrap().contains(".pl[Number(10.0)]"), "{tree}");
 }
 
 #[gpui::test]
