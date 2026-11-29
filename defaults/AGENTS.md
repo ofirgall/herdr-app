@@ -251,6 +251,14 @@ Properties any node can have:
   the home folder), `border` (`{ "width": 1, "color": "border" }`), `radius`,
   `shadow` (`"sm" | "md" | "lg"`), `focus` (`{ "border": {...} }` when the
   focused pane is inside).
+- Containers can round their outer corners with `"corners": { "radii": [11, 11, 11, 11], "outside": "chrome" }`.
+  Give four nonnegative radii in px, in top-left, top-right, bottom-right, bottom-left order.
+  Zoom scales them, and each stops at half the container's shorter side.
+  `outside` is the solid color of the surface behind all four corners. Unknown or
+  translucent colors and windows with blur enabled leave the corners as drawn
+  without this field. Descendant corner declarations inside an active one are
+  ignored. Square pane frames follow the curve where they cross it.
+  Leave controls inset because hit testing still uses rectangular bounds.
 - `padding`: space inside the node's edge, px: `16` or `[vertical, horizontal]`.
 - row/column: `gap` (px between children), `divider` (`{ "width": 1, "color": "border" }`),
   `resizable` (default true: drag the boundary). This applies to that row/column only.
