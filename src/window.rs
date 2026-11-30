@@ -4633,6 +4633,17 @@ impl AppWindow {
             // glass layout's transparent `background` would make the veil vanish.
             body = body.child(div().absolute().inset_0().bg(crate::terminal::hsla(crate::vt::theme().bg).opacity(v)));
         }
+        if let Some(l) = frame.edge_focus(on) {
+            let edges = self.model.active_tab().and_then(|t| t.shown().shared_edges(&n.id)).unwrap_or_default();
+            let w = settings::z(l.width);
+            let bar = || div().absolute().bg(c(&l.color));
+            // Over the terminal, without listeners: clicks still reach it.
+            body = body
+                .when(edges.top, |b| b.child(bar().top_0().left_0().right_0().h(w)))
+                .when(edges.bottom, |b| b.child(bar().bottom_0().left_0().right_0().h(w)))
+                .when(edges.left, |b| b.child(bar().top_0().bottom_0().left_0().w(w)))
+                .when(edges.right, |b| b.child(bar().top_0().bottom_0().right_0().w(w)));
+        }
         let Some(h) = &f.header else { return el.child(body).into_any_element() };
         let head = div().flex_none().h(settings::z(pane_size::header_height(h))).w_full().flex()
             .child(self.render_slot(&format!("{}#frame", n.id), cx));

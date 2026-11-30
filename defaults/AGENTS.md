@@ -435,7 +435,9 @@ The tab block says how each pane of the shown tab is wrapped:
   Set `"focus_lone": false` in the pane frame to keep the regular border
   when the tab has one pane or a pane is zoomed. The header and the rest
   of the frame still show. By default the focus line shows whenever a
-  framed pane has the keyboard.
+  framed pane has the keyboard. `"focus_edges": "shared"` draws the focus
+  line only on the sides that face another pane (as the TUI does), over
+  the pane's edge, so focusing never resizes the terminal.
 - Each layout has its own, so one can stay bare while another makes
   every pane a card.
 
