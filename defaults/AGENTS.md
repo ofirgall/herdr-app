@@ -879,6 +879,12 @@ What's about the user, never a look:
   pane's right edge (default `true`). It shows only when the pane has
   scrollback — never on the alternate screen (editors, pagers) — and
   drags to move through it.
+- `cursor_trail`: when the focused terminal's cursor jumps (a new line, a
+  clear, an editor moving it), a trail in the cursor's color stretches from
+  where it was and shrinks into it over this many ms, leading edge first
+  (like Neovide, or Ghostty's `cursor_warp` shader). `0` (default) turns it
+  off; up to `1000`. Moves of a cell or so (typing) draw none, and none
+  draws while the system asks for reduced motion.
 - `telemetry`: `false` stops anonymous usage data and deletes what wasn't
   sent (on when absent; Settings → Privacy shows each report word for
   word, and `telemetry()` in mods). Once a day the app sends counts:
