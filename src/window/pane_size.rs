@@ -2,7 +2,7 @@
 //! Layout metrics are shared with the renderer; normal resize still handles pixel rounding.
 
 use super::*;
-use crate::layout::Header;
+use crate::layout::{FocusEdges, Header};
 
 pub(super) fn node_border(n: &Node, focused: bool) -> Option<&Line> {
     n.focus.as_ref().filter(|_| focused).and_then(|f| f.border.as_ref()).or(n.border.as_ref())
@@ -27,12 +27,22 @@ impl<'a> TabFrame<'a> {
         })
     }
 
+    /// The pane's full border (what sizes it).
     pub(super) fn border(self, focused: bool) -> Option<&'a Line> {
-        if focused && self.show_focus {
+        if focused && self.show_focus && !self.shared_edges() {
             self.style.focus.as_ref().or(self.style.border.as_ref())
         } else {
             self.style.border.as_ref()
         }
+    }
+
+    /// The focus line drawn only on the edges a focused pane shares with others.
+    pub(super) fn edge_focus(self, focused: bool) -> Option<&'a Line> {
+        (focused && self.show_focus && self.shared_edges()).then_some(self.style.focus.as_ref()).flatten()
+    }
+
+    fn shared_edges(self) -> bool {
+        self.style.focus_edges == Some(FocusEdges::Shared)
     }
 }
 
@@ -214,6 +224,29 @@ mod tests {
         let frame = TabFrame::new(&style, 2, tab.shown()).unwrap();
         assert_eq!(frame.border(true).unwrap().color, "accent");
         assert_eq!(inner(tab.shown(), frame), gpui::size(px(94.), px(74.)));
+    }
+
+    #[test]
+    fn a_shared_edge_focus_line_never_resizes_the_pane() {
+        let style: PaneFrame = serde_json::from_value(json!({
+            "focus_edges": "shared",
+            "focus_lone": false,
+            "focus": { "width": 3, "color": "accent" }
+        })).unwrap();
+        let mut tab = Tab::new("tab", "", "a", "t1");
+        let other = Node::block("b", Content::Terminal { terminal: "t2".into() });
+        assert!(tab.root.split("a", Axis::Row, other, "row".into()));
+        let focused = HashSet::from(["a".into()]);
+        let size = gpui::size(px(100.), px(80.));
+
+        let frame = TabFrame::new(&style, 2, tab.shown()).unwrap();
+        assert!(frame.border(true).is_none());
+        assert_eq!(frame.edge_focus(true).unwrap().color, "accent");
+        assert!(frame.edge_focus(false).is_none());
+        assert_eq!(pane_size(tab.shown(), size, "a", Some(frame), &focused, 1.).unwrap(), gpui::size(px(50.), px(80.)));
+
+        tab.zoomed = Some("a".into());
+        assert!(TabFrame::new(&style, 2, tab.shown()).unwrap().edge_focus(true).is_none());
     }
 }
 

@@ -304,6 +304,11 @@ pub struct PaneFrame {
     /// Whether to draw the focus line when the tab has one pane or is zoomed (default: true).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub focus_lone: Option<bool>,
+    /// Where the focus line goes: `all` of the pane's edges (default), or
+    /// only the `shared` ones that face another pane of the tab, drawn over
+    /// the pane so focus never resizes it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub focus_edges: Option<FocusEdges>,
     /// How much a pane fades while another pane of its tab is selected, 0 to
     /// 1: the terminal's background colour painted over it at that opacity.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -316,6 +321,23 @@ pub struct PaneFrame {
     /// Frame a tab's only pane too (default: only when it's split).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub lone: bool,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum FocusEdges {
+    #[default]
+    All,
+    Shared,
+}
+
+/// Which sides of a node face a sibling: top, right, bottom, left.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Edges {
+    pub top: bool,
+    pub right: bool,
+    pub bottom: bool,
+    pub left: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -596,6 +618,23 @@ impl Node {
             p.insert(0, self.id.clone());
             p
         })
+    }
+
+    /// The sides of `id` that touch a shown sibling somewhere up the tree,
+    /// so a line drawn there separates it from another pane, not the tab's edge.
+    pub fn shared_edges(&self, id: &str) -> Option<Edges> {
+        if self.id == id {
+            return Some(Edges::default());
+        }
+        let shown: Vec<&Node> = self.children().iter().filter(|c| !c.hidden).collect();
+        let (i, mut edges) = shown.iter().enumerate().find_map(|(i, c)| Some((i, c.shared_edges(id)?)))?;
+        let (first, last) = (i > 0, i + 1 < shown.len());
+        match self.axis() {
+            Some(Axis::Row) => (edges.left, edges.right) = (edges.left || first, edges.right || last),
+            Some(Axis::Column) => (edges.top, edges.bottom) = (edges.top || first, edges.bottom || last),
+            None => {}
+        }
+        Some(edges)
     }
 
     pub fn parent_of(&self, id: &str) -> Option<&Node> {
@@ -904,6 +943,23 @@ mod tests {
         assert!(n.split("c", Axis::Column, term("d"), "c1".into()));
         assert_eq!(n.find("c1").map(|c| c.children().iter().map(|x| x.id.clone()).collect::<Vec<_>>()), Some(vec!["c".into(), "d".into()]));
         assert_eq!(n.terminals().iter().map(|t| t.id.as_str()).collect::<Vec<_>>(), ["a", "b", "c", "d"]);
+    }
+
+    #[test]
+    fn shared_edges_face_shown_siblings_only() {
+        let mut n = Node::new("tab", Kind::Stack { children: vec![term("a")], active: None, header: None });
+        assert_eq!(n.shared_edges("a"), Some(Edges::default()));
+        assert!(n.split("a", Axis::Row, term("b"), "r1".into()));
+        assert!(n.split("b", Axis::Row, term("c"), "unused".into()));
+        assert!(n.split("b", Axis::Column, term("d"), "c1".into()));
+        let e = |top, right, bottom, left| Some(Edges { top, right, bottom, left });
+        assert_eq!(n.shared_edges("a"), e(false, true, false, false));
+        assert_eq!(n.shared_edges("b"), e(false, true, true, true));
+        assert_eq!(n.shared_edges("d"), e(true, true, false, true));
+        assert_eq!(n.shared_edges("c"), e(false, false, false, true));
+        n.find_mut("c").unwrap().hidden = true;
+        assert_eq!(n.shared_edges("d"), e(true, false, false, true));
+        assert_eq!(n.shared_edges("nope"), None);
     }
 
     #[test]
