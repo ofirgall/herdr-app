@@ -198,6 +198,9 @@ pub struct Look {
     /// Wheel and trackpad scroll multiplier, 0.1..5.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub terminal_scroll_speed: Option<f32>,
+    /// The same for programs that take the wheel, 0.1..5.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub terminal_tui_scroll_speed: Option<f32>,
     /// The mods' font.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ui_font: Option<String>,
