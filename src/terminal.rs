@@ -2376,6 +2376,87 @@ fn padding_runs(frame: &vt::Frame, base: Option<Rgb>, mut paint: impl FnMut(Grid
     }
 }
 
+thread_local! {
+    /// The cursor trail (`cursor_trail`): the window it's in, where the focused terminal's
+    /// cursor was and the jump being drawn, and the cursor's color. One per window so a jump
+    /// between panes is a jump too.
+    static TRAIL: RefCell<(Option<u64>, crate::cursor_trail::CursorTrail, Hsla)> =
+        RefCell::new((None, Default::default(), Hsla::default()));
+}
+
+fn trail_ms(cx: &App) -> Option<std::time::Duration> {
+    let ms = crate::settings::get().cursor_trail.min(1000);
+    (ms > 0 && !cx.reduce_motion()).then(|| std::time::Duration::from_millis(ms.into()))
+}
+
+/// Tells the trail where the focused terminal's cursor is, in window coordinates, so it
+/// follows the cursor from pane to pane. Unfocused terminals say nothing.
+fn track_cursor(frame: &vt::Frame, focused: bool, origin: Point<Pixels>, cell: Size<Pixels>, window: &Window, cx: &App) {
+    use crate::cursor_trail::Rect;
+    if !focused {
+        return;
+    }
+    if trail_ms(cx).is_none() {
+        TRAIL.with(|t| t.borrow_mut().1.reset());
+        return;
+    }
+    let (cw, ch) = (f32::from(cell.width), f32::from(cell.height));
+    let (ox, oy) = (f32::from(origin.x), f32::from(origin.y));
+    // The cursor's own box for its shape.
+    let at = frame.cursor.as_ref().map(|cur| {
+        let wide = frame.rows.get(cur.y as usize).and_then(|r| r.get(cur.x as usize)).is_some_and(|c| c.wide);
+        let (x, y, w) = (ox + f32::from(cur.x) * cw, oy + f32::from(cur.y) * ch, if wide { 2.0 * cw } else { cw });
+        match cur.shape {
+            CursorShape::Bar => Rect { x, y, w: 2.0, h: ch },
+            CursorShape::Underline => Rect { x, y: y + ch - 2.0, w, h: 2.0 },
+            _ => Rect { x, y, w, h: ch },
+        }
+    });
+    let id = window.window_handle().window_id().as_u64();
+    TRAIL.with(|t| {
+        let mut t = t.borrow_mut();
+        if t.0 != Some(id) {
+            t.1.reset();
+            t.0 = Some(id);
+        }
+        t.1.track(at, std::time::Instant::now());
+        if let Some(cur) = &frame.cursor {
+            t.2 = hsla(cur.color);
+        }
+    });
+}
+
+/// A layer over the whole window that draws the cursor trail, over every pane, and asks
+/// for frames only while one fades.
+pub fn cursor_trail_layer() -> impl IntoElement {
+    canvas(|_, _, _| {}, |_, _, window, cx| {
+        let Some(duration) = trail_ms(cx) else { return };
+        let id = window.window_handle().window_id().as_u64();
+        let now = std::time::Instant::now();
+        let (quad, color, animating) = TRAIL.with(|t| {
+            let t = t.borrow();
+            if t.0 != Some(id) {
+                return (None, t.2, false);
+            }
+            (t.1.quad(now, duration), t.2, t.1.animating(now, duration))
+        });
+        if let Some(quad) = quad {
+            let mut path = PathBuilder::fill();
+            path.add_polygon(&quad.map(|(x, y)| point(px(x), px(y))), true);
+            if let Ok(path) = path.build() {
+                window.paint_path(path, color);
+            }
+        }
+        if animating {
+            window.request_animation_frame();
+        }
+    })
+    .absolute()
+    .top_0()
+    .left_0()
+    .size_full()
+}
+
 fn paint_grid(bounds: Bounds<Pixels>, grid: &Rc<RefCell<Grid>>, focused: bool, frame: Option<vt::Frame>, window: &mut Window, cx: &mut App) {
     #[derive(PartialEq)]
     enum ImageLayer {
@@ -2612,6 +2693,8 @@ fn paint_grid(bounds: Bounds<Pixels>, grid: &Rc<RefCell<Grid>>, focused: bool, f
     }
 
     paint_images(ImageLayer::AboveText, window);
+
+    track_cursor(&frame, focused, origin, cell, window, cx);
 
     if let Some(cur) = frame.cursor {
         let (x, y) = (cur.x as usize, cur.y as usize);

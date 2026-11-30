@@ -5883,6 +5883,7 @@ impl Render for AppWindow {
             }))
             .child(tree)
             .children(overlays)
+            .child(crate::terminal::cursor_trail_layer())
             .children(tracker)
             .children(win_tracker)
             .child(pane_drag)

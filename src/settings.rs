@@ -412,6 +412,9 @@ pub struct Person {
     /// A draggable scroll position thumb at a terminal pane's right edge.
     #[serde(skip_serializing_if = "is_true")]
     pub pane_scrollbars: bool,
+    /// How long the cursor's trail takes when it jumps, in ms (0: no trail, up to 1000).
+    #[serde(skip_serializing_if = "is_zero")]
+    pub cursor_trail: u32,
     /// Minimum terminal text contrast ratio; 1 leaves program colors unchanged.
     pub minimum_contrast: f32,
     /// macOS Option sends Alt shortcuts, or follows the keyboard layout.
@@ -458,6 +461,10 @@ impl OptionAsAlt {
     }
 }
 
+fn is_zero(n: &u32) -> bool {
+    *n == 0
+}
+
 fn is_true(b: &bool) -> bool {
     *b
 }
@@ -482,6 +489,7 @@ impl Default for Person {
             clipboard_write: true,
             copy_on_select: true,
             pane_scrollbars: true,
+            cursor_trail: 0,
             minimum_contrast: 1.0,
             option_as_alt: OptionAsAlt::Auto,
             appearance: Appearance::System,
@@ -526,6 +534,8 @@ pub struct Settings {
     pub colors: BTreeMap<String, String>,
     /// A draggable scroll position thumb at a terminal pane's right edge.
     pub pane_scrollbars: bool,
+    /// The cursor trail's length in ms; 0 draws none.
+    pub cursor_trail: u32,
     /// Space between a terminal's edge and its text, in px: [x, y].
     pub terminal_padding: [f32; 2],
     /// 0..1: below 1, what's behind a terminal shows through.
@@ -577,6 +587,7 @@ impl Default for Settings {
             dark: true,
             colors: BTreeMap::new(),
             pane_scrollbars: true,
+            cursor_trail: 0,
             terminal_padding: [10.0, 6.0],
             terminal_opacity: 1.0,
             clipboard_write: true,
@@ -626,6 +637,7 @@ impl Settings {
             dark,
             colors,
             pane_scrollbars: person.pane_scrollbars,
+            cursor_trail: person.cursor_trail,
             terminal_padding: look.terminal_padding.unwrap_or(d.terminal_padding),
             terminal_opacity: look.terminal_opacity.unwrap_or(1.0).clamp(0.0, 1.0),
             sounds: person.sounds.clone(),
@@ -679,6 +691,9 @@ impl Settings {
         }
         if !(1.0..=21.0).contains(&self.minimum_contrast) {
             out.push(format!("minimum_contrast {} is outside 1..21", self.minimum_contrast));
+        }
+        if self.cursor_trail > 1000 {
+            out.push(format!("cursor_trail {} is outside 0..1000", self.cursor_trail));
         }
         for (key, weight) in [("font_weight", self.font_weight), ("font_weight_bold", self.font_weight_bold)] {
             if !(100..=900).contains(&weight) {
@@ -1082,6 +1097,19 @@ mod tests {
         let person = Person { font_weight: Some(300), font_weight_bold: Some(500), ..Person::default() };
         let settings = Settings::compose(&person, &look, true);
         assert_eq!((settings.font_weight, settings.font_weight_bold), (300, 600));
+    }
+
+    #[test]
+    fn cursor_trail_defaults_off_and_validates_its_length() {
+        let default: Person = serde_json::from_str("{}").unwrap();
+        assert_eq!(default.cursor_trail, 0);
+        assert!(serde_json::to_value(&default).unwrap().get("cursor_trail").is_none());
+        for ms in [0, 200, 1000, 1001] {
+            let person: Person = serde_json::from_value(serde_json::json!({"cursor_trail": ms})).unwrap();
+            let settings = Settings::compose(&person, &crate::layout::Look::default(), true);
+            assert_eq!(settings.cursor_trail, ms);
+            assert_eq!(settings.problems().is_empty(), ms <= 1000);
+        }
     }
 
     #[test]
