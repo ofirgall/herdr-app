@@ -392,6 +392,11 @@ pub struct Person {
     pub terminal_cell_width: f32,
     /// Wheel and trackpad scroll multiplier, 0.1..5.
     pub terminal_scroll_speed: f32,
+    /// The same for programs that take the wheel (mouse reporting or the
+    /// alternate screen: vim, less, lazygit), 0.1..5; unset follows
+    /// `terminal_scroll_speed`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub terminal_tui_scroll_speed: Option<f32>,
     /// The panels' font (their sizes follow zoom).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ui_font: Option<String>,
@@ -471,6 +476,7 @@ impl Default for Person {
             terminal_line_height: 1.0,
             terminal_cell_width: 1.0,
             terminal_scroll_speed: 1.0,
+            terminal_tui_scroll_speed: None,
             ui_font: None,
             telemetry: true,
             clipboard_write: true,
@@ -503,6 +509,8 @@ pub struct Settings {
     pub terminal_cell_width: f32,
     /// Wheel and trackpad scroll multiplier, 0.1..5.
     pub terminal_scroll_speed: f32,
+    /// The multiplier for programs that take the wheel, 0.1..5.
+    pub terminal_tui_scroll_speed: f32,
     pub ui_font_family: String,
     pub ui_font_size: f32,
     /// How big the whole app is drawn (1 = as designed). The zoom keys change it.
@@ -559,6 +567,7 @@ impl Default for Settings {
             terminal_line_height: 1.0,
             terminal_cell_width: 1.0,
             terminal_scroll_speed: 1.0,
+            terminal_tui_scroll_speed: 1.0,
             ui_font_family: "Geist".into(),
             ui_font_size: 13.0,
             zoom: 1.0,
@@ -593,6 +602,7 @@ impl Settings {
             Some(c) => (c.pick(false).to_owned(), c.pick(true).to_owned()),
             None => (DEFAULT_LIGHT.to_owned(), DEFAULT_DARK.to_owned()),
         };
+        let terminal_scroll_speed = look.terminal_scroll_speed.unwrap_or(person.terminal_scroll_speed).clamp(0.1, 5.0);
         Settings {
             // The layout's own, else the person's, else Herdr's.
             font_family: look.font.clone().or(person.font.clone()).unwrap_or(d.font_family),
@@ -602,7 +612,11 @@ impl Settings {
             font_ligatures: person.font_ligatures,
             terminal_line_height: look.terminal_line_height.unwrap_or(person.terminal_line_height).clamp(0.8, 2.0),
             terminal_cell_width: look.terminal_cell_width.unwrap_or(person.terminal_cell_width).clamp(0.8, 2.0),
-            terminal_scroll_speed: look.terminal_scroll_speed.unwrap_or(person.terminal_scroll_speed).clamp(0.1, 5.0),
+            terminal_scroll_speed,
+            terminal_tui_scroll_speed: look
+                .terminal_tui_scroll_speed
+                .or(person.terminal_tui_scroll_speed)
+                .map_or(terminal_scroll_speed, |v| v.clamp(0.1, 5.0)),
             ui_font_family: look.ui_font.clone().or(person.ui_font.clone()).unwrap_or(d.ui_font_family),
             ui_font_size: d.ui_font_size,
             zoom: person.zoom,
@@ -962,6 +976,27 @@ mod tests {
         let person = Person { terminal_line_height: 5.0, terminal_scroll_speed: 0.0, ..default };
         let s = Settings::compose(&person, &crate::layout::Look::default(), true);
         assert_eq!((s.terminal_line_height, s.terminal_scroll_speed), (2.0, 0.1));
+    }
+
+    #[test]
+    fn tui_scroll_speed_follows_scroll_speed_until_set() {
+        let none = crate::layout::Look::default();
+        let person: Person = serde_json::from_str(r#"{"terminal_scroll_speed":2}"#).unwrap();
+        let s = Settings::compose(&person, &none, true);
+        assert_eq!((s.terminal_scroll_speed, s.terminal_tui_scroll_speed), (2.0, 2.0));
+        assert!(serde_json::to_value(&person).unwrap().get("terminal_tui_scroll_speed").is_none());
+        let person: Person = serde_json::from_str(r#"{"terminal_scroll_speed":2,"terminal_tui_scroll_speed":0.5}"#).unwrap();
+        let roundtrip: Person = serde_json::from_value(serde_json::to_value(&person).unwrap()).unwrap();
+        let s = Settings::compose(&roundtrip, &none, true);
+        assert_eq!((s.terminal_scroll_speed, s.terminal_tui_scroll_speed), (2.0, 0.5));
+        let look: crate::layout::Look = serde_json::from_str(r#"{"terminal_scroll_speed":3}"#).unwrap();
+        let s = Settings::compose(&person, &look, true);
+        assert_eq!((s.terminal_scroll_speed, s.terminal_tui_scroll_speed), (3.0, 0.5));
+        let look: crate::layout::Look = serde_json::from_str(r#"{"terminal_tui_scroll_speed":9}"#).unwrap();
+        let s = Settings::compose(&person, &look, true);
+        assert_eq!((s.terminal_scroll_speed, s.terminal_tui_scroll_speed), (2.0, 5.0));
+        let person: Person = serde_json::from_str(r#"{"terminal_tui_scroll_speed":0}"#).unwrap();
+        assert_eq!(Settings::compose(&person, &none, true).terminal_tui_scroll_speed, 0.1);
     }
 
     #[test]

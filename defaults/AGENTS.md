@@ -373,6 +373,9 @@ layout's look and a block can differ:
   A terminal also displayed in an agent block keeps its existing padding colors.
 - `terminal_scroll_speed`: wheel and trackpad multiplier (default 1, clamped
   to 0.1..5), including mouse reports to programs. Small moves accumulate.
+- `terminal_tui_scroll_speed`: the same multiplier for programs that take the
+  wheel (mouse reporting, or the alternate screen: vim, less, lazygit), 0.1..5.
+  Unset, it follows `terminal_scroll_speed`.
 - `font` / `font_size`: the terminals', the Files preview's and the Changes
   diff's (px at zoom 1); `ui_font`: the mods' (their text sizes are their own,
   in px, and follow zoom). Optional: without them a layout uses settings.json's,
@@ -806,7 +809,8 @@ What's about the user, never a look:
 - `terminal_line_height` (default 1, 0.8..2), `terminal_cell_width`
   (default 1, 0.8..2) and `terminal_scroll_speed` (default 1, 0.1..5):
   terminal row height, column width and wheel/trackpad speed, used where the
-  layout leaves them unset.
+  layout leaves them unset. `terminal_tui_scroll_speed` (0.1..5, unset follows
+  `terminal_scroll_speed`) is the wheel speed for programs that take it.
 - `font`, `font_size`, `font_weight`, `font_weight_bold`, `ui_font`: used where
   the layout doesn't set its own. Herdr (main) leaves these unset. Bigger panels: `zoom`.
 - `font_ligatures`: programming ligatures are off by default; set `true` to

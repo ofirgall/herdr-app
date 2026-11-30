@@ -152,7 +152,9 @@ those files or the generated guide. The app rewrites them on start.
 - `terminal_line_height` (default 1, 0.8..2) adjusts terminal rows;
   `terminal_cell_width` (default 1, 0.8..2) adjusts terminal columns;
   `terminal_scroll_speed` (default 1, 0.1..5) adjusts wheel and trackpad
-  scrolling, including mouse reports. Set them in settings.json or the
+  scrolling, including mouse reports;
+  `terminal_tui_scroll_speed` (0.1..5, unset follows `terminal_scroll_speed`)
+  is the speed for programs that take the wheel. Set them in settings.json or the
   layout's look; the layout wins.
 - Home defaults to `~/.config/herdr-app`; `HERDR_APP_HOME` selects another.
 - `worktrees.directory` in settings.json sets the shipped New worktree destination,

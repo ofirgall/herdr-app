@@ -189,6 +189,8 @@ pub struct TerminalView {
     typed_at: Cell<Option<Instant>>,
     /// Scrolled this gesture, in lines, toward the next whole one.
     scrolled: Point<f32>,
+    /// Whether `scrolled` holds a program's wheel remainder (see `wheel_goes_to_program`).
+    scrolled_program: bool,
     /// Search UI and query belong to this terminal view, not the window. Each
     /// terminal in a tab therefore keeps its own query and match position.
     search_open: bool,
@@ -385,6 +387,7 @@ impl TerminalView {
             shown_in: Cell::new(0),
             typed_at: Cell::new(None),
             scrolled: point(0.0, 0.0),
+            scrolled_program: false,
             search_open: false,
             search_keys: false,
             search_query: String::new(),
@@ -1124,7 +1127,14 @@ impl TerminalView {
     fn scroll(&mut self, ev: &ScrollWheelEvent, _w: &mut Window, cx: &mut Context<Self>) {
         cx.stop_propagation();
         let mut g = self.grid.borrow_mut();
-        let steps = scroll_delta_steps(&mut self.scrolled, ev.delta, ev.touch_phase, g.cell, g.vt.cols, g.vt.rows, crate::settings::get().terminal_scroll_speed);
+        let program = wheel_goes_to_program(&g.vt);
+        if program != self.scrolled_program {
+            // A remainder from the history doesn't carry into the program, or back.
+            self.scrolled = point(0.0, 0.0);
+            self.scrolled_program = program;
+        }
+        let speed = wheel_speed(&crate::settings::get(), program);
+        let steps = scroll_delta_steps(&mut self.scrolled, ev.delta, ev.touch_phase, g.cell, g.vt.cols, g.vt.rows, speed);
         let n = steps.y.unsigned_abs() as usize;
         if steps.x == 0 && n == 0 {
             return;
@@ -1601,6 +1611,17 @@ fn link_mods(m: &Modifiers) -> bool {
 
 fn local(g: &Grid, p: Point<Pixels>) -> (f32, f32) {
     (f32::from(p.x - g.origin.x).max(0.0), f32::from(p.y - g.origin.y).max(0.0))
+}
+
+/// Whether the wheel reaches the program (mouse reports, or arrow keys on the
+/// alternate screen) rather than scrolling Herdr's view of the history.
+fn wheel_goes_to_program(vt: &Vt) -> bool {
+    vt.mouse_tracking() || vt.alt_screen()
+}
+
+/// The wheel multiplier: `terminal_tui_scroll_speed` for a program, else `terminal_scroll_speed`.
+fn wheel_speed(s: &crate::settings::Settings, program: bool) -> f32 {
+    if program { s.terminal_tui_scroll_speed } else { s.terminal_scroll_speed }
 }
 
 fn scroll_delta_steps(scrolled: &mut Point<f32>, delta: ScrollDelta, phase: TouchPhase, cell: Size<Pixels>, cols: u16, rows: u16, speed: f32) -> Point<i32> {
@@ -4908,6 +4929,21 @@ mod tests {
                 assert_eq!(wheels, [expected(64, false, 15), expected(66, false, 15)].concat(), "mode {mode}, modifiers {bits}");
             }
         }
+    }
+
+    #[test]
+    fn wheel_uses_the_tui_speed_only_for_programs_that_take_it() {
+        let s = crate::settings::Settings { terminal_scroll_speed: 2.0, terminal_tui_scroll_speed: 0.5, ..Default::default() };
+        let mut vt = Vt::new(80, 24);
+        assert!(!super::wheel_goes_to_program(&vt));
+        assert_eq!(super::wheel_speed(&s, super::wheel_goes_to_program(&vt)), 2.0);
+        vt.write(b"\x1b[?1049h");
+        assert!(super::wheel_goes_to_program(&vt));
+        assert_eq!(super::wheel_speed(&s, super::wheel_goes_to_program(&vt)), 0.5);
+        let mut vt = Vt::new(80, 24);
+        vt.write(b"\x1b[?1000h");
+        assert!(super::wheel_goes_to_program(&vt));
+        assert_eq!(super::wheel_speed(&s, true), 0.5);
     }
 
     #[test]
