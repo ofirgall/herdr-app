@@ -2275,7 +2275,9 @@ fn track_cursor(frame: &vt::Frame, focused: bool, origin: Point<Pixels>, cell: S
     if !focused {
         return;
     }
-    if trail_ms(cx).is_none() {
+    // A program that turned effects off (`OSC 7776;shader=off`) gets no trail, nor one
+    // into or out of its pane.
+    if frame.effects_off || trail_ms(cx).is_none() {
         TRAIL.with(|t| t.borrow_mut().1.reset());
         return;
     }
