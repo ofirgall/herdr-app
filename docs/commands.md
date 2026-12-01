@@ -366,6 +366,15 @@ Send one key in keys.json syntax, such as ctrl-b, to a terminal (default: the fo
 | `keys` | yes |
 | `terminal` | no |
 
+## `terminal.send_text`
+
+Paste text into a terminal (default: the focused one) as the person would, without pressing Enter. It goes through the same connection as typing. The terminal must have a view.
+
+| Argument | Required |
+|---|---|
+| `text` | yes |
+| `terminal` | no |
+
 ## `terminal.paste`
 
 Paste into the focused terminal (copied files as if dropped; an image alone as terminal.paste_image pastes it).

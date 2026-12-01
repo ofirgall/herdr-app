@@ -1085,6 +1085,17 @@ impl TerminalView {
         }));
     }
 
+    /// Pastes `text` as typed by the person (bracketed when the program asked
+    /// for it), without pressing Enter: the program decides when to submit.
+    pub fn send_text(&mut self, text: &str) -> Result<(), String> {
+        if self.grid.borrow().channel.is_none() {
+            return Err(format!("terminal {:?} has no attached input channel", self.address));
+        }
+        let bytes = self.grid.borrow().vt.paste_bytes(text);
+        self.send(&bytes);
+        Ok(())
+    }
+
     pub fn send_key(&mut self, keys: &str, cx: &mut Context<Self>) -> Result<(), String> {
         let event = synthetic_key(keys)?;
         if self.grid.borrow().channel.is_none() {

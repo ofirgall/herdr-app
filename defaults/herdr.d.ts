@@ -78,6 +78,7 @@ export function playSound(sound: string): null;
  *   terminal.peek {terminal} (peek over the tab, with keep-as-tab and close),
  *   terminal.show {terminal?, pane?} (shown in the pane for now, in place of its own), terminal.copy, terminal.paste,
  *   terminal.send_key {keys: string, terminal?} (one key in keys.json syntax, default: focused terminal, encoded in its current keyboard mode).
+ *   terminal.send_text {text: string, terminal?} (pasted as typed, without Enter, default: focused terminal).
  *   terminal.select {terminal?, at?: {row, col} | "cursor", to?: {row, col}, mode?: "cell" | "word" | "line"} (replaces the selection; defaults to cursor and cell).
  *     With to, the view follows the exact moving end. Line mode with to covers whole screen rows,
  *     including blank and soft-wrapped rows. Without to, word and line act like double and triple click.
