@@ -103,13 +103,16 @@ Move a tab (the active one if no id) to a position in its space (1 = first), or 
 
 ## `pane.split`
 
-Split a pane (default: the focused one) "right" or "down" with a new terminal, or with a mod (`mod`, its `props`) beside it.
+Split a pane (default: the focused one) "right" or "down" with a new terminal (in `folder`, default: the pane's; `env` and `labels`: string maps for it), or with a mod (`mod`, its `props`) beside it.
 
 | Argument | Required |
 |---|---|
 | `direction` | yes |
 | `pane` | no |
 | `argv` | no |
+| `folder` | no |
+| `env` | no |
+| `labels` | no |
 | `mod` | no |
 | `props` | no |
 
@@ -123,7 +126,7 @@ Close a pane and end its terminal.
 
 ## `terminal.open`
 
-Start a terminal: as a new tab (place "tab", default), or "right"/"down" of the focused pane.
+Start a terminal: as a new tab (place "tab", default), or "right"/"down" of the focused pane. `env` and `labels`: string maps for it.
 
 | Argument | Required |
 |---|---|
@@ -131,6 +134,8 @@ Start a terminal: as a new tab (place "tab", default), or "right"/"down" of the 
 | `folder` | no |
 | `place` | no |
 | `name` | no |
+| `env` | no |
+| `labels` | no |
 
 ## `terminal.keep`
 
