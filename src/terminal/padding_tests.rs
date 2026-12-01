@@ -34,6 +34,7 @@ fn strips(screen: &Screen, base: Color) -> [Vec<Color>; 4] {
         bg: vt::theme().bg,
         alt_screen: true,
         search_spans: Vec::new(),
+        effects_off: false,
     };
     let (w, h) = (screen[0].len(), screen.len());
     let mut colors = [vec![None; w], vec![None; w], vec![None; h], vec![None; h]];

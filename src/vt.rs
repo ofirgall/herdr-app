@@ -164,6 +164,8 @@ pub struct Frame {
     /// Search highlights on the current viewport, already converted from
     /// Ghostty's short-lived grid references into cell coordinates.
     pub search_spans: Vec<SearchSpan>,
+    /// The program turned effects (the cursor trail) off with `OSC 7776;shader=off`.
+    pub effects_off: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -569,6 +571,8 @@ pub struct Vt {
     placements_cache: RefCell<Option<Vec<Placement>>>,
     /// Whether the program wants win32 key events (Ghostty doesn't track it).
     pub win32: crate::win32_keys::Win32Input,
+    /// Whether the program turned effects off (`OSC 7776`, which Ghostty doesn't track).
+    pub shaders: crate::cursor_trail::ShaderToggle,
 }
 
 /// What of the cursor a frame shows: (on screen, x, y, visible, style).
@@ -814,6 +818,7 @@ impl Vt {
                 seen_with: (0, 0),
                 placements_cache: RefCell::new(None),
                 win32: Default::default(),
+                shaders: Default::default(),
             };
             vt.apply_theme();
             vt
@@ -1474,6 +1479,7 @@ impl Vt {
     pub fn write(&mut self, bytes: &[u8]) {
         self.placements_cache.get_mut().take();
         self.win32.watch(bytes);
+        self.shaders.watch(bytes);
         unsafe { ghostty_terminal_vt_write(self.term, bytes.as_ptr(), bytes.len()) };
         self.feed_search();
     }
@@ -1876,7 +1882,7 @@ impl Vt {
             self.rendered_alt = self.shared.captured_alt;
             ghostty_render_state_clean(state);
             let cursor_cell = cur.viewport_has_value.then_some((cur.viewport_x, cur.viewport_y));
-            Frame { rows, all, cursor, cursor_cell, bg: bg_default, alt_screen: self.shared.captured_alt, search_spans: self.search_spans.clone() }
+            Frame { rows, all, cursor, cursor_cell, bg: bg_default, alt_screen: self.shared.captured_alt, search_spans: self.search_spans.clone(), effects_off: self.shaders.off }
         }
     }
 
@@ -2402,6 +2408,19 @@ mod tests {
                 vt.scroll_viewport(25);
             }
         }
+    }
+
+    #[test]
+    fn osc_7776_turns_effects_off_without_printing() {
+        let mut vt = Vt::new(20, 2);
+        assert!(!vt.frame().effects_off);
+        vt.write(b"a\x1b]7776;shader=off\x07b");
+        let f = vt.frame();
+        assert!(f.effects_off);
+        let text: String = f.rows[0].iter().map(|c| c.text.as_str()).collect();
+        assert_eq!(text.trim_end(), "ab");
+        vt.write(b"\x1b]7776;shader=on\x1b\\");
+        assert!(!vt.frame().effects_off);
     }
 
     #[test]

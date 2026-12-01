@@ -899,7 +899,9 @@ What's about the user, never a look:
   where it was and shrinks into it over this many ms, leading edge first
   (like Neovide, or Ghostty's `cursor_warp` shader). `0` (default) turns it
   off; up to `1000`. Moves of a cell or so (typing) draw none, and none
-  draws while the system asks for reduced motion.
+  draws while the system asks for reduced motion. A program can turn it
+  off for its own pane with `printf '\e]7776;shader=off\a'` and back on
+  with `shader=on` (Ghostty fork's shader switch; ST works as well as BEL).
 - `telemetry`: `false` stops anonymous usage data and deletes what wasn't
   sent (on when absent; Settings → Privacy shows each report word for
   word, and `telemetry()` in mods). Once a day the app sends counts:

@@ -107,6 +107,52 @@ impl CursorTrail {
     }
 }
 
+/// `OSC 7776 ; shader=off|on` (BEL or ST), the Ghostty fork's per-surface shader switch.
+const SHADER_OSC: &[u8] = b"\x1b]7776;shader=";
+/// The longest whole request: `shader=off` ended by ST.
+const SHADER_OSC_MAX: usize = SHADER_OSC.len() + "off".len() + 2;
+
+/// Whether a terminal's program turned its effects off (`printf '\e]7776;shader=off\a'`,
+/// back with `shader=on`), read from its output as it streams by. Effects are the cursor
+/// trail; a pane that turned them off draws no trail while it has focus.
+#[derive(Debug, Default)]
+pub struct ShaderToggle {
+    pub off: bool,
+    /// The end of the last write, for a request split across two.
+    tail: Vec<u8>,
+}
+
+impl ShaderToggle {
+    pub fn watch(&mut self, bytes: &[u8]) {
+        const KEEP: usize = SHADER_OSC_MAX - 1;
+        // The seam: the last write's end and this one's start.
+        let mut edge = std::mem::take(&mut self.tail);
+        edge.extend_from_slice(&bytes[..bytes.len().min(KEEP)]);
+        if let Some(off) = latest_shader_request(bytes).or_else(|| latest_shader_request(&edge)) {
+            self.off = off;
+        }
+        let end = if bytes.len() >= KEEP { bytes } else { &edge };
+        self.tail = end[end.len().saturating_sub(KEEP)..].to_vec();
+    }
+}
+
+/// The last whole request in `bytes`: Some(true) to turn effects off, Some(false) on.
+fn latest_shader_request(bytes: &[u8]) -> Option<bool> {
+    let mut end = bytes.len();
+    while let Some(at) = bytes[..end].windows(SHADER_OSC.len()).rposition(|w| w == SHADER_OSC) {
+        let rest = &bytes[at + SHADER_OSC.len()..];
+        for (word, off) in [(&b"off"[..], true), (&b"on"[..], false)] {
+            if let Some(after) = rest.strip_prefix(word)
+                && (after.starts_with(b"\x07") || after.starts_with(b"\x1b\\"))
+            {
+                return Some(off);
+            }
+        }
+        end = at + SHADER_OSC.len() - 1;
+    }
+    None
+}
+
 /// Ease out circular: quick to leave, slow to land.
 fn ease(x: f32) -> f32 {
     (1.0 - (x - 1.0).powi(2)).max(0.0).sqrt()
@@ -177,6 +223,29 @@ mod tests {
         assert!(trail.quad(after(now, 100), D).is_some());
         trail.reset();
         assert!(trail.quad(after(now, 100), D).is_none());
+    }
+
+    #[test]
+    fn programs_turn_effects_off_and_on_with_osc_7776() {
+        let mut toggle = ShaderToggle::default();
+        toggle.watch(b"hello\x1b]7776;shader=off\x07world");
+        assert!(toggle.off);
+        toggle.watch(b"\x1b]7776;shader=on\x1b\\");
+        assert!(!toggle.off);
+        toggle.watch(b"\x1b]7776;shader=off\x1b\\ then \x1b]7776;shader=on\x07");
+        assert!(!toggle.off, "the last request wins");
+        toggle.watch(b"\x1b]7776;shader=maybe\x07\x1b]7776;shader=of\x07\x1b]7776;shader=off");
+        assert!(!toggle.off, "unknown, misspelled and unterminated requests change nothing");
+        toggle.watch(b"\x07");
+        assert!(toggle.off, "a request split across writes counts");
+        for split in 1..SHADER_OSC_MAX {
+            let mut toggle = ShaderToggle { off: true, ..Default::default() };
+            let seq = b"ab\x1b]7776;shader=on\x1b\\cd";
+            let (a, b) = seq.split_at(split + 1);
+            toggle.watch(a);
+            toggle.watch(b);
+            assert!(!toggle.off, "split at {split}");
+        }
     }
 
     #[test]
