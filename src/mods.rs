@@ -481,6 +481,25 @@ pub fn agent_order(available: Vec<String>) -> Vec<String> {
     })
 }
 
+/// The agents the agents list numbers, in its order: those it listed that still exist.
+/// Without a mod setting an order, every available agent, in model order. Unlike
+/// `agent_order`, agents the list left out (a skipped space's) are not appended.
+pub fn numbered_agents(available: Vec<String>) -> Vec<String> {
+    AGENT_ORDER.with(|s| {
+        let listed = s.borrow();
+        if listed.is_empty() {
+            return available;
+        }
+        let mut order: Vec<String> = Vec::new();
+        for addr in listed.iter() {
+            if available.contains(addr) && !order.contains(addr) {
+                order.push(addr.clone());
+            }
+        }
+        order
+    })
+}
+
 pub fn shared(key: &str) -> Option<Value> {
     with_shared(|s| s.values.get(key).cloned())
 }
@@ -2127,6 +2146,16 @@ mod tests {
         assert!(agent_order(Vec::new()).is_empty());
         AGENT_ORDER.with(|s| *s.borrow_mut() = vec!["t2".into(), "t1".into(), "t3".into()]);
         assert_eq!(agent_order(available()), vec!["t2", "t1", "t3"]);
+        AGENT_ORDER.with(|s| s.borrow_mut().clear());
+    }
+
+    #[test]
+    fn numbers_follow_the_agents_list_and_skip_what_it_left_out() {
+        let available = || vec!["t1".into(), "t2".into(), "t3".into()];
+        AGENT_ORDER.with(|s| s.borrow_mut().clear());
+        assert_eq!(numbered_agents(available()), available());
+        AGENT_ORDER.with(|s| *s.borrow_mut() = vec!["t3".into(), "gone".into(), "t1".into(), "t3".into()]);
+        assert_eq!(numbered_agents(available()), vec!["t3", "t1"]);
         AGENT_ORDER.with(|s| s.borrow_mut().clear());
     }
 

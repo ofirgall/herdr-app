@@ -4287,10 +4287,13 @@ impl AppWindow {
             out.sort();
             out
         };
+        // The number the agents list (the sidebar) shows each agent, 1-based.
+        let numbered = mods::numbered_agents(m.all_addresses().into_iter().filter(|a| m.status(a).is_some()).collect());
         let terminal = |pane: &str, addr: &str| {
             let rec = self.live.get(addr);
             json!({
                 "terminal": addr, "pane": pane, "status": m.status(addr),
+                "number": numbered.iter().position(|a| a == addr).map(|i| i + 1),
                 "app": m.agents.get(addr).and_then(|a| a.app.clone()),
                 "name": rec.and_then(|r| r.get("name")).cloned(),
                 "sub_agents": children(addr),
