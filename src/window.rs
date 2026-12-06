@@ -3346,8 +3346,17 @@ impl AppWindow {
                 self.close_terminals(addr.into_iter().collect(), cx);
             }
             "pane.zoom" => {
+                let on = match Self::arg(a, "mode") {
+                    None | Some("toggle") => None,
+                    Some("on") => Some(true),
+                    Some("off") => Some(false),
+                    Some(other) => return self.fail(format!("pane.zoom mode is toggle, on or off, not {other:?}")),
+                };
                 if let Some(pane) = Self::owned(a, "pane").or_else(|| self.model.focused_pane()) {
-                    self.model.toggle_zoom(&pane);
+                    match on {
+                        Some(on) => self.model.set_zoom(&pane, on),
+                        None => self.model.toggle_zoom(&pane),
+                    };
                 }
             }
             "pane.focus" => {

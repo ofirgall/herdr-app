@@ -505,6 +505,13 @@ impl Model {
         true
     }
 
+    /// Zooms a pane (`on`) or shows its tab's panes again (`off`), whatever its
+    /// state was. Returns whether the pane is now zoomed.
+    pub fn set_zoom(&mut self, pane_id: &str, on: bool) -> bool {
+        let zoomed = self.tab_of(pane_id).is_some_and(|c| c.zoomed.as_deref() == Some(pane_id));
+        if zoomed == on { zoomed } else { self.toggle_zoom(pane_id) }
+    }
+
     /// Focuses a pane anywhere: selects its space and tab.
     pub fn focus_pane(&mut self, pane_id: &str) -> bool {
         let Some(c) = self.tab_of_mut(pane_id) else { return false };
@@ -1114,6 +1121,23 @@ mod tests {
         assert!(!m.toggle_zoom("x1"));
         assert_eq!(m.tab("c1").unwrap().zoomed, None);
         assert_eq!(m.focused_pane().as_deref(), Some("x1"));
+    }
+
+    #[test]
+    fn zoom_can_be_set_on_or_off() {
+        let mut m = model_with_one();
+        m.split("x1", Axis::Row, "x2", "t2");
+        // Setting a state twice keeps it, unlike a toggle.
+        assert!(m.set_zoom("x1", true));
+        assert!(m.set_zoom("x1", true));
+        assert_eq!(m.tab("c1").unwrap().zoomed.as_deref(), Some("x1"));
+        assert!(!m.set_zoom("x1", false));
+        assert!(!m.set_zoom("x1", false));
+        assert_eq!(m.tab("c1").unwrap().zoomed, None);
+        // Zooming another pane moves the zoom to it.
+        m.set_zoom("x2", true);
+        assert!(m.set_zoom("x1", true));
+        assert_eq!(m.tab("c1").unwrap().zoomed.as_deref(), Some("x1"));
     }
 
     #[test]
