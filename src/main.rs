@@ -36,6 +36,7 @@ mod sprites;
 mod telemetry;
 mod feedback;
 mod terminal;
+mod tui_scroll;
 mod update;
 mod update_notes;
 mod vt;

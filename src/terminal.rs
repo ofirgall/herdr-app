@@ -153,6 +153,10 @@ struct Grid {
     painted: Vec<(Rc<Vec<vt::Cell>>, Vec<RowOp>, Option<usize>)>,
     /// Font size, cell size, cell font, bold weight, loaded fonts and ligature setting used to draw.
     painted_with: (u32, Size<Pixels>, Font, u16, u64, bool),
+    /// A program's scroll region sliding into place (see `tui_scroll`).
+    slide: Option<crate::tui_scroll::Slide<Vec<RowOp>>>,
+    /// When the wheel last went to the program: its scroll moves slide then.
+    wheel_at: Option<Instant>,
 }
 
 pub struct TerminalView {
@@ -381,6 +385,8 @@ impl TerminalView {
                 track: None,
                 painted: Vec::new(),
                 painted_with: (0, Size::default(), font(""), 0, 0, false),
+                slide: None,
+                wheel_at: None,
             })),
             focus: cx.focus_handle(),
             was_focused: false,
@@ -1151,6 +1157,9 @@ impl TerminalView {
             return;
         }
         let up = steps.y > 0;
+        if program {
+            g.wheel_at = Some(Instant::now());
+        }
         if g.vt.mouse_tracking() {
             let ((x, y), size) = mouse_at(&g, ev.position);
             let out = scroll_mouse_bytes(&mut g.vt, steps, ev.modifiers, x, y, size);
@@ -2114,6 +2123,7 @@ fn fallback_size(c: &vt::Cell, font: &Font, width: Pixels, ts: &gpui::WindowText
 }
 
 /// One piece of a row's drawing, in cells from the row's start.
+#[derive(Clone)]
 enum RowOp {
     Bg { from: usize, to: usize, color: Hsla, selected: bool },
     Sprite { x: usize, text: String, color: Hsla },
@@ -2395,6 +2405,15 @@ thread_local! {
         RefCell::new((None, Default::default(), Hsla::default()));
 }
 
+/// How long a program's scroll region takes to slide into place (see
+/// `tui_scroll`): `HERDR_TUI_SCROLL_MS`, 120 by default, 0 off. None with
+/// reduced motion.
+fn tui_slide_duration(cx: &App) -> Option<Duration> {
+    static MS: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
+    let ms = *MS.get_or_init(|| std::env::var("HERDR_TUI_SCROLL_MS").ok().and_then(|v| v.parse().ok()).unwrap_or(120).min(1000));
+    (ms > 0 && !cx.reduce_motion()).then(|| Duration::from_millis(ms))
+}
+
 fn trail_ms(cx: &App) -> Option<std::time::Duration> {
     let ms = crate::settings::get().cursor_trail.min(1000);
     (ms > 0 && !cx.reduce_motion()).then(|| std::time::Duration::from_millis(ms.into()))
@@ -2524,7 +2543,7 @@ fn paint_grid(bounds: Bounds<Pixels>, grid: &Rc<RefCell<Grid>>, focused: bool, f
     drop(g);
 
     window.paint_quad(fill(bounds, hsla(frame.bg).opacity(crate::settings::get().terminal_opacity)));
-    let at = |x: usize, y: usize| origin + point(cell.width * x as f32, cell.height * y as f32);
+    let at0 = |x: usize, y: usize| origin + point(cell.width * x as f32, cell.height * y as f32);
     // Edges round to device pixels, so cells side by side meet without seams.
     let snap_box = |b: Bounds<Pixels>| {
         let (x0, x1) = (snap(b.origin.x), snap(b.origin.x + b.size.width));
@@ -2550,19 +2569,19 @@ fn paint_grid(bounds: Bounds<Pixels>, grid: &Rc<RefCell<Grid>>, focused: bool, f
             point(snap_outer(bounds.right()), snap_outer(bounds.bottom())),
         );
         let cols = frame.rows.first().map_or(0, |row| row.len());
-        let grid_end = at(cols, frame.rows.len());
+        let grid_end = at0(cols, frame.rows.len());
         let (left, right, top, bottom) = (pane.left(), pane.right(), pane.top(), pane.bottom());
         padding_runs(&frame, padding_base, |edge, run, color| {
             let (start, end) = (run.start, run.end);
             let (a, b) = match edge {
                 GridEdge::Top | GridEdge::Bottom => {
-                    let x0 = if start == 0 { left } else { at(start, 0).x };
-                    let x1 = if end == cols { right } else { at(end, 0).x };
+                    let x0 = if start == 0 { left } else { at0(start, 0).x };
+                    let x1 = if end == cols { right } else { at0(end, 0).x };
                     let (y0, y1) = if edge == GridEdge::Top { (top, origin.y) } else { (grid_end.y, bottom) };
                     (point(x0, y0), point(x1, y1))
                 }
-                GridEdge::Left => (point(left, at(0, start).y), point(origin.x, at(0, end).y)),
-                GridEdge::Right => (point(grid_end.x, at(0, start).y), point(right, at(0, end).y)),
+                GridEdge::Left => (point(left, at0(0, start).y), point(origin.x, at0(0, end).y)),
+                GridEdge::Right => (point(grid_end.x, at0(0, start).y), point(right, at0(0, end).y)),
             };
             if a.x < b.x && a.y < b.y {
                 let b = snap_box(Bounds::from_corners(a, b)).intersect(&pane);
@@ -2581,6 +2600,18 @@ fn paint_grid(bounds: Bounds<Pixels>, grid: &Rc<RefCell<Grid>>, focused: bool, f
     // When every row changed (output scrolling), nothing is kept: the next
     // frame would find none of them the same.
     let mut painted = std::mem::take(&mut grid.borrow_mut().painted);
+    let now = Instant::now();
+    let slide_for = tui_slide_duration(cx);
+    let mut slide = grid.borrow_mut().slide.take().filter(|s| slide_for.is_some_and(|d| !s.done(now, d)));
+    if let Some(shift) = frame.shift {
+        // Only a move answering the wheel slides; output arriving (an agent
+        // streaming) lands at once, as do moves on a screen drawn differently.
+        let wheel = grid.borrow().wheel_at.is_some_and(|t| t.elapsed() < Duration::from_millis(400));
+        let same = grid.borrow().painted_with == with && painted.len() == frame.rows.len();
+        slide = slide_for
+            .filter(|_| wheel && same && frame.alt_screen)
+            .and_then(|d| crate::tui_scroll::Slide::shifted(slide, shift, now, d, |y| painted.get(y).map(|(_, ops, _)| ops.clone())));
+    }
     if grid.borrow().painted_with != with || frame.all {
         painted.clear();
     }
@@ -2597,25 +2628,47 @@ fn paint_grid(bounds: Bounds<Pixels>, grid: &Rc<RefCell<Grid>>, focused: bool, f
         }
     }
 
+    // A sliding region: drawn `lift` from its place, inside its own rows.
+    let lift_by = slide.as_ref().zip(slide_for).map(|(s, d)| snap(cell.height * s.offset(now, d))).unwrap_or_default();
+    let region = slide.as_ref().map(|s| {
+        let (top, bottom) = (snap(at0(0, s.top).y), snap(at0(0, s.bottom + 1).y));
+        gpui::ContentMask { bounds: Bounds::from_corners(point(bounds.left(), top), point(bounds.right(), bottom)) }
+    });
+    let sliding = |y: usize| slide.as_ref().is_some_and(|s| s.contains(y));
+    let lift = |y: usize| if sliding(y) { lift_by } else { px(0.0) };
+    let mask = |y: usize| region.clone().filter(|_| sliding(y));
+    let at = |x: usize, y: usize| at0(x, y) + point(px(0.0), lift(y));
+    // Each row to draw: its top, its drawing, its clip. The rows that left the
+    // region are drawn past its edge, until they slide out of it.
+    let mut placed: Vec<(Pixels, &Vec<RowOp>, Option<gpui::ContentMask<Pixels>>)> = painted.iter().enumerate().map(|(y, (_, ops, _))| (at(0, y).y, ops, mask(y))).collect();
+    if let Some(s) = &slide {
+        for (i, ops) in s.gone.iter().enumerate() {
+            placed.push((origin.y + cell.height * s.gone_row(i) + lift_by, ops, region.clone()));
+        }
+    }
+    let on = |x: usize, top: Pixels| point(origin.x + cell.width * x as f32, top);
+
     let mut selection = Vec::new();
-    for (y, (_, ops, _)) in painted.iter().enumerate() {
-        for op in ops {
-            if let RowOp::Bg { from, to, color, selected } = op {
-                let b = Bounds::new(at(*from, y), size(cell.width * (to - from) as f32, cell.height));
-                let quad = fill(snap_box(b), *color);
-                if *selected {
-                    selection.push(quad);
-                } else {
-                    window.paint_quad(quad);
+    for (top, ops, clip) in &placed {
+        window.with_content_mask(clip.clone(), |window| {
+            for op in ops.iter() {
+                if let RowOp::Bg { from, to, color, selected } = op {
+                    let b = Bounds::new(on(*from, *top), size(cell.width * (to - from) as f32, cell.height));
+                    let quad = fill(snap_box(b), *color);
+                    if *selected {
+                        selection.push((quad, clip.clone()));
+                    } else {
+                        window.paint_quad(quad);
+                    }
                 }
             }
-        }
+        });
     }
     paint_images(ImageLayer::BelowText, window);
 
     // Keep selection and search highlights visible over negative-z images.
-    for quad in selection {
-        window.paint_quad(quad);
+    for (quad, clip) in selection {
+        window.with_content_mask(clip, |window| window.paint_quad(quad));
     }
     for selected in [false, true] {
         for span in frame.search_spans.iter().filter(|span| span.selected == selected) {
@@ -2629,23 +2682,24 @@ fn paint_grid(bounds: Bounds<Pixels>, grid: &Rc<RefCell<Grid>>, focused: bool, f
             let opacity = if selected { 0.55 } else { 0.28 };
             let highlight = crate::settings::color("accent").opacity(opacity);
             let b = Bounds::new(at(start, y), size(cell.width * (end - start) as f32, cell.height));
-            window.paint_quad(fill(snap_box(b), highlight));
+            window.with_content_mask(mask(y), |window| window.paint_quad(fill(snap_box(b), highlight)));
         }
     }
-    for (y, (_, ops, _)) in painted.iter().enumerate() {
-        for op in ops {
+    for (top, ops, clip) in &placed {
+        let top = *top;
+        window.with_content_mask(clip.clone(), |window| for op in ops.iter() {
             match op {
                 RowOp::Bg { .. } => {}
-                RowOp::Sprite { x, text, color } => crate::sprites::paint(text, Bounds::new(at(*x, y), cell), *color, window),
+                RowOp::Sprite { x, text, color } => crate::sprites::paint(text, Bounds::new(on(*x, top), cell), *color, window),
                 RowOp::Icon { x, offset, font, glyph, size, color } => {
-                    let _ = window.paint_glyph(at(*x, y) + *offset, *font, *glyph, *size, *color);
+                    let _ = window.paint_glyph(on(*x, top) + *offset, *font, *glyph, *size, *color);
                 }
                 RowOp::Text { x, line } => {
-                    paint_cell_text(line, at(*x, y), metrics, window, cx);
+                    paint_cell_text(line, on(*x, top), metrics, window, cx);
                 }
                 RowOp::Decoration { from, to, underline, strike } => {
                     let width = cell.width * (to - from) as f32;
-                    let line = |offset: Pixels, thickness: Pixels| snap_box(Bounds::new(at(*from, y) + point(px(0.0), offset), size(width, thickness)));
+                    let line = |offset: Pixels, thickness: Pixels| snap_box(Bounds::new(on(*from, top) + point(px(0.0), offset), size(width, thickness)));
                     let (top, thick) = (metrics.underline, metrics.underline_thickness);
                     match *underline {
                         None => {}
@@ -2660,7 +2714,7 @@ fn paint_grid(bounds: Bounds<Pixels>, grid: &Rc<RefCell<Grid>>, focused: bool, f
                             // GPUI's wave is three thicknesses tall, around its middle.
                             let offset = (top - thick).min(cell.height - thick * 3.0);
                             let style = UnderlineStyle { thickness: thick, color: Some(color), wavy: true };
-                            window.paint_underline(at(*from, y) + point(px(0.0), offset), width, &style);
+                            window.paint_underline(on(*from, top) + point(px(0.0), offset), width, &style);
                         }
                         Some((vt::Underline::Dotted, color)) => {
                             // Dots wider than the line and about a dot apart, at least one a cell, as Ghostty draws them.
@@ -2669,7 +2723,7 @@ fn paint_grid(bounds: Bounds<Pixels>, grid: &Rc<RefCell<Grid>>, focused: bool, f
                             let (step, dot) = (cell.width / count, px(2.0 * radius / scale));
                             let offset = (top + (thick - dot) / 2.0).min(cell.height - dot);
                             for i in 0..(to - from) * count as usize {
-                                let b = Bounds::new(at(*from, y) + point(step * (i as f32 + 0.5) - dot / 2.0, offset), size(dot, dot));
+                                let b = Bounds::new(on(*from, top) + point(step * (i as f32 + 0.5) - dot / 2.0, offset), size(dot, dot));
                                 window.paint_quad(fill(b, color).corner_radii(dot / 2.0));
                             }
                         }
@@ -2679,7 +2733,7 @@ fn paint_grid(bounds: Bounds<Pixels>, grid: &Rc<RefCell<Grid>>, focused: bool, f
                             let dash = (width / 3.0).floor() + 1.0;
                             for x in *from..*to {
                                 for (start, len) in [(0.0, dash.min(width)), (2.0 * dash, (width - 2.0 * dash).max(0.0))] {
-                                    let b = Bounds::new(at(x, y) + point(px(start / scale), top), size(px(len / scale), thick));
+                                    let b = Bounds::new(on(x, top) + point(px(start / scale), top), size(px(len / scale), thick));
                                     window.paint_quad(fill(snap_box(b), color));
                                 }
                             }
@@ -2690,11 +2744,16 @@ fn paint_grid(bounds: Bounds<Pixels>, grid: &Rc<RefCell<Grid>>, focused: bool, f
                     }
                 }
             }
-        }
+        });
     }
+    drop(placed);
     {
         let mut g = grid.borrow_mut();
         (g.painted, g.painted_with) = (painted, with);
+    }
+    let keep_slide = slide.as_ref().zip(slide_for).is_some_and(|(s, d)| !s.done(now, d));
+    if keep_slide {
+        window.request_animation_frame();
     }
 
     for &(y, x0, x1) in &link_spans {
@@ -2702,7 +2761,7 @@ fn paint_grid(bounds: Bounds<Pixels>, grid: &Rc<RefCell<Grid>>, focused: bool, f
         let color = row.get(x0 as usize).map_or(hsla(vt::theme().fg), |c| hsla(c.fg));
         let (x0, x1) = (x0 as usize, (x1 as usize + 1).min(row.len()));
         let line = Bounds::new(at(x0, y as usize) + point(px(0.0), metrics.underline), size(cell.width * (x1 - x0) as f32, metrics.underline_thickness));
-        window.paint_quad(fill(snap_box(line), color));
+        window.with_content_mask(mask(y as usize), |window| window.paint_quad(fill(snap_box(line), color)));
     }
 
     paint_images(ImageLayer::AboveText, window);
@@ -2783,6 +2842,9 @@ fn paint_grid(bounds: Bounds<Pixels>, grid: &Rc<RefCell<Grid>>, focused: bool, f
             g.thumb = Some(Bounds::new(point(lane.origin.x, thumb.origin.y), size(lane.size.width, thumb.size.height)));
             g.track = Some(lane);
         }
+    }
+    if keep_slide {
+        grid.borrow_mut().slide = slide;
     }
 }
 
@@ -3462,6 +3524,57 @@ mod tests {
             cx.simulate_mouse_up(end, MouseButton::Left, Modifiers::default());
             assert!(!root.read_with(cx, |root, cx| root.text.read(cx).selected_text()).is_empty());
         }
+    }
+
+    #[gpui::test]
+    fn a_program_scroll_answering_the_wheel_slides_into_place(cx: &mut gpui::TestAppContext) {
+        use gpui::*;
+
+        struct Root(Entity<super::TerminalView>);
+        impl Render for Root {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                div().w(px(400.)).h(px(300.)).child(self.0.clone())
+            }
+        }
+        cx.update(gpui_base::init);
+        let (root, cx) = cx.add_window_view(|_, cx| Root(cx.new(|cx| {
+            let terminal = super::TerminalView::attach(crate::hc::offline(), "t1".into(), (40, 8), cx);
+            // A fullscreen program with a header, a list in rows 2-5, and a footer.
+            terminal.grid.borrow_mut().vt.write(b"\x1b[?1049h\x1b[?1000h\x1b[?1006h\x1b[1;1Hheader\x1b[2;1Hitem 1\x1b[3;1Hitem 2\x1b[4;1Hitem 3\x1b[5;1Hitem 4\x1b[6;1Hfooter");
+            terminal
+        })));
+        cx.run_until_parked();
+        let terminal = root.read_with(cx, |root, _| root.0.clone());
+        let write = |cx: &mut VisualTestContext, bytes: &[u8]| {
+            terminal.update(cx, |t, _| t.grid.borrow_mut().vt.write(bytes));
+            cx.update(|window, _| window.refresh());
+            cx.run_until_parked();
+        };
+        let slide = |cx: &mut VisualTestContext| terminal.read_with(cx, |t, _| {
+            t.grid.borrow().slide.as_ref().map(|s| {
+                let gone: Vec<String> = s.gone.iter().map(|ops| ops.iter().filter_map(|op| match op {
+                    super::RowOp::Text { line, .. } => Some(line.text.to_string()),
+                    _ => None,
+                }).collect()).collect();
+                (s.top, s.bottom, gone)
+            })
+        });
+
+        // Output that isn't answering the wheel (an agent streaming) jumps.
+        write(cx, b"\x1b[?2026h\x1b[2;5r\x1b[1S\x1b[r\x1b[5;1Hitem 5\x1b[?2026l");
+        assert_eq!(slide(cx), None);
+
+        // The wheel goes to the program; its answer moves the list up one.
+        let at = terminal.read_with(cx, |t, _| { let g = t.grid.borrow(); g.origin + point(px(20.), g.cell.height * 3.5) });
+        cx.simulate_event(ScrollWheelEvent { position: at, delta: ScrollDelta::Lines(point(0., -1.)), modifiers: Modifiers::default(), touch_phase: TouchPhase::Moved });
+        write(cx, b"\x1b[?2026h\x1b[2;5r\x1b[1S\x1b[r\x1b[5;1Hitem 6\x1b[?2026l");
+        assert_eq!(slide(cx), Some((1, 4, vec!["item 2".to_string()])), "the list slides with the row that left it");
+
+        // It lands, and stops asking for frames.
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        cx.update(|window, _| window.refresh());
+        cx.run_until_parked();
+        assert_eq!(slide(cx), None);
     }
 
     #[gpui::test]

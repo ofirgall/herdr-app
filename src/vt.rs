@@ -164,6 +164,8 @@ pub struct Frame {
     /// Search highlights on the current viewport, already converted from
     /// Ghostty's short-lived grid references into cell coordinates.
     pub search_spans: Vec<SearchSpan>,
+    /// The program moved a scroll region since the last frame (see `tui_scroll`).
+    pub shift: Option<crate::tui_scroll::Shift>,
     /// The program turned effects (the cursor trail) off with `OSC 7776;shader=off`.
     pub effects_off: bool,
 }
@@ -571,6 +573,7 @@ pub struct Vt {
     placements_cache: RefCell<Option<Vec<Placement>>>,
     /// Whether the program wants win32 key events (Ghostty doesn't track it).
     pub win32: crate::win32_keys::Win32Input,
+    scroll_watch: crate::tui_scroll::Watch,
     /// Whether the program turned effects off (`OSC 7776`, which Ghostty doesn't track).
     pub shaders: crate::cursor_trail::ShaderToggle,
 }
@@ -818,6 +821,7 @@ impl Vt {
                 seen_with: (0, 0),
                 placements_cache: RefCell::new(None),
                 win32: Default::default(),
+                scroll_watch: Default::default(),
                 shaders: Default::default(),
             };
             vt.apply_theme();
@@ -1480,6 +1484,7 @@ impl Vt {
         self.placements_cache.get_mut().take();
         self.win32.watch(bytes);
         self.shaders.watch(bytes);
+        self.scroll_watch.watch(bytes);
         unsafe { ghostty_terminal_vt_write(self.term, bytes.as_ptr(), bytes.len()) };
         self.feed_search();
     }
@@ -1812,8 +1817,11 @@ impl Vt {
                 self.shared.held_since = None;
             }
             let state = self.shared.state;
+            // A move belongs to the frame that captures it, not one still held.
+            let mut shift = None;
             if self.shared.held_since.is_none() {
                 self.shared.capture(self.term);
+                shift = self.scroll_watch.take(self.rows);
             }
 
             let mut colors = GhosttyRenderStateColors { size: std::mem::size_of::<GhosttyRenderStateColors>(), ..Default::default() };
@@ -1882,7 +1890,7 @@ impl Vt {
             self.rendered_alt = self.shared.captured_alt;
             ghostty_render_state_clean(state);
             let cursor_cell = cur.viewport_has_value.then_some((cur.viewport_x, cur.viewport_y));
-            Frame { rows, all, cursor, cursor_cell, bg: bg_default, alt_screen: self.shared.captured_alt, search_spans: self.search_spans.clone(), effects_off: self.shaders.off }
+            Frame { rows, all, cursor, cursor_cell, bg: bg_default, alt_screen: self.shared.captured_alt, search_spans: self.search_spans.clone(), shift, effects_off: self.shaders.off }
         }
     }
 
