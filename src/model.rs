@@ -3,7 +3,7 @@
 //! how they're split. Plus which pane has focus and agent attention (done vs
 //! seen) with Herdr's rollup. Pure data; the window drives it.
 
-use crate::layout::{Axis, Content, Node};
+use crate::layout::{Axis, Content, Minimized, Node};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashMap};
@@ -126,8 +126,9 @@ impl Tab {
     }
 
     /// Focuses a pane and remembers the one it leaves. A zoomed tab shows the
-    /// pane it focuses, never a hidden one.
+    /// pane it focuses, never a hidden one; a minimized pane gets its size back.
     pub fn focus(&mut self, pane: &str) {
+        self.restore(pane);
         if self.zoomed.is_some() {
             self.zoomed = Some(pane.to_owned());
         }
@@ -139,6 +140,76 @@ impl Tab {
             }
         }
         self.focused = Some(pane.to_owned());
+    }
+
+    /// Shows a minimized pane again, with any split hidden because all its panes
+    /// were. Returns whether it was minimized.
+    pub fn restore(&mut self, pane: &str) -> bool {
+        let Some(path) = self.root.path_to(pane) else { return false };
+        let Some(n) = self.root.find_mut(pane) else { return false };
+        let Some(how) = n.minimized.take() else { return false };
+        if let Minimized::Strip(size) = how {
+            n.size = Some(size);
+        }
+        n.hidden = false;
+        for id in &path[..path.len() - 1] {
+            if let Some(split) = self.root.find_mut(id)
+                && split.minimized.take().is_some()
+            {
+                split.hidden = false;
+            }
+        }
+        true
+    }
+
+    /// Panes not minimized away (a zoom hides the others but still counts them).
+    pub fn open_panes(&self) -> usize {
+        self.root.visible_blocks().iter().filter(|n| n.is_pane()).count()
+    }
+
+    pub fn is_minimized(&self, pane: &str) -> bool {
+        self.root.find(pane).is_some_and(|n| n.minimized.is_some())
+    }
+
+    /// Hides a pane (its program keeps running) until it's restored; its siblings
+    /// take its room, and a split left with nothing shown hides too. Any number
+    /// of a tab's panes can hide, but not its last one shown. A focused pane hands
+    /// focus to the pane focused before it (else the first one shown). Returns
+    /// whether the pane is now minimized.
+    pub fn minimize(&mut self, pane: &str) -> bool {
+        if self.is_minimized(pane) {
+            return true;
+        }
+        let Some(path) = self.root.path_to(pane) else { return false };
+        let shown = self.root.visible_blocks();
+        if !shown.iter().any(|n| n.id == pane) || !shown.iter().any(|n| n.id != pane && n.is_pane()) {
+            return false;
+        }
+        let Some(n) = self.root.find_mut(pane) else { return false };
+        n.minimized = Some(Minimized::Hidden(true));
+        n.hidden = true;
+        // Splits (never the tab's root) left empty hide with it, marked to come back.
+        for id in path[1..path.len() - 1].iter().rev() {
+            let Some(split) = self.root.find_mut(id) else { continue };
+            if !split.visible_blocks().is_empty() {
+                break;
+            }
+            split.minimized = Some(Minimized::Hidden(true));
+            split.hidden = true;
+        }
+        if self.zoomed.as_deref() == Some(pane) {
+            self.zoomed = None;
+        }
+        if self.focused.as_deref() == Some(pane) {
+            let open = |p: &String| p != pane && self.root.find(p).is_some_and(|n| n.minimized.is_none());
+            let next = self.before.iter().rev().find(|p| open(p)).cloned().or_else(|| {
+                self.root.panes().into_iter().map(|n| n.id.clone()).find(|p| open(p))
+            });
+            if let Some(next) = next {
+                self.focus(&next);
+            }
+        }
+        true
     }
 
     /// The focused pane, else the first one.
@@ -414,6 +485,10 @@ impl Model {
                 let here: Vec<String> = c.root.panes().iter().map(|n| n.id.clone()).collect();
                 c.before.retain(|p| here.contains(p));
                 c.focused = c.before.pop().or_else(|| here.first().cloned());
+                // Focus never rests on a minimized pane.
+                if let Some(f) = c.focused.clone() {
+                    c.restore(&f);
+                }
             }
             return (false, false);
         }
@@ -510,6 +585,19 @@ impl Model {
     pub fn set_zoom(&mut self, pane_id: &str, on: bool) -> bool {
         let zoomed = self.tab_of(pane_id).is_some_and(|c| c.zoomed.as_deref() == Some(pane_id));
         if zoomed == on { zoomed } else { self.toggle_zoom(pane_id) }
+    }
+
+    /// Minimizes (hides) a pane (`Some(true)`), shows it again (`Some(false)`) or
+    /// toggles (`None`). Returns whether the pane is now minimized.
+    pub fn set_minimized(&mut self, pane_id: &str, on: Option<bool>) -> bool {
+        let Some(c) = self.tab_of_mut(pane_id) else { return false };
+        let on = on.unwrap_or(!c.is_minimized(pane_id));
+        if on {
+            c.minimize(pane_id)
+        } else {
+            c.restore(pane_id);
+            false
+        }
     }
 
     /// Focuses a pane anywhere: selects its space and tab.
@@ -1138,6 +1226,54 @@ mod tests {
         m.set_zoom("x2", true);
         assert!(m.set_zoom("x1", true));
         assert_eq!(m.tab("c1").unwrap().zoomed.as_deref(), Some("x1"));
+    }
+
+    #[test]
+    fn a_minimized_pane_is_hidden_until_restored() {
+        use crate::layout::Size;
+        let mut m = model_with_one();
+        // Alone, there's nothing to give its room to.
+        assert!(!m.set_minimized("x1", Some(true)));
+        m.split("x1", Axis::Row, "x2", "t2");
+        m.focus_pane("x1");
+        assert!(m.set_minimized("x1", Some(true)));
+        assert!(m.set_minimized("x1", Some(true)), "on twice stays on");
+        let tab = m.tab("c1").unwrap();
+        assert!(tab.root.find("x1").unwrap().hidden);
+        assert_eq!(addresses(tab.shown()).len(), 2, "its terminal stays in the tab");
+        assert_eq!(tab.shown().visible_blocks().iter().map(|n| n.id.as_str()).collect::<Vec<_>>(), ["x2"]);
+        // It hands focus away, and the last pane shown stays.
+        assert_eq!(tab.focused.as_deref(), Some("x2"));
+        assert!(!m.set_minimized("x2", Some(true)));
+        // Off shows it again.
+        assert!(!m.set_minimized("x1", Some(false)));
+        assert!(!m.tab("c1").unwrap().root.find("x1").unwrap().hidden);
+        // Toggle, then focusing it shows it.
+        assert!(m.set_minimized("x1", None));
+        m.focus_pane("x1");
+        assert!(!m.tab("c1").unwrap().is_minimized("x1"));
+        // Several panes of a tab hide: both of a split, which hides with them.
+        m.split("x2", Axis::Column, "x3", "t3");
+        let split = m.tab("c1").unwrap().root.path_to("x3").unwrap();
+        let split = split[split.len() - 2].clone();
+        assert!(m.set_minimized("x2", Some(true)));
+        assert!(m.set_minimized("x3", Some(true)));
+        let tab = m.tab("c1").unwrap();
+        assert!(tab.root.find(&split).unwrap().hidden);
+        assert_eq!(tab.shown().visible_blocks().iter().map(|n| n.id.as_str()).collect::<Vec<_>>(), ["x1"]);
+        assert!(!m.set_minimized("x1", Some(true)), "the last one shown stays");
+        // Showing one shows its split again.
+        m.set_minimized("x3", Some(false));
+        let tab = m.tab("c1").unwrap();
+        assert!(!tab.root.find(&split).unwrap().hidden);
+        assert_eq!(tab.shown().visible_blocks().iter().map(|n| n.id.as_str()).collect::<Vec<_>>(), ["x1", "x3"]);
+        m.set_minimized("x2", Some(false));
+        // An earlier build's strip gets its size back.
+        let n = m.tab_mut("c1").unwrap().root.find_mut("x1").unwrap();
+        n.size = Some(Size::Px { px: 24.0 });
+        n.minimized = Some(Minimized::Strip(Size::Weight { weight: 0.7 }));
+        assert!(!m.set_minimized("x1", Some(false)));
+        assert_eq!(m.tab("c1").unwrap().root.find("x1").unwrap().size, Some(Size::Weight { weight: 0.7 }));
     }
 
     #[test]

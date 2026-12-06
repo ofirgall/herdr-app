@@ -654,7 +654,7 @@ The main ones:
 - Panes: `pane.split {direction: "right" | "down", pane?, argv?, folder?, env?, labels? | mod?, props?}` (a new
   terminal, in `folder` or the split pane's, with extra `env` variables and `labels` as string maps,
   or a mod pane), `pane.close {pane?}`,
-  `pane.zoom {pane?}`, `pane.focus {pane | terminal}`, `pane.go {direction}`,
+  `pane.zoom {pane?, mode?}`, `pane.minimize {pane? | terminal?, mode?}`, `pane.focus {pane | terminal}`, `pane.go {direction}`,
   `pane.swap {pane?, direction | target}`, `pane.rename {pane?, name}` ("": unnamed
   again; `panes()[i].name`, kept with its tab), `pane.resize {direction, pane?, px?}` (moves
   the nearest border along that axis by px, default 40, as a drag would; a keyboard
@@ -662,6 +662,12 @@ The main ones:
   `pane.zoom` also makes the pane its tab's focused one (the tab isn't
   selected); on the zoomed pane it unzooms and focus stays. A tab with one
   pane doesn't zoom, and a zoom ends when its tab is back to one pane.
+  `pane.minimize {pane? | terminal?, mode?}` hides a pane (its program keeps
+  running) so the others take its room; `mode` is "toggle" (default), "on" or
+  "off". Off, or focusing it (`pane.focus`, the agents list), shows it again. A
+  minimized focused pane hands focus to the pane focused before it. Several panes of a
+  tab can be minimized (a split left empty hides too), but not its last one shown. `panes()[i].minimized` and
+  `herdr-app ls` show it.
   `pane.go` prefers the most recently focused pane along the nearest edge in that
   direction; unvisited panes fall back to overlap, then top/left layout order.
   `pane.go` also reaches visible mods whose `mod.json` says `"focusable": true`, and

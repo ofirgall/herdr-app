@@ -83,6 +83,15 @@ pub enum Size {
     Weight { weight: f32 },
 }
 
+/// How a pane was minimized: hidden (`true`), or (an earlier build) shrunk to a
+/// strip, keeping the size to give back.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum Minimized {
+    Hidden(bool),
+    Strip(Size),
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Line {
     #[serde(default = "one")]
@@ -399,6 +408,9 @@ pub struct Node {
     pub max: Option<f32>,
     #[serde(default, skip_serializing_if = "is_false")]
     pub hidden: bool,
+    /// A pane put away by `pane.minimize`: it's `hidden` until restored.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub minimized: Option<Minimized>,
     /// A name for people: tab captions use it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
@@ -481,6 +493,7 @@ impl Node {
             min: None,
             max: None,
             hidden: false,
+            minimized: None,
             title: None,
             background: None,
             border: None,

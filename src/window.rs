@@ -1963,9 +1963,10 @@ impl AppWindow {
                 for p in ctx.root.panes() {
                     let focused = m.active.as_deref() == Some(pr.id.as_str()) && focused_pane.as_deref() == Some(p.id.as_str());
                     let zoomed = ctx.zoomed.as_deref() == Some(p.id.as_str());
+                    let minimized = p.minimized.is_some();
                     // A mod pane: what it shows, no terminal.
                     if let Some(Content::Mod { name, .. }) = p.content() {
-                        panes.push(json!({ "pane": p.id, "terminal": null, "mod": name, "tab": ctx.id, "title": name, "name": p.title, "focused": focused, "zoomed": zoomed, "movable": self.pane_movable(&p.id) }));
+                        panes.push(json!({ "pane": p.id, "terminal": null, "mod": name, "tab": ctx.id, "title": name, "name": p.title, "focused": focused, "zoomed": zoomed, "minimized": minimized, "movable": self.pane_movable(&p.id) }));
                         continue;
                     }
                     let Some(addr) = p.terminal() else { continue };
@@ -1977,7 +1978,7 @@ impl AppWindow {
                         "pane": p.id, "terminal": addr, "tab": ctx.id, "title": title.clone().unwrap_or_default(), "name": p.title,
                         "cwd": self.cwds.get(addr), "branch": m.folder_info.get(addr).and_then(|f| f.branch.clone()),
                         "status": m.status(addr), "app": a.and_then(|a| a.app.clone()), "program": self.program(addr),
-                        "focused": focused, "zoomed": zoomed, "movable": self.pane_movable(&p.id),
+                        "focused": focused, "zoomed": zoomed, "minimized": minimized, "movable": self.pane_movable(&p.id),
                     }));
                     let Some(status) = m.status(addr) else { continue };
                     agents.push(json!({
@@ -3133,7 +3134,7 @@ impl AppWindow {
             if !args.is_object() { args = json!({}); }
             args["machine"] = json!(machine);
         }
-        if matches!(name, "space.new" | "space.close" | "space.rename" | "space.move" | "tab.new" | "tab.close" | "tab.rename" | "tab.move" | "pane.split" | "pane.close" | "pane.swap" | "pane.rename" | "pane.resize" | "terminal.keep" | "terminal.park") {
+        if matches!(name, "space.new" | "space.close" | "space.rename" | "space.move" | "tab.new" | "tab.close" | "tab.rename" | "tab.move" | "pane.split" | "pane.close" | "pane.swap" | "pane.rename" | "pane.resize" | "pane.minimize" | "terminal.keep" | "terminal.park") {
             let node = ["id", "space", "pane"].into_iter().find_map(|k| Self::arg(&args, k));
             let target = node.and_then(|id| self.model.space(id).or_else(|| self.model.space_of(id))).or_else(|| self.model.active_space());
             let machine = if name == "space.new" { Self::arg(&args, "machine") }
@@ -3358,6 +3359,21 @@ impl AppWindow {
                         None => self.model.toggle_zoom(&pane),
                     };
                 }
+            }
+            "pane.minimize" => {
+                let on = match Self::arg(a, "mode") {
+                    None | Some("toggle") => None,
+                    Some("on") => Some(true),
+                    Some("off") => Some(false),
+                    Some(other) => return self.fail(format!("pane.minimize mode is toggle, on or off, not {other:?}")),
+                };
+                let pane = Self::owned(a, "pane")
+                    .or_else(|| Self::arg(a, "terminal").and_then(|t| self.model.pane_of(t)))
+                    .or_else(|| self.model.focused_pane());
+                let Some(pane) = pane.filter(|p| self.model.tab_of(p).is_some()) else { return self.fail("no such pane") };
+                let minimized = self.model.set_minimized(&pane, on);
+                self.reply = Some(json!({ "ok": true, "pane": pane, "minimized": minimized }));
+                self.save();
             }
             "pane.focus" => {
                 if Self::arg(a, "pane").is_none()
@@ -4298,10 +4314,11 @@ impl AppWindow {
         };
         // The number the agents list (the sidebar) shows each agent, 1-based.
         let numbered = mods::numbered_agents(m.all_addresses().into_iter().filter(|a| m.status(a).is_some()).collect());
-        let terminal = |pane: &str, addr: &str| {
+        let terminal = |tab: &Tab, pane: &str, addr: &str| {
             let rec = self.live.get(addr);
             json!({
                 "terminal": addr, "pane": pane, "status": m.status(addr),
+                "zoomed": tab.zoomed.as_deref() == Some(pane), "minimized": tab.is_minimized(pane),
                 "number": numbered.iter().position(|a| a == addr).map(|i| i + 1),
                 "app": m.agents.get(addr).and_then(|a| a.app.clone()),
                 "name": rec.and_then(|r| r.get("name")).cloned(),
@@ -4317,7 +4334,7 @@ impl AppWindow {
                     .tabs
                     .iter()
                     .map(|c| {
-                        let terms: Vec<Value> = c.root.terminals().iter().filter_map(|n| Some(terminal(&n.id, n.terminal()?))).collect();
+                        let terms: Vec<Value> = c.root.terminals().iter().filter_map(|n| Some(terminal(c, &n.id, n.terminal()?))).collect();
                         json!({ "id": c.id, "name": Model::tab_name(p, c), "active": Some(&c.id) == active.as_ref(), "settled": c.settled.is_some(), "terminals": terms })
                     })
                     .collect();
@@ -4612,7 +4629,7 @@ impl AppWindow {
             _ => None,
         })?;
         let ctx = self.model.active_tab()?;
-        pane_size::TabFrame::new(frame, ctx.root.panes().len(), ctx.shown())
+        pane_size::TabFrame::new(frame, ctx.open_panes(), ctx.shown())
     }
 
     fn sync_terminal_padding(&self, cx: &mut Context<Self>) {
@@ -5524,6 +5541,7 @@ fn swap_by(args: &Value) -> Result<SwapBy<'_>, String> {
 fn needs_model_pane(name: &str, args: &Value) -> bool {
     match name {
         "pane.split" | "pane.close" | "pane.zoom" | "pane.swap" | "pane.rename" | "pane.resize" | "terminal.show" => AppWindow::arg(args, "pane").is_none(),
+        "pane.minimize" => AppWindow::arg(args, "pane").is_none() && AppWindow::arg(args, "terminal").is_none(),
         "pane.go" => true,
         "terminal.open" | "terminal.keep" => matches!(AppWindow::arg(args, "place"), Some("right" | "down")),
         _ => false,

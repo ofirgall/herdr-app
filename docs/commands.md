@@ -240,11 +240,22 @@ No arguments.
 
 ## `pane.zoom`
 
-Show only this pane of its tab, or all again.
+Show only this pane of its tab, or all again. mode: "toggle" (default), "on" or "off".
 
 | Argument | Required |
 |---|---|
 | `pane` | no |
+| `mode` | no |
+
+## `pane.minimize`
+
+Hide a pane (default: the focused one, or the pane showing a terminal; its program keeps running) so the others take its room, or show it again. mode: "toggle" (default), "on" or "off". Focusing it shows it too. Any number of a tab's panes can hide, but not its last one shown.
+
+| Argument | Required |
+|---|---|
+| `pane` | no |
+| `terminal` | no |
+| `mode` | no |
 
 ## `pane.rename`
 
