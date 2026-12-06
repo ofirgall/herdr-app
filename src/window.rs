@@ -2779,7 +2779,7 @@ impl AppWindow {
         Ok(json!({ "space": space, "tab": ctx, "pane": pane }))
     }
 
-    fn split(&mut self, pane: Option<String>, axis: Axis, argv: Option<Vec<String>>, folder: Option<String>, extra: &Value, window: &Window) -> Result<Value, String> {
+    fn split(&mut self, pane: Option<String>, axis: Axis, argv: Option<Vec<String>>, folder: Option<String>, share: f32, extra: &Value, window: &Window) -> Result<Value, String> {
         let target = pane.or_else(|| self.model.focused_pane()).ok_or("no pane to split")?;
         let (Some(p), Some(c)) = (self.model.space_of(&target), self.model.tab_of(&target)) else { return Err(format!("no pane {target:?}")) };
         let (space, ctx, fallback) = (p.id.clone(), c.id.clone(), p.folder.clone());
@@ -2790,11 +2790,11 @@ impl AppWindow {
         let on = target_addr.and_then(|a| a.split_once('/').map(|(m, _)| m.to_owned())).or_else(|| self.machine_of(&space));
         let new = self.model.fresh_id_on("p", on.as_deref());
         let mut root = self.model.tab(&ctx).expect("target tab").root.clone();
-        root.split(&target, axis, Node::block(new.clone(), Content::Terminal { terminal: String::new() }), "initial-size".into());
+        root.split_sized(&target, axis, Node::block(new.clone(), Content::Terminal { terminal: String::new() }), "initial-size".into(), share);
         let size = self.model.active_tab().filter(|tab| tab.id == ctx)
             .and_then(|_| self.initial_size(&root, &new, window));
         let (addr, _) = self.spawn(argv, cwd, follow, &space, &ctx, on.as_deref(), size, extra, window)?;
-        self.model.split(&target, axis, &new, &addr);
+        self.model.split_sized(&target, axis, model::pane(&new, &addr), share);
         Ok(json!({ "pane": new, "terminal": addr }))
     }
 
@@ -3328,7 +3328,16 @@ impl AppWindow {
                 };
                 let r = match Self::owned(a, "mod") {
                     Some(name) => self.split_mod(Self::owned(a, "pane"), axis, name, a.get("props").cloned().unwrap_or(Value::Null)),
-                    None => self.split(Self::owned(a, "pane"), axis, Self::argv(a), Self::owned(a, "folder"), a, window),
+                    None => {
+                        let share = match a.get("size") {
+                            None | Some(Value::Null) => 0.5,
+                            Some(v) => match v.as_f64().filter(|s| *s > 0.0 && *s < 1.0) {
+                                Some(s) => s as f32,
+                                None => return self.fail(format!("pane.split size is a share of the pane between 0 and 1, not {v}")),
+                            },
+                        };
+                        self.split(Self::owned(a, "pane"), axis, Self::argv(a), Self::owned(a, "folder"), share, a, window)
+                    }
                 };
                 self.answer(r);
             }
@@ -3438,8 +3447,8 @@ impl AppWindow {
             "terminal.open" => {
                 let argv = Self::argv(a);
                 let r = match Self::arg(a, "place").unwrap_or("tab") {
-                    "right" => self.split(None, Axis::Row, argv, Self::owned(a, "folder"), a, window),
-                    "down" => self.split(None, Axis::Column, argv, Self::owned(a, "folder"), a, window),
+                    "right" => self.split(None, Axis::Row, argv, Self::owned(a, "folder"), 0.5, a, window),
+                    "down" => self.split(None, Axis::Column, argv, Self::owned(a, "folder"), 0.5, a, window),
                     _ => {
                         let name = Self::owned(a, "name")
                             .or_else(|| argv.as_ref().and_then(|v| v.first()).map(|p| p.rsplit('/').next().unwrap_or(p).to_owned()))

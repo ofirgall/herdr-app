@@ -103,7 +103,7 @@ Move a tab (the active one if no id) to a position in its space (1 = first), or 
 
 ## `pane.split`
 
-Split a pane (default: the focused one) "right" or "down" with a new terminal (in `folder`, default: the pane's; `env` and `labels`: string maps for it), or with a mod (`mod`, its `props`) beside it.
+Split a pane (default: the focused one) "right" or "down" with a new terminal (in `folder`, default: the pane's; `env` and `labels`: string maps for it; `size`: its share of the pane, 0 to 1, default 0.5), or with a mod (`mod`, its `props`) beside it.
 
 | Argument | Required |
 |---|---|
@@ -115,6 +115,7 @@ Split a pane (default: the focused one) "right" or "down" with a new terminal (i
 | `labels` | no |
 | `mod` | no |
 | `props` | no |
+| `size` | no |
 
 ## `pane.close`
 

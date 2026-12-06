@@ -651,9 +651,9 @@ The main ones:
   `tab.new` keeps the shown space and the target space's selected tab (with no
   space shown, the new space is shown), for work the person looks at later;
   such tabs go last in their space, in the order made. `focus` is a boolean.
-- Panes: `pane.split {direction: "right" | "down", pane?, argv?, folder?, env?, labels? | mod?, props?}` (a new
+- Panes: `pane.split {direction: "right" | "down", pane?, argv?, folder?, env?, labels?, size? | mod?, props?}` (a new
   terminal, in `folder` or the split pane's, with extra `env` variables and `labels` as string maps,
-  or a mod pane), `pane.close {pane?}`,
+  taking `size` (0 to 1, default 0.5) of the split pane's room; or a mod pane), `pane.close {pane?}`,
   `pane.zoom {pane?, mode?}`, `pane.minimize {pane? | terminal?, mode?}`, `pane.focus {pane | terminal}`, `pane.go {direction}`,
   `pane.swap {pane?, direction | target}`, `pane.rename {pane?, name}` ("": unnamed
   again; `panes()[i].name`, kept with its tab), `pane.resize {direction, pane?, px?}` (moves

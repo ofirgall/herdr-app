@@ -696,23 +696,29 @@ impl Node {
     /// Puts `new` beside `target` along `axis` (after it). Reuses the parent
     /// if it already runs along that axis, else wraps the target.
     pub fn split(&mut self, target: &str, axis: Axis, new: Node, container_id: String) -> bool {
+        self.split_sized(target, axis, new, container_id, 0.5)
+    }
+
+    /// `split`, with `new` taking `share` (0..1) of the target's room.
+    pub fn split_sized(&mut self, target: &str, axis: Axis, new: Node, container_id: String, share: f32) -> bool {
+        let part = share.clamp(0.05, 0.95);
         if let Some(parent) = self.parent_of(target).map(|p| p.id.clone())
             && let Some(p) = self.find_mut(&parent)
             && p.axis() == Some(axis)
         {
             let c = p.children_mut().unwrap();
             let i = c.iter().position(|n| n.id == target).unwrap();
-            // The new pane takes half of the target's share.
+            // The new pane takes its part (default half) of the target's share.
             let share = match c[i].size {
                 Some(Size::Weight { weight }) => weight,
                 None => 1.0,
                 Some(Size::Px { .. }) => 1.0,
             };
             if !matches!(c[i].size, Some(Size::Px { .. })) {
-                c[i].size = Some(Size::Weight { weight: share / 2.0 });
+                c[i].size = Some(Size::Weight { weight: share * (1.0 - part) });
             }
             let mut new = new;
-            new.size = Some(Size::Weight { weight: share / 2.0 });
+            new.size = Some(Size::Weight { weight: share * part });
             c.insert(i + 1, new);
             return true;
         }
@@ -720,6 +726,11 @@ impl Node {
         let old = std::mem::replace(t, Node::new(container_id, Kind::Row { children: vec![] }));
         let mut old = old;
         let slot_size = old.size.take();
+        let mut new = new;
+        if part != 0.5 {
+            old.size = Some(Size::Weight { weight: 1.0 - part });
+            new.size = Some(Size::Weight { weight: part });
+        }
         let mut wrapper = Node::container(t.id.clone(), axis, vec![old, new]);
         wrapper.size = slot_size;
         *t = wrapper;
@@ -1037,6 +1048,21 @@ mod tests {
         assert_eq!(n.visible_blocks().iter().map(|b| b.id.as_str()).collect::<Vec<_>>(), ["b"]);
         n.find_mut("b").unwrap().hidden = true;
         assert_eq!(n.active_child().map(|c| c.id.as_str()), Some("a"));
+    }
+
+    #[test]
+    fn a_split_can_size_its_new_pane() {
+        let weight = |n: &Node, id: &str| match n.find(id).unwrap().size {
+            Some(Size::Weight { weight }) => weight,
+            other => panic!("{other:?}"),
+        };
+        // Wrapping the target: the new pane takes its share.
+        let mut n = Node::container("root", Axis::Row, vec![term("a")]);
+        n.split_sized("a", Axis::Column, term("b"), "s1".into(), 0.3);
+        assert!((weight(&n, "b") - 0.3).abs() < 1e-6 && (weight(&n, "a") - 0.7).abs() < 1e-6);
+        // Beside it in a parent along the axis: a share of the target's weight.
+        n.split_sized("b", Axis::Column, term("c"), "s2".into(), 0.25);
+        assert!((weight(&n, "c") - 0.075).abs() < 1e-6 && (weight(&n, "b") - 0.225).abs() < 1e-6);
     }
 
     #[test]
