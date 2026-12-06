@@ -397,6 +397,10 @@ pub struct Person {
     /// `terminal_scroll_speed`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub terminal_tui_scroll_speed: Option<f32>,
+    /// `terminal_tui_scroll_speed` for one program, by its `programs.json`
+    /// key (`nvim`, `claude`) or, unlisted, its process name; 0.1..5.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub terminal_tui_scroll_speed_by_program: BTreeMap<String, f32>,
     /// The panels' font (their sizes follow zoom).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ui_font: Option<String>,
@@ -484,6 +488,7 @@ impl Default for Person {
             terminal_cell_width: 1.0,
             terminal_scroll_speed: 1.0,
             terminal_tui_scroll_speed: None,
+            terminal_tui_scroll_speed_by_program: BTreeMap::new(),
             ui_font: None,
             telemetry: true,
             clipboard_write: true,
@@ -519,6 +524,8 @@ pub struct Settings {
     pub terminal_scroll_speed: f32,
     /// The multiplier for programs that take the wheel, 0.1..5.
     pub terminal_tui_scroll_speed: f32,
+    /// Its value for single programs, keys lowercased (see `tui_scroll_speed`).
+    pub terminal_tui_scroll_speed_by_program: BTreeMap<String, f32>,
     pub ui_font_family: String,
     pub ui_font_size: f32,
     /// How big the whole app is drawn (1 = as designed). The zoom keys change it.
@@ -578,6 +585,7 @@ impl Default for Settings {
             terminal_cell_width: 1.0,
             terminal_scroll_speed: 1.0,
             terminal_tui_scroll_speed: 1.0,
+            terminal_tui_scroll_speed_by_program: BTreeMap::new(),
             ui_font_family: "Geist".into(),
             ui_font_size: 13.0,
             zoom: 1.0,
@@ -600,6 +608,17 @@ impl Default for Settings {
 }
 
 impl Settings {
+    /// The wheel multiplier for a program that takes the wheel: its own in
+    /// `terminal_tui_scroll_speed_by_program`, by any of `names` (its
+    /// `programs.json` key first, then its process name), else
+    /// `terminal_tui_scroll_speed`.
+    pub fn tui_scroll_speed<'a>(&self, names: impl IntoIterator<Item = &'a str>) -> f32 {
+        names
+            .into_iter()
+            .find_map(|name| self.terminal_tui_scroll_speed_by_program.get(&name.to_lowercase()).copied())
+            .unwrap_or(self.terminal_tui_scroll_speed)
+    }
+
     pub fn compose(person: &Person, look: &crate::layout::Look, system_dark: bool) -> Settings {
         let d = Settings::default();
         let mut colors = person.colors.clone();
@@ -628,6 +647,11 @@ impl Settings {
                 .terminal_tui_scroll_speed
                 .or(person.terminal_tui_scroll_speed)
                 .map_or(terminal_scroll_speed, |v| v.clamp(0.1, 5.0)),
+            terminal_tui_scroll_speed_by_program: person
+                .terminal_tui_scroll_speed_by_program
+                .iter()
+                .map(|(program, speed)| (program.to_lowercase(), speed.clamp(0.1, 5.0)))
+                .collect(),
             ui_font_family: look.ui_font.clone().or(person.ui_font.clone()).unwrap_or(d.ui_font_family),
             ui_font_size: d.ui_font_size,
             zoom: person.zoom,
@@ -994,6 +1018,21 @@ mod tests {
     }
 
     #[test]
+    fn a_program_can_have_its_own_tui_scroll_speed() {
+        let none = crate::layout::Look::default();
+        let person: Person = serde_json::from_str(r#"{"terminal_tui_scroll_speed":0.5,"terminal_tui_scroll_speed_by_program":{"nvim":2,"Claude":0.34,"btop":9}}"#).unwrap();
+        let roundtrip: Person = serde_json::from_value(serde_json::to_value(&person).unwrap()).unwrap();
+        let s = Settings::compose(&roundtrip, &none, true);
+        assert_eq!(s.tui_scroll_speed(["nvim", "Neovim"]), 2.0);
+        assert_eq!(s.tui_scroll_speed(["claude"]), 0.34, "keys match whatever their case");
+        // An unlisted program goes by its process name, clamped like the rest.
+        assert_eq!(s.tui_scroll_speed(["program", "btop"]), 5.0);
+        assert_eq!(s.tui_scroll_speed(["less"]), 0.5, "others use terminal_tui_scroll_speed");
+        assert_eq!(s.tui_scroll_speed([]), 0.5);
+        assert!(serde_json::to_value(Person::default()).unwrap().get("terminal_tui_scroll_speed_by_program").is_none());
+    }
+
+    #[test]
     fn tui_scroll_speed_follows_scroll_speed_until_set() {
         let none = crate::layout::Look::default();
         let person: Person = serde_json::from_str(r#"{"terminal_scroll_speed":2}"#).unwrap();
@@ -1170,7 +1209,7 @@ mod tests {
     /// settings.json key.
     #[test]
     fn the_guide_explains_every_setting() {
-        let all = Person { core: Some(String::new()), font: Some(String::new()), font_size: Some(1.0), font_weight: Some(400), font_weight_bold: Some(700), ui_font: Some(String::new()), telemetry: false, clipboard_write: false, copy_on_select: false, appearance: Appearance::Light, theme: Some(crate::layout::ThemeChoice::One(String::new())), colors: [("text".into(), String::new())].into(), ..Person::default() };
+        let all = Person { core: Some(String::new()), font: Some(String::new()), font_size: Some(1.0), font_weight: Some(400), font_weight_bold: Some(700), ui_font: Some(String::new()), telemetry: false, clipboard_write: false, copy_on_select: false, appearance: Appearance::Light, theme: Some(crate::layout::ThemeChoice::One(String::new())), colors: [("text".into(), String::new())].into(), terminal_tui_scroll_speed_by_program: [("nvim".into(), 1.0)].into(), ..Person::default() };
         let keys: Vec<String> = serde_json::to_value(&all).unwrap().as_object().unwrap().keys().cloned().collect();
         let guide = include_str!("../defaults/AGENTS.md");
         let section = guide.split("## The person").nth(1).and_then(|s| s.split("\n## ").next()).unwrap_or_default();

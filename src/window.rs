@@ -2306,8 +2306,11 @@ impl AppWindow {
     fn tell_term(&self, view: &Entity<TerminalView>, addr: &str, cx: &mut Context<Self>) {
         let cwd = self.cwds.get(addr).map(std::path::PathBuf::from);
         let to_program = self.live.get(addr).and_then(|r| r.pointer("/labels/herdr.right-click")).and_then(Value::as_str) == Some("program");
+        let shown = self.program(addr);
+        let program: Vec<String> = ["key", "name"].iter().filter_map(|k| shown[*k].as_str().map(str::to_owned)).collect();
         view.update(cx, |v, _| {
             v.cwd = cwd;
+            v.program = program;
             v.link_handlers = self.link_handlers.clone();
             v.right_click_to_program = to_program;
         });

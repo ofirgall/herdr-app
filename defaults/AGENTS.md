@@ -376,6 +376,7 @@ layout's look and a block can differ:
 - `terminal_tui_scroll_speed`: the same multiplier for programs that take the
   wheel (mouse reporting, or the alternate screen: vim, less, lazygit), 0.1..5.
   Unset, it follows `terminal_scroll_speed`.
+  Per program it's `settings.json`'s `terminal_tui_scroll_speed_by_program`.
 - `font` / `font_size`: the terminals', the Files preview's and the Changes
   diff's (px at zoom 1); `ui_font`: the mods' (their text sizes are their own,
   in px, and follow zoom). Optional: without them a layout uses settings.json's,
@@ -826,6 +827,18 @@ What's about the user, never a look:
   terminal row height, column width and wheel/trackpad speed, used where the
   layout leaves them unset. `terminal_tui_scroll_speed` (0.1..5, unset follows
   `terminal_scroll_speed`) is the wheel speed for programs that take it.
+- `terminal_tui_scroll_speed_by_program`: that speed for single programs,
+  by their `programs.json` key (so `vim` also covers `vi`), or the process
+  name for one the table doesn't list; 0.1..5. Others use
+  `terminal_tui_scroll_speed`. On a mouse, one notch sends 3 x speed wheel
+  reports (fractions carry over): 0.34 is one report a notch.
+  `{"terminal_tui_scroll_speed_by_program": {"nvim": 1, "claude": 0.34}}`
+- A program that scrolls part of its screen with a scroll region (Claude
+  Code's fullscreen mode) slides into place when it answers the wheel,
+  instead of jumping. Claude Code only uses scroll regions when it believes
+  the terminal has synchronized output, which it doesn't assume for Herdr:
+  set `CLAUDE_CODE_FORCE_SYNC_OUTPUT=1` in its environment. How far it moves
+  per wheel report is its own `CLAUDE_CODE_SCROLL_SPEED` (1 = one row).
 - `font`, `font_size`, `font_weight`, `font_weight_bold`, `ui_font`: used where
   the layout doesn't set its own. Herdr (main) leaves these unset. Bigger panels: `zoom`.
 - `font_ligatures`: programming ligatures are off by default; set `true` to

@@ -181,6 +181,9 @@ pub struct TerminalView {
     link: Option<LinkTarget>,
     /// Right-clicks go to the program when it takes the mouse (Shift: the menu).
     pub right_click_to_program: bool,
+    /// What runs here, for its own wheel speed: its `programs.json` key, then
+    /// its process name (see `Settings::tui_scroll_speed`).
+    pub program: Vec<String>,
     /// Files on their way to this terminal's machine for over a second: what
     /// the pane says meanwhile, by send.
     sending: Vec<(u64, &'static str)>,
@@ -362,6 +365,7 @@ impl TerminalView {
             link_handlers: Rc::default(),
             link: None,
             right_click_to_program: false,
+            program: Vec::new(),
             sending: Vec::new(),
             grid: Rc::new(RefCell::new(Grid {
                 padding: None,
@@ -1150,7 +1154,7 @@ impl TerminalView {
             self.scrolled = point(0.0, 0.0);
             self.scrolled_program = program;
         }
-        let speed = wheel_speed(&crate::settings::get(), program);
+        let speed = wheel_speed(&crate::settings::get(), program, &self.program);
         let steps = scroll_delta_steps(&mut self.scrolled, ev.delta, ev.touch_phase, g.cell, g.vt.cols, g.vt.rows, speed);
         let n = steps.y.unsigned_abs() as usize;
         if steps.x == 0 && n == 0 {
@@ -1639,9 +1643,10 @@ fn wheel_goes_to_program(vt: &Vt) -> bool {
     vt.mouse_tracking() || vt.alt_screen()
 }
 
-/// The wheel multiplier: `terminal_tui_scroll_speed` for a program, else `terminal_scroll_speed`.
-fn wheel_speed(s: &crate::settings::Settings, program: bool) -> f32 {
-    if program { s.terminal_tui_scroll_speed } else { s.terminal_scroll_speed }
+/// The wheel multiplier: for a program that takes it, its own speed (else
+/// `terminal_tui_scroll_speed`); else `terminal_scroll_speed`.
+fn wheel_speed(s: &crate::settings::Settings, program: bool, names: &[String]) -> f32 {
+    if program { s.tui_scroll_speed(names.iter().map(String::as_str)) } else { s.terminal_scroll_speed }
 }
 
 fn scroll_delta_steps(scrolled: &mut Point<f32>, delta: ScrollDelta, phase: TouchPhase, cell: Size<Pixels>, cols: u16, rows: u16, speed: f32) -> Point<i32> {
@@ -5145,14 +5150,20 @@ mod tests {
         let s = crate::settings::Settings { terminal_scroll_speed: 2.0, terminal_tui_scroll_speed: 0.5, ..Default::default() };
         let mut vt = Vt::new(80, 24);
         assert!(!super::wheel_goes_to_program(&vt));
-        assert_eq!(super::wheel_speed(&s, super::wheel_goes_to_program(&vt)), 2.0);
+        assert_eq!(super::wheel_speed(&s, super::wheel_goes_to_program(&vt), &[]), 2.0);
         vt.write(b"\x1b[?1049h");
         assert!(super::wheel_goes_to_program(&vt));
-        assert_eq!(super::wheel_speed(&s, super::wheel_goes_to_program(&vt)), 0.5);
+        assert_eq!(super::wheel_speed(&s, super::wheel_goes_to_program(&vt), &[]), 0.5);
         let mut vt = Vt::new(80, 24);
         vt.write(b"\x1b[?1000h");
         assert!(super::wheel_goes_to_program(&vt));
-        assert_eq!(super::wheel_speed(&s, true), 0.5);
+        assert_eq!(super::wheel_speed(&s, true, &[]), 0.5);
+        // A program's own speed, only while it takes the wheel.
+        let s = crate::settings::Settings { terminal_tui_scroll_speed_by_program: [("nvim".to_string(), 3.0)].into(), ..s };
+        let nvim = ["nvim".to_string(), "Neovim".to_string()];
+        assert_eq!(super::wheel_speed(&s, true, &nvim), 3.0);
+        assert_eq!(super::wheel_speed(&s, false, &nvim), 2.0, "the shell's history scrolls at terminal_scroll_speed");
+        assert_eq!(super::wheel_speed(&s, true, &["less".to_string()]), 0.5);
     }
 
     #[test]
