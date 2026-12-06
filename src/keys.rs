@@ -4,6 +4,7 @@
 //! {
 //!   "global":   { "ctrl-shift-t": "tab.new", "ctrl-1": "tab.select:1" },
 //!   "terminal": { "ctrl-left": "send:\u001bb", "ctrl-shift-t": "terminal" },
+//!   "popup":    { "alt-n": "terminal" },
 //!   "layout:terminals": { "ctrl-]": "space.next" },
 //!   "mod:editor": { "ctrl-s": "editor.save" }
 //! }
@@ -121,11 +122,13 @@ fn tab(section: &str) -> Result<KeyBindingContextPredicate, String> {
     match section {
         "global" => Ok(Identifier("Herdr".into())),
         "terminal" => Ok(Identifier("Terminal".into())),
+        // Inside an open popup or dialog, its terminals included.
+        "popup" => Ok(Identifier("Popup".into())),
         s => match (s.strip_prefix("mod:"), s.strip_prefix("layout:")) {
             (Some(p), _) if !p.is_empty() => Ok(Equal("mod".into(), p.to_owned().into())),
             // While layouts/<name>.json is shown (the window's tab says which).
             (_, Some(l)) if !l.is_empty() => Ok(Equal("layout".into(), l.to_owned().into())),
-            _ => Err(format!("unknown section {s:?}: use \"global\", \"terminal\", \"layout:<name>\" or \"mod:<name>\"")),
+            _ => Err(format!("unknown section {s:?}: use \"global\", \"terminal\", \"popup\", \"layout:<name>\" or \"mod:<name>\"")),
         },
     }
 }
@@ -404,6 +407,21 @@ mod tests {
             let action = bindings[0].action().as_any().downcast_ref::<super::CommandBinding>().unwrap();
             assert!(action.command().is_err(), "{value}");
         }
+    }
+
+    /// `"popup": { key: "terminal" }` hands a global key to whatever the popup
+    /// holds, its terminals included; outside a popup the global key still works.
+    #[test]
+    fn a_popup_section_passes_a_global_key_through() {
+        use gpui::{KeyContext, Keymap, Keystroke};
+        let bindings = super::parse(r#"{"global":{"alt-n":"pane.minimize"},"popup":{"alt-n":"terminal"}}"#).unwrap();
+        let keymap = Keymap::new(bindings);
+        let key = [Keystroke::parse("alt-n").unwrap()];
+        let stack = |names: &[&str]| names.iter().map(|n| KeyContext::parse(n).unwrap()).collect::<Vec<_>>();
+        let bound = |names: &[&str]| keymap.bindings_for_input(&key, &stack(names)).0;
+        assert_eq!(bound(&["Herdr", "Terminal"]).len(), 1, "a pane's terminal keeps the global key");
+        assert!(bound(&["Herdr", "Popup", "Terminal"]).is_empty(), "a popup's terminal gets the key");
+        assert!(bound(&["Herdr", "Popup Overlay"]).is_empty(), "so does a mod's popup");
     }
 
     #[test]

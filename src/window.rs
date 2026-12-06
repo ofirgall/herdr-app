@@ -5107,7 +5107,15 @@ impl AppWindow {
                 .id(SharedString::from(format!("ov-{}", o.id)))
                 .track_focus(&o.focus)
                 // Esc stays with terminals (agents use it to interrupt) and windows.
-                .when(o.layout.is_none() && o.kind.modal_keys(), |d| d.key_context("Overlay"))
+                // `popup` keys apply inside; Esc closes only a mod's (layout-less) one.
+                .when(o.kind.modal_keys(), |d| {
+                    let mut context = KeyContext::default();
+                    context.add("Popup");
+                    if o.layout.is_none() {
+                        context.add("Overlay");
+                    }
+                    d.key_context(context)
+                })
                 .when(sized(o.size.width), |d| d.w(w))
                 .when(sized(o.size.height), |d| if o.fit { d.max_h(h) } else { d.h(h) })
                 .when(!o.bare, |d| d.bg(c("popover")).border_1().border_color(c("border")).rounded(settings::z(8.0)).shadow_lg())

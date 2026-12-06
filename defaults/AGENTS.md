@@ -577,8 +577,11 @@ shortcuts must then be added by hand.
 ```
 
 - Sections: `global`, `layout:<name>` (while `layouts/<name>.json` shows),
+  `popup` (inside an open popup or dialog, its terminals included),
   `terminal` (a terminal has focus), `mod:<name>`. The more specific section
-  wins: `layout:terminals` over `global`, `terminal` over both.
+  wins: `layout:terminals` over `global`, `popup` over both, `terminal` over
+  all three. `"popup": { "alt-n": "terminal" }` hands a global key to the
+  popup's program.
 - An action is a command (`name`, or `name:value`: the value fills the
   command's first argument), `send:<text>` (types into the terminal),
   `<mod>.<command>` (delivered to that mod's `nextCommand()`), or `terminal`
