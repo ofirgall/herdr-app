@@ -3384,17 +3384,18 @@ impl AppWindow {
                 self.model.remove_pane(&pane);
                 self.close_terminals(addr.into_iter().collect(), cx);
             }
-            "pane.zoom" => {
+            "pane.zoom" | "pane.zoom_group" => {
                 let on = match Self::arg(a, "mode") {
                     None | Some("toggle") => None,
                     Some("on") => Some(true),
                     Some("off") => Some(false),
-                    Some(other) => return self.fail(format!("pane.zoom mode is toggle, on or off, not {other:?}")),
+                    Some(other) => return self.fail(format!("{name} mode is toggle, on or off, not {other:?}")),
                 };
                 if let Some(pane) = Self::owned(a, "pane").or_else(|| self.model.focused_pane()) {
-                    match on {
-                        Some(on) => self.model.set_zoom(&pane, on),
-                        None => self.model.toggle_zoom(&pane),
+                    match (name, on) {
+                        ("pane.zoom_group", on) => self.model.set_group_zoom(&pane, on),
+                        (_, Some(on)) => self.model.set_zoom(&pane, on),
+                        (_, None) => self.model.toggle_zoom(&pane),
                     };
                 }
             }
@@ -5691,7 +5692,7 @@ fn swap_by(args: &Value) -> Result<SwapBy<'_>, String> {
 
 fn needs_model_pane(name: &str, args: &Value) -> bool {
     match name {
-        "pane.split" | "pane.close" | "pane.zoom" | "pane.swap" | "pane.rename" | "pane.resize" | "terminal.show" => AppWindow::arg(args, "pane").is_none(),
+        "pane.split" | "pane.close" | "pane.zoom" | "pane.zoom_group" | "pane.swap" | "pane.rename" | "pane.resize" | "terminal.show" => AppWindow::arg(args, "pane").is_none(),
         "pane.minimize" => AppWindow::arg(args, "pane").is_none() && AppWindow::arg(args, "terminal").is_none(),
         "pane.go" => true,
         "terminal.open" | "terminal.keep" => matches!(AppWindow::arg(args, "place"), Some("right" | "down")),

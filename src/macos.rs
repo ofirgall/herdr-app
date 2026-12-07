@@ -107,6 +107,7 @@ pub(crate) fn menus(layouts: &[String], shown: Option<&str>) -> Vec<Menu> {
             MenuItem::submenu(Menu::new("Layout").items(layout_items)),
             command("Toggle Sidebar", "layout.toggle:sidebar"),
             command("Zoom Pane", "pane.zoom"),
+            command("Zoom Group", "pane.zoom_group"),
             MenuItem::separator(),
             command("Actual Size", "app.zoom_reset"),
             command("Zoom In", "app.zoom_in"),

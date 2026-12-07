@@ -666,7 +666,7 @@ The main ones:
 - Panes: `pane.split {direction: "right" | "down", pane?, argv?, folder?, env?, labels?, size? | mod?, props?}` (a new
   terminal, in `folder` or the split pane's, with extra `env` variables and `labels` as string maps,
   taking `size` (0 to 1, default 0.5) of the split pane's room; or a mod pane), `pane.close {pane?}`,
-  `pane.zoom {pane?, mode?}`, `pane.minimize {pane? | terminal?, mode?}`, `pane.focus {pane | terminal}`, `pane.go {direction}`,
+  `pane.zoom {pane?, mode?}`, `pane.zoom_group {pane?, mode?}`, `pane.minimize {pane? | terminal?, mode?}`, `pane.focus {pane | terminal}`, `pane.go {direction}`,
   `pane.swap {pane?, direction | target}`, `pane.rename {pane?, name}` ("": unnamed
   again; `panes()[i].name`, kept with its tab), `pane.resize {direction, pane?, px?}` (moves
   the nearest border along that axis by px, default 40, as a drag would; a keyboard
@@ -679,6 +679,9 @@ The main ones:
   join it, so the panes the zoom hid stay hidden. Closing members shrinks the
   zoom back. `zoomed` is true for every pane in the group; toggling
   `pane.zoom` on one unzooms the group, and mode "on" leaves it as it is.
+  `pane.zoom_group` zooms and unzooms a group as one (mode as `pane.zoom`):
+  the tab's last zoom group when the pane is in it, else the split the pane
+  sits in; a pane right in the tab's own row or column has no group.
   `pane.minimize {pane? | terminal?, mode?}` hides a pane (its program keeps
   running) so the others take its room; `mode` is "toggle" (default), "on" or
   "off". Off, or focusing it (`pane.focus`, the agents list), shows it again. A

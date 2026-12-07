@@ -57,6 +57,7 @@ pub const COMMANDS: &[Command] = &[
     cmd("tab.next", &[], "Show the next tab."),
     cmd("tab.prev", &[], "Show the previous tab."),
     cmd("pane.zoom", &[opt("pane"), opt("mode")], "Show only this pane of its tab, or all again. mode: \"toggle\" (default), \"on\" or \"off\"."),
+    cmd("pane.zoom_group", &[opt("pane"), opt("mode")], "Show only this pane's group (its last zoom group, else its split), or all again. mode: \"toggle\" (default), \"on\" or \"off\"."),
     cmd("pane.minimize", &[opt("pane"), opt("terminal"), opt("mode")], "Hide a pane (default: the focused one, or the pane showing a terminal; its program keeps running) so the others take its room, or show it again. mode: \"toggle\" (default), \"on\" or \"off\". Focusing it shows it too. Any number of a tab's panes can hide, but not its last one shown."),
     cmd("pane.rename", &[opt("pane"), opt("name")], "Name a pane (default: the focused one; asks the person when no name; an empty name: unnamed again)."),
     cmd("pane.focus", &[opt("pane"), opt("terminal")], "Focus a pane (or the pane showing a terminal)."),

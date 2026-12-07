@@ -19,6 +19,9 @@ pub struct Tab {
     /// Panes focused before, most recent last: closing the focused pane goes back.
     pub before: Vec<String>,
     pub zoomed: Option<String>,
+    /// The last zoom group (a split container), for `pane.zoom_group` to bring
+    /// back after it's unzoomed. This screen's only, not saved.
+    pub group: Option<String>,
     /// Put away (ms since the epoch): out of the lists, still running. Comes
     /// back when it's shown or one of its agents needs the person.
     pub settled: Option<u64>,
@@ -120,6 +123,7 @@ impl Tab {
             before: Vec::new(),
             root: Node::container(id, Axis::Row, vec![pane]),
             zoomed: None,
+            group: None,
             settled: None,
             rest: Default::default(),
         }
@@ -428,7 +432,8 @@ impl Model {
             return false;
         }
         if grows {
-            c.zoomed = Some(container);
+            c.zoomed = Some(container.clone());
+            c.group = Some(container);
         } else if !c.in_zoom(target) {
             c.zoomed = None;
         }
@@ -603,6 +608,38 @@ impl Model {
             return false;
         }
         c.zoomed = Some(pane_id.to_owned());
+        c.focus(pane_id);
+        true
+    }
+
+    /// The group `pane.zoom_group` zooms for a pane: the tab's last zoom group
+    /// if the pane is in it, else the split the pane sits in (not the tab's
+    /// whole layout).
+    pub fn group_of(&self, pane_id: &str) -> Option<String> {
+        let c = self.tab_of(pane_id)?;
+        let fits = |id: &str| id != c.root.id && c.root.find(id).is_some_and(|n| !n.is_pane() && n.find(pane_id).is_some());
+        c.group.clone().filter(|g| fits(g)).or_else(|| c.root.parent_of(pane_id).map(|p| p.id.clone()).filter(|p| fits(p)))
+    }
+
+    /// Zooms the group a pane is in (`on`), shows the tab's panes again (`off`)
+    /// or toggles (`None`). Zooming a group focuses the pane. Returns whether
+    /// the pane's group is now zoomed.
+    pub fn set_group_zoom(&mut self, pane_id: &str, on: Option<bool>) -> bool {
+        let Some(c) = self.tab_of(pane_id) else { return false };
+        let zoomed = c.in_zoom(pane_id) && c.zoomed.as_deref().and_then(|z| c.root.find(z)).is_some_and(|z| !z.is_pane());
+        if !on.unwrap_or(!zoomed) {
+            if zoomed {
+                self.tab_of_mut(pane_id).unwrap().zoomed = None;
+            }
+            return false;
+        }
+        if zoomed {
+            return true;
+        }
+        let Some(group) = self.group_of(pane_id) else { return false };
+        let c = self.tab_of_mut(pane_id).unwrap();
+        c.zoomed = Some(group.clone());
+        c.group = Some(group);
         c.focus(pane_id);
         true
     }
@@ -1267,6 +1304,31 @@ mod tests {
         assert!(!m.set_zoom("x2", false));
         m.split("x2", Axis::Row, "x5", "t5");
         assert_eq!(m.tab("c1").unwrap().zoomed, None);
+    }
+
+    #[test]
+    fn a_group_zooms_and_unzooms_as_one() {
+        let mut m = model_with_one();
+        m.split("x1", Axis::Row, "x2", "t2");
+        // Two panes in the tab's own row: no group short of the whole tab.
+        assert!(!m.set_group_zoom("x2", None));
+        m.set_zoom("x2", true);
+        m.split("x2", Axis::Row, "x3", "t3");
+        m.split("x2", Axis::Column, "x4", "t4");
+        let group = m.tab("c1").unwrap().zoomed.clone().unwrap();
+        // Toggling unzooms the whole group; a member's pane zoom is the pane alone.
+        assert!(!m.set_group_zoom("x4", None));
+        assert_eq!(m.tab("c1").unwrap().zoomed, None);
+        // Toggling again brings back the last group, from any member.
+        assert!(m.set_group_zoom("x4", None));
+        assert_eq!(m.tab("c1").unwrap().zoomed.as_deref(), Some(group.as_str()));
+        assert_eq!(m.focused_pane().as_deref(), Some("x4"));
+        // From a single-pane zoom too; mode "on" twice keeps it.
+        m.toggle_zoom("x4");
+        m.set_zoom("x3", true);
+        assert!(m.set_group_zoom("x3", Some(true)));
+        assert!(m.set_group_zoom("x3", Some(true)));
+        assert_eq!(m.tab("c1").unwrap().zoomed.as_deref(), Some(group.as_str()));
     }
 
     #[test]
