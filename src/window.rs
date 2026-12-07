@@ -670,8 +670,17 @@ impl AppWindow {
         }
 
         w._tasks.push(cx.spawn_in(window, async move |this, cx| {
-            while let Ok(crate::webview::Event::Focus(id)) = web_rx.recv().await {
-                if this.update_in(cx, |this, _, cx| this.focus_web(&id, cx)).is_err() {
+            while let Ok(event) = web_rx.recv().await {
+                let done = this.update_in(cx, |this, _, cx| match event {
+                    crate::webview::Event::Focus(id) => this.focus_web(&id, cx),
+                    crate::webview::Event::Title(id, title) => {
+                        if let Some(p) = this.webs.borrow().get(&id) {
+                            p.borrow_mut().title = title;
+                        }
+                        cx.notify();
+                    }
+                });
+                if done.is_err() {
                     break;
                 }
             }
@@ -4922,10 +4931,63 @@ impl AppWindow {
         let fg = settings::color_or_literal("foreground");
         let dim = settings::color_or_literal("dim");
         let id = id.to_owned();
+        let bar = self.web_bar(&id, &pane, cx);
         div()
             .size_full()
-            .on_any_mouse_down(cx.listener(move |this, _, _, cx| this.focus_web(&id, cx)))
-            .child(crate::webview::element(pane, has_focus, !self.overlays.is_empty(), fg, dim))
+            .flex()
+            .flex_col()
+            .on_any_mouse_down(cx.listener({
+                let id = id.clone();
+                move |this, _, _, cx| this.focus_web(&id, cx)
+            }))
+            .child(bar)
+            .child(div().flex_1().min_h_0().child(crate::webview::element(pane, has_focus, !self.overlays.is_empty(), fg, dim)))
+            .into_any_element()
+    }
+
+    /// A web pane's bar: the page's title, and buttons to reload it, open it
+    /// in the browser and close the pane (a page covers the pane, and a
+    /// layout may give panes no header).
+    fn web_bar(&self, id: &str, pane: &std::rc::Rc<std::cell::RefCell<crate::webview::WebPane>>, cx: &mut Context<Self>) -> AnyElement {
+        let (title, url) = {
+            let p = pane.borrow();
+            (if p.title.is_empty() { p.url.clone() } else { p.title.clone() }, p.url.clone())
+        };
+        let button = |key: &str, glyph: &'static str| {
+            div()
+                .id(SharedString::from(format!("web-{key}-{id}")))
+                .flex_none()
+                .size(settings::z(20.0))
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded(settings::z(4.0))
+                .cursor_pointer()
+                .text_color(c("dim"))
+                .hover(|s| s.bg(c("raised")).text_color(c("foreground")))
+                .child(glyph)
+        };
+        let reload = pane.clone();
+        let close = id.to_owned();
+        div()
+            .flex_none()
+            .h(settings::z(26.0))
+            .w_full()
+            .px(settings::z(8.0))
+            .gap(settings::z(4.0))
+            .flex()
+            .items_center()
+            .bg(c("background"))
+            .border_b_1()
+            .border_color(c("border"))
+            .text_size(settings::z(12.0))
+            .child(div().flex_1().min_w_0().truncate().text_color(c("dim")).child(title))
+            .child(button("reload", "↻").on_click(move |_, _, _| reload.borrow().reload()))
+            .child(button("open", "↗").on_click(move |_, _, _| crate::webview::open_in_browser(&url)))
+            .child(button("close", "×").on_click(cx.listener(move |this, _, w, cx| {
+                cx.stop_propagation();
+                this.run("pane.close", json!({ "pane": close }), w, cx);
+            })))
             .into_any_element()
     }
 

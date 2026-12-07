@@ -89,12 +89,16 @@ pub fn open_in_browser(url: &str) {
 pub enum Event {
     /// A click inside the page: make its pane the focused one.
     Focus(String),
+    /// The page's title changed (pane, title).
+    Title(String, String),
 }
 
 /// One pane's web view, made when the pane is first painted.
 pub struct WebPane {
     pub url: String,
     pub id: String,
+    /// The page's own title, once it has one.
+    pub title: String,
     events: async_channel::Sender<Event>,
     #[cfg(any(target_os = "macos", windows))]
     view: Option<wry::WebView>,
@@ -112,6 +116,7 @@ impl WebPane {
         Self {
             url,
             id,
+            title: String::new(),
             events,
             #[cfg(any(target_os = "macos", windows))]
             view: None,
@@ -139,6 +144,13 @@ impl WebPane {
             }
             self.visible = false;
             self.focused = false;
+        }
+    }
+
+    pub fn reload(&self) {
+        #[cfg(any(target_os = "macos", windows))]
+        if let Some(v) = &self.view {
+            let _ = v.evaluate_script("location.reload()");
         }
     }
 
@@ -217,6 +229,8 @@ fn mime_of(path: &str) -> &'static str {
 fn build(id: &str, url: &str, bounds: Bounds<Pixels>, events: async_channel::Sender<Event>, window: &Window) -> wry::Result<wry::WebView> {
     use std::borrow::Cow;
     let focus_id = id.to_owned();
+    let title_id = id.to_owned();
+    let title_events = events.clone();
     wry::WebViewBuilder::new()
         .with_url(view_url(url))
         .with_bounds(rect(bounds))
@@ -228,6 +242,9 @@ fn build(id: &str, url: &str, bounds: Bounds<Pixels>, events: async_channel::Sen
             if req.body() == "focus" {
                 let _ = events.try_send(Event::Focus(focus_id.clone()));
             }
+        })
+        .with_document_title_changed_handler(move |title| {
+            let _ = title_events.try_send(Event::Title(title_id.clone(), title));
         })
         // links that open a new window go to the real browser
         .with_new_window_req_handler(|url, _| {
