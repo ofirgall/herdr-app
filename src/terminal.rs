@@ -135,6 +135,11 @@ struct Grid {
     buttons_down: Vec<MouseButton>,
     /// Kitty images uploaded for drawing, by (image, generation, source rect).
     images: HashMap<(u32, u64, [u32; 4]), Arc<RenderImage>>,
+    /// The images last drawn, relative to the grid origin, and when: drawn again
+    /// for a moment when a frame suddenly has none (`IMAGE_HOLD`).
+    held_images: Option<(Instant, Vec<(ImageLayer, Bounds<Pixels>, Arc<RenderImage>)>)>,
+    /// Images no longer placed, dropped from the GPU atlas on the next paint.
+    retired_images: Vec<Arc<RenderImage>>,
     /// Where the pointer is over the pane.
     hover: Option<Point<Pixels>>,
     /// The link under the pointer to underline: (row, first column, last column).
@@ -381,6 +386,8 @@ impl TerminalView {
                 origin: Point::default(),
                 buttons_down: Vec::new(),
                 images: HashMap::new(),
+                held_images: None,
+                retired_images: Vec::new(),
                 hover: None,
                 link_spans: Vec::new(),
                 marked: None,
@@ -2498,13 +2505,21 @@ pub fn cursor_trail_layer() -> impl IntoElement {
     .size_full()
 }
 
+/// Which layer a kitty image draws in.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum ImageLayer {
+    BelowBackground,
+    BelowText,
+    AboveText,
+}
+
+/// How long a pane keeps drawing its last images when a frame suddenly has
+/// none. A program that redraws by deleting its image and sending a new one
+/// (terminal-browser) leaves frames with nothing between the two; without
+/// this the pane flashes its background on every redraw.
+const IMAGE_HOLD: Duration = Duration::from_millis(150);
+
 fn paint_grid(bounds: Bounds<Pixels>, grid: &Rc<RefCell<Grid>>, focused: bool, frame: Option<vt::Frame>, window: &mut Window, cx: &mut App) {
-    #[derive(PartialEq)]
-    enum ImageLayer {
-        BelowBackground,
-        BelowText,
-        AboveText,
-    }
 
     crate::bench::count(&crate::bench::GRID);
     let mut g = grid.borrow_mut();
@@ -2546,7 +2561,42 @@ fn paint_grid(bounds: Bounds<Pixels>, grid: &Rc<RefCell<Grid>>, focused: bool, f
             images.push((layer, Bounds::new(pos, size(px(width), px(height))), img.clone()));
         }
     }
-    g.images.retain(|k, _| keep.contains(k));
+    // Images no longer placed leave the GPU atlas one paint later (the last
+    // scene may still draw them).
+    for old in std::mem::take(&mut g.retired_images) {
+        let _ = window.drop_image(old);
+    }
+    // A frame that lost every image keeps the last ones for a moment (IMAGE_HOLD).
+    let previous = if images.is_empty() {
+        match g.held_images.take() {
+            Some((since, last)) if since.elapsed() < IMAGE_HOLD => {
+                images = last.iter().map(|(layer, b, img)| (*layer, Bounds::new(origin + b.origin, b.size), img.clone())).collect();
+                g.held_images = Some((since, last));
+                window.request_animation_frame();
+                None
+            }
+            ended => ended.map(|(_, last)| last),
+        }
+    } else {
+        let relative = images.iter().map(|(layer, b, img)| (*layer, Bounds::new(point(b.origin.x - origin.x, b.origin.y - origin.y), b.size), img.clone())).collect();
+        g.held_images.replace((Instant::now(), relative)).map(|(_, last)| last)
+    };
+    let drawn: Vec<Arc<RenderImage>> = images.iter().map(|(_, _, i)| i.clone()).collect();
+    let mut gone = Vec::new();
+    g.images.retain(|k, img| {
+        let stays = keep.contains(k);
+        if !stays && !drawn.iter().any(|d| Arc::ptr_eq(d, img)) {
+            gone.push(img.clone());
+        }
+        stays || drawn.iter().any(|d| Arc::ptr_eq(d, img))
+    });
+    // Held images that ended (or were replaced) and aren't drawn now go too.
+    for (_, _, img) in previous.into_iter().flatten() {
+        if !drawn.iter().any(|d| Arc::ptr_eq(d, &img)) && !g.images.values().any(|i| Arc::ptr_eq(i, &img)) && !gone.iter().any(|x| Arc::ptr_eq(x, &img)) {
+            gone.push(img);
+        }
+    }
+    g.retired_images.extend(gone);
     let link_spans = g.link_spans.clone();
     let marked = g.marked.clone();
     drop(g);
