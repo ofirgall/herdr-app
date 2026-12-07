@@ -701,8 +701,16 @@ impl Node {
 
     /// `split`, with `new` taking `share` (0..1) of the target's room.
     pub fn split_sized(&mut self, target: &str, axis: Axis, new: Node, container_id: String, share: f32) -> bool {
+        self.split_in(target, axis, new, container_id, share, false)
+    }
+
+    /// `split_sized`; `wrap` always puts the target and the new node in a
+    /// container of their own (`container_id`), even inside a parent that runs
+    /// along `axis`: the pair is a group, as a zoomed pane's split is.
+    pub fn split_in(&mut self, target: &str, axis: Axis, new: Node, container_id: String, share: f32, wrap: bool) -> bool {
         let part = share.clamp(0.05, 0.95);
-        if let Some(parent) = self.parent_of(target).map(|p| p.id.clone())
+        if !wrap
+            && let Some(parent) = self.parent_of(target).map(|p| p.id.clone())
             && let Some(p) = self.find_mut(&parent)
             && p.axis() == Some(axis)
         {

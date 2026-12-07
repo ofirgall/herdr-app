@@ -674,6 +674,11 @@ The main ones:
   `pane.zoom` also makes the pane its tab's focused one (the tab isn't
   selected); on the zoomed pane it unzooms and focus stays. A tab with one
   pane doesn't zoom, and a zoom ends when its tab is back to one pane.
+  Splitting the zoomed pane makes a zoom group: the zoom grows to hold the
+  pane and the new one (a preview, an editor), and splits inside the group
+  join it, so the panes the zoom hid stay hidden. Closing members shrinks the
+  zoom back. `zoomed` is true for every pane in the group; toggling
+  `pane.zoom` on one unzooms the group, and mode "on" leaves it as it is.
   `pane.minimize {pane? | terminal?, mode?}` hides a pane (its program keeps
   running) so the others take its room; `mode` is "toggle" (default), "on" or
   "off". Off, or focusing it (`pane.focus`, the agents list), shows it again. A

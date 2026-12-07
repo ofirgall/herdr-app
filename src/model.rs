@@ -129,7 +129,7 @@ impl Tab {
     /// pane it focuses, never a hidden one; a minimized pane gets its size back.
     pub fn focus(&mut self, pane: &str) {
         self.restore(pane);
-        if self.zoomed.is_some() {
+        if self.zoomed.is_some() && !self.in_zoom(pane) {
             self.zoomed = Some(pane.to_owned());
         }
         if let Some(old) = self.focused.take().filter(|o| o != pane) {
@@ -217,7 +217,13 @@ impl Tab {
         self.focused.clone().filter(|p| self.root.find(p).is_some()).or_else(|| self.root.panes().first().map(|n| n.id.clone()))
     }
 
-    /// What's drawn: only the zoomed pane when one is zoomed.
+    /// Whether `pane` is drawn by the tab's zoom: the zoomed pane, or one in the
+    /// zoomed group.
+    pub fn in_zoom(&self, pane: &str) -> bool {
+        self.zoomed.as_deref().and_then(|z| self.root.find(z)).is_some_and(|z| z.find(pane).is_some())
+    }
+
+    /// What's drawn: only the zoomed pane (or group) when one is zoomed.
     pub fn shown(&self) -> &Node {
         self.zoomed.as_deref().and_then(|z| self.root.find(z)).unwrap_or(&self.root)
     }
@@ -415,10 +421,17 @@ impl Model {
         let container = self.fresh_id_on("s", machine.as_deref());
         let new_pane = block.id.clone();
         let Some(c) = self.tab_of_mut(target) else { return false };
-        if !c.root.split_sized(target, axis, block, container, share) {
+        // A zoomed pane's split is a group: the zoom grows to hold the pair (and a
+        // split inside a zoomed group stays in it), so what was hidden stays hidden.
+        let grows = c.zoomed.as_deref() == Some(target);
+        if !c.root.split_in(target, axis, block, container.clone(), share, grows) {
             return false;
         }
-        c.zoomed = None;
+        if grows {
+            c.zoomed = Some(container);
+        } else if !c.in_zoom(target) {
+            c.zoomed = None;
+        }
         c.focus(&new_pane);
         true
     }
@@ -478,9 +491,18 @@ impl Model {
     /// Removes a pane. Returns what else closed: the tab, and the space if it was its last.
     pub fn remove_pane(&mut self, pane_id: &str) -> (bool, bool) {
         let Some(c) = self.tab_of_mut(pane_id) else { return (false, false) };
+        // A zoomed group that loses a member shrinks to what's left of it.
+        let survivor = c.zoomed.as_deref().filter(|z| *z != pane_id).and_then(|z| c.root.find(z)).filter(|z| !z.is_pane()).and_then(|z| {
+            let mut z = z.clone();
+            z.remove(pane_id)?;
+            (z.children().len() == 1).then(|| z.children()[0].id.clone())
+        });
         c.root.remove(pane_id);
+        if let Some(s) = survivor {
+            c.zoomed = Some(s);
+        }
         // One pane left is all there is to show: the zoom ends with the split.
-        if c.zoomed.as_deref() == Some(pane_id) || c.root.panes().len() < 2 {
+        if c.zoomed.as_deref() == Some(pane_id) || c.zoomed.as_deref().is_some_and(|z| c.root.find(z).is_none()) || c.root.panes().len() < 2 {
             c.zoomed = None;
         }
         if !c.root.panes().is_empty() {
@@ -576,7 +598,7 @@ impl Model {
         if c.root.panes().len() < 2 {
             return false;
         }
-        if c.zoomed.as_deref() == Some(pane_id) {
+        if c.in_zoom(pane_id) {
             c.zoomed = None;
             return false;
         }
@@ -588,7 +610,7 @@ impl Model {
     /// Zooms a pane (`on`) or shows its tab's panes again (`off`), whatever its
     /// state was. Returns whether the pane is now zoomed.
     pub fn set_zoom(&mut self, pane_id: &str, on: bool) -> bool {
-        let zoomed = self.tab_of(pane_id).is_some_and(|c| c.zoomed.as_deref() == Some(pane_id));
+        let zoomed = self.tab_of(pane_id).is_some_and(|c| c.in_zoom(pane_id));
         if zoomed == on { zoomed } else { self.toggle_zoom(pane_id) }
     }
 
@@ -1214,6 +1236,37 @@ mod tests {
         assert!(!m.toggle_zoom("x1"));
         assert_eq!(m.tab("c1").unwrap().zoomed, None);
         assert_eq!(m.focused_pane().as_deref(), Some("x1"));
+    }
+
+    #[test]
+    fn a_zoomed_panes_splits_join_its_zoom() {
+        let mut m = model_with_one();
+        // host | agent, the agent zoomed (a sidekick).
+        m.split("x1", Axis::Row, "x2", "t2");
+        assert!(m.set_zoom("x2", true));
+        // A preview beside the agent joins the zoom: the host stays hidden.
+        assert!(m.split("x2", Axis::Row, "x3", "t3"));
+        let tab = m.tab("c1").unwrap();
+        let group = tab.zoomed.clone().unwrap();
+        assert!(tab.in_zoom("x2") && tab.in_zoom("x3") && !tab.in_zoom("x1"));
+        let ids = |n: &Node| n.panes().iter().map(|p| p.id.clone()).collect::<Vec<_>>();
+        assert_eq!(ids(tab.shown()), ["x2", "x3"]);
+        // So does an editor split off the agent, across the other axis.
+        assert!(m.split("x2", Axis::Column, "x4", "t4"));
+        assert_eq!(ids(m.tab("c1").unwrap().shown()), ["x2", "x4", "x3"]);
+        // Focus moves within the group without ending it; zooming a member on is a no-op.
+        assert!(m.focus_pane("x2"));
+        assert!(m.set_zoom("x2", true));
+        assert_eq!(m.tab("c1").unwrap().zoomed.as_deref(), Some(group.as_str()));
+        // Closing members shrinks the zoom back to the agent.
+        m.remove_pane("x4");
+        assert_eq!(m.tab("c1").unwrap().zoomed.as_deref(), Some(group.as_str()));
+        m.remove_pane("x3");
+        assert_eq!(m.tab("c1").unwrap().zoomed.as_deref(), Some("x2"));
+        // A split of an unzoomed tab's pane still shows everything.
+        assert!(!m.set_zoom("x2", false));
+        m.split("x2", Axis::Row, "x5", "t5");
+        assert_eq!(m.tab("c1").unwrap().zoomed, None);
     }
 
     #[test]

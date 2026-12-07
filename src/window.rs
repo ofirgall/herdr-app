@@ -1988,7 +1988,7 @@ impl AppWindow {
             for (ci, ctx) in pr.tabs.iter().enumerate() {
                 for p in ctx.root.panes() {
                     let focused = m.active.as_deref() == Some(pr.id.as_str()) && focused_pane.as_deref() == Some(p.id.as_str());
-                    let zoomed = ctx.zoomed.as_deref() == Some(p.id.as_str());
+                    let zoomed = ctx.in_zoom(&p.id);
                     let minimized = p.minimized.is_some();
                     // A mod pane: what it shows, no terminal.
                     if let Some(Content::Mod { name, .. }) = p.content() {
@@ -4356,7 +4356,7 @@ impl AppWindow {
             let rec = self.live.get(addr);
             json!({
                 "terminal": addr, "pane": pane, "status": m.status(addr),
-                "zoomed": tab.zoomed.as_deref() == Some(pane), "minimized": tab.is_minimized(pane),
+                "zoomed": tab.in_zoom(pane), "minimized": tab.is_minimized(pane),
                 "number": numbered.iter().position(|a| a == addr).map(|i| i + 1),
                 "app": m.agents.get(addr).and_then(|a| a.app.clone()),
                 "name": rec.and_then(|r| r.get("name")).cloned(),
