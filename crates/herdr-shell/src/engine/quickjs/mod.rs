@@ -5276,6 +5276,19 @@ impl ShellRuntime {
         })
     }
 
+    /// What a view is called in logs: its class name (`SidebarFooter`), or
+    /// `view` when the script cannot be asked.
+    pub(crate) fn view_label(&self, object: &ViewObject) -> String {
+        self.with_js(|ctx| {
+            let instance = object.value.clone().restore(ctx)?;
+            let constructor: Object = instance.get("constructor")?;
+            constructor.get::<_, String>("name")
+        })
+        .ok()
+        .filter(|name| !name.is_empty())
+        .unwrap_or_else(|| "view".to_owned())
+    }
+
     /// Runs `body` inside the JS context, flattening any exception into an
     /// ordinary error carrying the script's message and stack.
     fn with_js<T>(&self, body: impl FnOnce(&Ctx<'_>) -> JsResult<T>) -> Result<T> {
@@ -10691,7 +10704,23 @@ impl CodeError {
                 && error.as_object().get::<_, String>("name").is_ok_and(|name| name == "InternalError")
         });
         let cacheable = !value.is_null() && !interrupted && !out_of_memory;
-        Self { message: describe_exception(&value), cacheable }
+        let mut message = describe_exception(&value);
+        if value.is_null() || value.is_undefined() {
+            // QuickJS said "exception" but had none pending: something between
+            // the throw and here already caught it, or a native function failed
+            // without throwing. The script stack is gone, so name what is left:
+            // the host call last entered and where the host noticed.
+            let lead = host_modules::last_host_call();
+            if let Some(call) = &lead {
+                message.push_str(&format!("\nlast host call: `{call}`"));
+            }
+            tracing::warn!(
+                last_host_call = lead.as_deref().unwrap_or("none"),
+                "a script failed with no exception pending; host backtrace:\n{}",
+                std::backtrace::Backtrace::force_capture()
+            );
+        }
+        Self { message, cacheable }
     }
 }
 
@@ -10711,7 +10740,16 @@ fn describe_exception(value: &Value<'_>) -> String {
             ),
             None => exception.message().unwrap_or_else(|| "error".into()),
         },
-        None => format!("{value:?}"),
+        None if value.is_null() || value.is_undefined() => {
+            "the script failed, but no exception was pending to say why (it was \
+             already caught, or a native call failed without throwing)"
+                .to_owned()
+        }
+        // `throw "text"`, `throw 42` and friends: the value is the message.
+        None => match value.as_string().and_then(|text| text.to_string().ok()) {
+            Some(text) => format!("thrown: {text}"),
+            None => format!("thrown non-Error value: {value:?}"),
+        },
     }
 }
 

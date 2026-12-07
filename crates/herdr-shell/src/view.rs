@@ -258,9 +258,28 @@ impl ScriptView {
                 // Assigning through `previous` is what retires the snapshot
                 // before last: dropping it releases its callbacks.
                 self.previous = self.current.replace(snapshot);
-                self.error = None;
+                if self.error.take().is_some() {
+                    tracing::info!(
+                        "{} ({:?}) renders again",
+                        runtime.view_label(&object),
+                        cx.entity_id()
+                    );
+                }
             }
-            Err(error) => self.error = Some(error.to_string()),
+            Err(error) => {
+                let message = error.to_string();
+                // Logged once per distinct failure: a broken view rebuilds on
+                // every change, and the same stack each frame buries the first.
+                if self.error.as_deref() != Some(message.as_str()) {
+                    tracing::warn!(
+                        "{} ({:?}) could not be {}rendered: {message}",
+                        runtime.view_label(&object),
+                        cx.entity_id(),
+                        if self.current.is_some() { "re-" } else { "" },
+                    );
+                }
+                self.error = Some(message);
+            }
         }
     }
 }

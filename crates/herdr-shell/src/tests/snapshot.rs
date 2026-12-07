@@ -604,6 +604,35 @@ fn a_failed_first_render_is_not_retried_every_frame(cx: &mut TestAppContext) {
     assert_eq!(runtime.metrics().read().script_renders(), after_failure + 1);
 }
 
+/// Renders a view whose `render` runs `body`, and returns the build error.
+fn render_error(cx: &mut TestAppContext, body: &str) -> String {
+    let source = format!(
+        "import {{ View }} from \"gpui-kit\";\n\
+         export default class Thrower extends View {{ render() {{ {body} }} }}"
+    );
+    let (_runtime, mut context, view) = script_view(cx, &source);
+    render_once(&mut context, &view);
+    context
+        .update(|_, cx| view.read(cx).build_error().map(str::to_owned))
+        .expect("the render must fail")
+}
+
+#[gpui::test]
+fn a_null_exception_says_none_was_pending_instead_of_printing_null(cx: &mut TestAppContext) {
+    let error = render_error(cx, "throw null;");
+    assert!(
+        error.contains("no exception was pending"),
+        "a bare null reads as nothing; it must explain itself: {error}"
+    );
+    assert!(!error.contains("Null"), "{error}");
+}
+
+#[gpui::test]
+fn a_thrown_string_is_its_own_message(cx: &mut TestAppContext) {
+    let error = render_error(cx, "throw \"shared state was missing\";");
+    assert_eq!(error.lines().next(), Some("thrown: shared state was missing"));
+}
+
 #[gpui::test]
 fn a_failed_render_continuation_keeps_its_original_view(cx: &mut TestAppContext) {
     let (runtime, mut context, failed) = script_view(cx, ASYNC_FAILURE);

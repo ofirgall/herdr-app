@@ -89,6 +89,22 @@ pub(super) const MAX_BRIDGE_ARRAY_ITEMS: usize = 10_000;
 /// from the `?v=` on application files so the loaders cannot answer for each other.
 const GENERATION_TAG: &str = "?m=";
 
+thread_local! {
+    /// The synchronous host function most recently entered, as `module.function`.
+    ///
+    /// Diagnostics only. A script error that reaches the host with no exception
+    /// pending (an exception signalled but already consumed, or never thrown)
+    /// carries nothing to say where it came from; the last host call is the
+    /// best lead there is. An `Rc` clone, so recording it costs no allocation.
+    static LAST_HOST_CALL: std::cell::RefCell<Option<std::rc::Rc<str>>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// The synchronous host function most recently entered on this thread, if any.
+pub(super) fn last_host_call() -> Option<std::rc::Rc<str>> {
+    LAST_HOST_CALL.with(|last| last.borrow().clone())
+}
+
 pub(super) fn bridge_array_len(ctx: &Ctx<'_>, array: &Array<'_>) -> JsResult<usize> {
     // Do not use `Array::len`: rquickjs 0.12 asserts that QuickJS returned a
     // signed integer, while valid JS arrays may have lengths above i32::MAX and
@@ -331,8 +347,10 @@ struct Binding {
 impl<'js> IntoJs<'js> for Binding {
     fn into_js(self, ctx: &Ctx<'js>) -> JsResult<Value<'js>> {
         let Self { module, function } = self;
+        let label: std::rc::Rc<str> = format!("{module}.{function}").into();
         Func::from(
             move |ctx: Ctx<'_>, arguments: Rest<Argument>| -> JsResult<Bridged> {
+                LAST_HOST_CALL.with(|last| *last.borrow_mut() = Some(label.clone()));
                 let arguments = HostArguments::new(arguments.0.into_iter().map(|it| it.0));
                 // Timed so a script render can be told apart from the host work
                 // inside it: `quotes()` reading a board out of an entity is not

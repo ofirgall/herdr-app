@@ -140,13 +140,7 @@ fn main() {
 
     #[cfg(target_os = "macos")]
     core_bin::fill_path();
-    tracing_subscriber::fmt()
-        .with_env_filter(
-            tracing_subscriber::EnvFilter::try_from_env("HERDR_APP_LOG")
-                // Keep gpui_shell=info for JS console logs (SCRIPT_TARGET = "gpui_shell::script").
-                .unwrap_or_else(|_| "warn,herdr_app=info,herdr_shell=info,gpui_shell=info".into()),
-        )
-        .init();
+    init_logging();
 
     update::leave_install_folder();
     if update::apply_on_startup() {
@@ -261,4 +255,39 @@ pub fn open_main(core: std::sync::Arc<hc::Core>, requests: async_channel::Receiv
             cx.open_window(options, |window, cx| cx.new(|cx| window::AppWindow::new(core, requests, window, cx)))
                 .expect("cannot open the Herdr window");
             cx.activate(true);
+}
+
+/// Logs to stderr and to `herdr-app.log` in the app's home.
+///
+/// A window opened from the Dock or Finder has no terminal, so stderr goes
+/// nowhere; the file is where a failure that showed up in the window can still
+/// be read afterwards. It starts over once it passes a few megabytes, keeping
+/// the previous one as `herdr-app.log.old`.
+fn init_logging() {
+    use tracing_subscriber::{Layer as _, layer::SubscriberExt as _, util::SubscriberInitExt as _};
+
+    const LIMIT: u64 = 4 * 1024 * 1024;
+    let filter = || {
+        tracing_subscriber::EnvFilter::try_from_env("HERDR_APP_LOG")
+            // Keep gpui_shell=info for JS console logs (SCRIPT_TARGET = "gpui_shell::script").
+            .unwrap_or_else(|_| "warn,herdr_app=info,herdr_shell=info,gpui_shell=info".into())
+    };
+    let path = mods::app_dir().join("herdr-app.log");
+    let file = (|| {
+        std::fs::create_dir_all(path.parent()?).ok()?;
+        if std::fs::metadata(&path).is_ok_and(|meta| meta.len() > LIMIT) {
+            let _ = std::fs::rename(&path, path.with_extension("log.old"));
+        }
+        std::fs::OpenOptions::new().create(true).append(true).open(&path).ok()
+    })();
+    let file_layer = file.map(|file| {
+        tracing_subscriber::fmt::layer()
+            .with_ansi(false)
+            .with_writer(std::sync::Mutex::new(file))
+            .with_filter(filter())
+    });
+    tracing_subscriber::registry()
+        .with(tracing_subscriber::fmt::layer().with_filter(filter()))
+        .with(file_layer)
+        .init();
 }

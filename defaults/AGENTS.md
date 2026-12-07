@@ -60,6 +60,10 @@ commands. They're rewritten on every start to match this version.
   It does not lay out the mod or run deferred rows, nested renders, or later
   async states. Never call a mod done without a passing check; also try it
   in the app.
+- **Logs** go to `herdr-app.log` in this folder (the previous one is kept as
+  `herdr-app.log.old`; `HERDR_APP_LOG` sets the filter, as `RUST_LOG` would).
+  A mod view that fails logs its class name and the full stack there, once per
+  distinct error, and again when it renders again.
 - **Escape hatch:** `ctrl-alt-shift-escape` always works: it sets the shown
   layout and `keys.json` aside (`*.reset-<time>`) and goes back to the
   default `main` layout. Nothing can rebind it.
