@@ -136,7 +136,11 @@ the highlighted line shows where it will land.
   viewer, a board, a git panel): `pane.split {direction, mod, props}`. A
   mod pane splits, zooms, closes and gets a header like any pane, keeps
   the keyboard when clicked, and is saved with its tab; its `props` tell
-  it what to show (a file, a folder). Closing a terminal pane ends its
+  it what to show (a file, a folder). The built-in mod `@web` shows a
+  web page in the system web view (macOS, Windows): `props: {url}`, an
+  http(s) URL or a local file (path or file:// URL, which can load the
+  files beside it); new windows open in the browser, and the page hides
+  while a popup is open. Elsewhere it offers to open the page in the browser. Closing a terminal pane ends its
   terminal, and a program exiting closes its pane, even if Herdr was closed.
   Terminal panes are kept by their machine's core (`keep: true`). A lost
   terminal (core crash, reboot, logout) gets a shell in its last folder,

@@ -66,6 +66,9 @@ objc2-app-kit = { version = "0.3.2", default-features = false, features = ["NSAp
 objc2-foundation = { version = "0.3.2", default-features = false, features = ["NSString"] }
 raw-window-handle = "0.6"
 
+[target.'cfg(any(target_os = "macos", windows))'.dependencies]
+wry = { version = "0.58", default-features = false, features = ["os-webview"] }
+
 [target.'cfg(windows)'.dependencies]
 gpui_windows = { package = "gpui-pre-windows", version = "=0.3.8", features = ["render-to-image"] }
 uds_windows = "1.2"

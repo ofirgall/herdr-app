@@ -415,6 +415,10 @@ pub struct AppWindow {
     terms: HashMap<String, Term>,
     /// Mod copies by slot (block id, `<stack>#header`, or `overlay:<id>`).
     copies: HashMap<String, Copy>,
+    /// Web panes (`@web` mod blocks) by pane id.
+    webs: std::cell::RefCell<HashMap<String, std::rc::Rc<std::cell::RefCell<crate::webview::WebPane>>>>,
+    /// Where web panes send their clicks (see `crate::webview::Event`).
+    web_events: async_channel::Sender<crate::webview::Event>,
     overlays: Vec<Overlay>,
     toast_scroll: ScrollHandle,
     folders: BTreeMap<String, Found>,
@@ -521,6 +525,7 @@ impl AppWindow {
         }
         mods::note_fonts(cx);
         let seen = std::fs::read_to_string(file("seen.json")).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
+        let (web_events, web_rx) = async_channel::unbounded::<crate::webview::Event>();
         let mut w = AppWindow {
             core,
             runtime,
@@ -548,6 +553,8 @@ impl AppWindow {
             model: Model::default(),
             terms: HashMap::new(),
             copies: HashMap::new(),
+            webs: Default::default(),
+            web_events,
             overlays: Vec::new(),
             toast_scroll: ScrollHandle::new(),
             folders: mods::scan(&BTreeMap::new()),
@@ -662,6 +669,13 @@ impl AppWindow {
             w.open_overlay(mods::new_overlay_id(), json!({ "kind": "toast", "notification": note }), window, cx);
         }
 
+        w._tasks.push(cx.spawn_in(window, async move |this, cx| {
+            while let Ok(crate::webview::Event::Focus(id)) = web_rx.recv().await {
+                if this.update_in(cx, |this, _, cx| this.focus_web(&id, cx)).is_err() {
+                    break;
+                }
+            }
+        }));
         w._tasks.push(cx.spawn_in(window, async move |this, cx| {
             loop {
                 if this.update_in(cx, |this, window, cx| this.poll(window, cx)).is_err() {
@@ -1285,6 +1299,7 @@ impl AppWindow {
         let mut mods = Vec::new();
         let visit = |n: &Node, terms: &mut Vec<(String, String)>, mods: &mut Vec<(String, Instance)>| match n.content() {
             Some(Content::Terminal { terminal }) => terms.push((n.id.clone(), terminal.clone())),
+            Some(Content::Mod { name, .. }) if name == crate::webview::MOD => {}
             Some(Content::Mod { name, props }) => mods.push((n.id.clone(), Instance { name: name.clone(), props: props.clone() })),
             _ => {}
         };
@@ -1386,7 +1401,9 @@ impl AppWindow {
             });
         for c in self.model.tabs() {
             for n in c.root.walk() {
-                if let Some(Content::Mod { name, props }) = n.content() {
+                if let Some(Content::Mod { name, props }) = n.content()
+                    && name != crate::webview::MOD
+                {
                     out.insert(n.id.clone(), inst(name, props));
                 }
                 if let Some((name, props)) = &header
@@ -2772,7 +2789,7 @@ impl AppWindow {
         if self.model.space(&space).is_none() {
             return Err(format!("no space {space:?}"));
         }
-        if self.view_mod(&m).is_none() {
+        if m != crate::webview::MOD && self.view_mod(&m).is_none() {
             return Err(format!("no mod {m:?} in mods/"));
         }
         let machine = self.machine_of(&space);
@@ -2807,7 +2824,7 @@ impl AppWindow {
         if self.model.tab_of(&target).is_none() {
             return Err(format!("no pane {target:?}"));
         }
-        if self.view_mod(&name).is_none() {
+        if name != crate::webview::MOD && self.view_mod(&name).is_none() {
             return Err(format!("no mod {name:?} in mods/"));
         }
         let machine = self.model.space_of(&target).and_then(|s| s.machine.clone());
@@ -4858,6 +4875,7 @@ impl AppWindow {
                 }
                 None => div().into_any_element(),
             },
+            Content::Mod { name, props } if name == crate::webview::MOD => self.render_web(&n.id, props, focused, cx),
             Content::Mod { .. } => self.render_slot(&n.id, cx),
             Content::Agent { .. } => match self.shown_agent() {
                 Some(addr) => match self.agent_view(&n.id, &addr) {
@@ -4888,6 +4906,57 @@ impl AppWindow {
                         .into_any_element()
                 }
             },
+        }
+    }
+
+    /// A web pane: its view made on first paint, kept while its pane lives.
+    fn render_web(&self, id: &str, props: &Value, focused: &HashSet<String>, cx: &mut Context<Self>) -> AnyElement {
+        let url = crate::webview::url_of(props);
+        let pane = self.webs.borrow().get(id).filter(|p| p.borrow().url == url).cloned();
+        let pane = pane.unwrap_or_else(|| {
+            let p = std::rc::Rc::new(std::cell::RefCell::new(crate::webview::WebPane::new(id.to_owned(), url, self.web_events.clone())));
+            self.webs.borrow_mut().insert(id.to_owned(), p.clone());
+            p
+        });
+        let has_focus = focused.contains(id) && self.focused_pane.as_deref() == Some(id);
+        let fg = settings::color_or_literal("foreground");
+        let dim = settings::color_or_literal("dim");
+        let id = id.to_owned();
+        div()
+            .size_full()
+            .on_any_mouse_down(cx.listener(move |this, _, _, cx| this.focus_web(&id, cx)))
+            .child(crate::webview::element(pane, has_focus, !self.overlays.is_empty(), fg, dim))
+            .into_any_element()
+    }
+
+    fn focus_web(&mut self, id: &str, cx: &mut Context<Self>) {
+        if self.focused_pane.as_deref() != Some(id) && self.model.tab_of(id).is_some() {
+            self.model.focus_pane(id);
+            self.focused_pane = Some(id.to_owned());
+            self.synced_model_pane = self.model.focused_pane();
+            self.publish(cx);
+            self.save();
+            cx.notify();
+        }
+    }
+
+    /// Before a render: web panes whose pane is gone close; the rest count as
+    /// unshown until the render shows them.
+    fn prune_webs(&self) {
+        let mut w = self.webs.borrow_mut();
+        w.retain(|id, _| self.model.tab_of(id).is_some() || self.chrome.find(id).is_some());
+        for p in w.values() {
+            p.borrow_mut().shown = false;
+        }
+    }
+
+    /// After a render: web panes it did not show hide.
+    fn hide_unshown_webs(&self) {
+        for p in self.webs.borrow().values() {
+            let mut p = p.borrow_mut();
+            if !p.shown {
+                p.hide();
+            }
         }
     }
 
@@ -5877,9 +5946,11 @@ impl Render for AppWindow {
         }
         let focused = self.focused_path(window, cx);
         let mut rendered_dividers = HashSet::new();
+        self.prune_webs();
         let tree = self.render_node(&self.chrome, &focused, None, &mut rendered_dividers, cx);
         let tree = self.window_frame(tree, window, cx);
         let overlays = self.render_overlays(window.viewport_size(), &mut rendered_dividers, cx);
+        self.hide_unshown_webs();
         // GPUI drops a removed handle without sending its hover-leave callback.
         self.divider_hover.retain(|key| rendered_dividers.contains(key));
         let tracker = self.float_tracker(cx);
