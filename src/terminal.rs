@@ -956,7 +956,11 @@ impl TerminalView {
                     serde_json::from_value::<vt::CellPosition>(value.clone())
                         .map_err(|_| "terminal.select to is {row, col} with nonnegative whole numbers")
                 }).transpose()?;
-                grid.vt.select_at(at, to, mode)?;
+                let cursor = match args.get("cursor") {
+                    None => false,
+                    Some(value) => value.as_bool().ok_or("terminal.select cursor is true or false")?,
+                };
+                grid.vt.select_at(at, to, mode, cursor)?;
             }
             "terminal.adjust_selection" => {
                 let direction = args.get("direction").and_then(serde_json::Value::as_str).ok_or("terminal.adjust_selection needs a direction")?;
@@ -4580,7 +4584,7 @@ mod tests {
                 let mut theme = vt::theme();
                 theme.selection_bg = vt::Rgb(255, 255, 0);
                 grid.vt.set_theme(theme);
-                grid.vt.select_at(Some(vt::CellPosition { row: 2, col: 2 }), None, "cell").unwrap();
+                grid.vt.select_at(Some(vt::CellPosition { row: 2, col: 2 }), None, "cell", false).unwrap();
             }
             cx.new(|_| KittyGrid(grid))
         }).unwrap();
@@ -5298,7 +5302,7 @@ mod tests {
         }
         vt.write(b"\x1b[1;5H\x1b[48;2;65;43;21m   \x1b[0m");
         assert_eq!(runs(&mut vt), full);
-        vt.select_at(Some(vt::CellPosition { row: 0, col: 0 }), None, "cell").unwrap();
+        vt.select_at(Some(vt::CellPosition { row: 0, col: 0 }), None, "cell", false).unwrap();
         assert!(vt.frame().rows[0][0].selection_bg.is_some());
         assert_eq!(runs(&mut vt), full);
 

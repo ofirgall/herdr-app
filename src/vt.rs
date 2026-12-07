@@ -576,6 +576,9 @@ pub struct Vt {
     scroll_watch: crate::tui_scroll::Watch,
     /// Whether the program turned effects off (`OSC 7776`, which Ghostty doesn't track).
     pub shaders: crate::cursor_trail::ShaderToggle,
+    /// A cell `terminal.select {cursor: true}` marked as a keyboard selection's cursor, with
+    /// the selection it belongs to: drawn in the cursor color while that selection stands.
+    selection_cursor: Option<(CellPosition, SelectionPositions)>,
 }
 
 /// What of the cursor a frame shows: (on screen, x, y, visible, style).
@@ -797,6 +800,7 @@ impl Vt {
                 term,
                 search: None,
                 search_active: false,
+                selection_cursor: None,
                 search_progress: SearchProgress::default(),
                 search_spans: Vec::new(),
                 shared,
@@ -1141,7 +1145,10 @@ impl Vt {
         Some(SelectionPositions { start: self.cell_position(&selection.start)?, end: self.cell_position(&selection.end)? })
     }
 
-    pub fn select_at(&mut self, at: Option<CellPosition>, to: Option<CellPosition>, mode: &str) -> Result<(), String> {
+    /// `cursor` marks `to` (or `at`) as the selection's cursor: a copy mode's position,
+    /// drawn apart from the rest of the selection until the selection changes.
+    pub fn select_at(&mut self, at: Option<CellPosition>, to: Option<CellPosition>, mode: &str, cursor: bool) -> Result<(), String> {
+        self.selection_cursor = None;
         if !matches!(mode, "cell" | "word" | "line") {
             return Err("terminal.select mode is cell, word or line".into());
         }
@@ -1179,6 +1186,9 @@ impl Vt {
             return Err("terminal.select could not select that cell".into());
         }
         unsafe { ghostty_terminal_set(self.term, GHOSTTY_TERMINAL_OPT_SELECTION, &selection as *const _ as *const c_void); }
+        if cursor {
+            self.selection_cursor = self.selection_positions().map(|positions| (to.unwrap_or(at), positions));
+        }
         if let Some(to) = to {
             self.follow_selection_row(to.row);
         }
@@ -1477,6 +1487,7 @@ impl Vt {
     }
 
     pub fn clear_selection(&mut self) {
+        self.selection_cursor = None;
         unsafe { ghostty_terminal_set(self.term, GHOSTTY_TERMINAL_OPT_SELECTION, std::ptr::null()) };
     }
 
@@ -1871,6 +1882,7 @@ impl Vt {
                 rows.push(row);
             }
             (self.seen, self.seen_with) = (seen, with);
+            self.paint_selection_cursor(&mut rows);
 
             let mut cur = GhosttyRenderStateCursor { size: std::mem::size_of::<GhosttyRenderStateCursor>(), ..Default::default() };
             ghostty_render_state_get(state, GHOSTTY_RENDER_STATE_DATA_CURSOR, &mut cur as *mut _ as *mut c_void);
@@ -1892,6 +1904,21 @@ impl Vt {
             let cursor_cell = cur.viewport_has_value.then_some((cur.viewport_x, cur.viewport_y));
             Frame { rows, all, cursor, cursor_cell, bg: bg_default, alt_screen: self.shared.captured_alt, search_spans: self.search_spans.clone(), shift, effects_off: self.shaders.off }
         }
+    }
+
+    /// Paints the marked selection cursor as a block in the cursor color, on a copy of its
+    /// row so the row cache keeps the plain one. Gone once the selection changes.
+    fn paint_selection_cursor(&mut self, rows: &mut [Rc<Vec<Cell>>]) {
+        let Some((at, positions)) = self.selection_cursor else { return };
+        if self.selection_positions() != Some(positions) {
+            self.selection_cursor = None;
+            return;
+        }
+        let Some(y) = u64::from(at.row).checked_sub(self.scrollbar().offset) else { return };
+        let Some(row) = usize::try_from(y).ok().and_then(|y| rows.get_mut(y)) else { return };
+        let Some(cell) = Rc::make_mut(row).get_mut(usize::from(at.col)) else { return };
+        cell.selection_bg = Some(self.theme.cursor);
+        cell.fg = self.theme.bg;
     }
 
     unsafe fn read_cell(&mut self, fg_default: Rgb, palette: &[GhosttyColorRgb; 256], selected: bool) -> Cell {
@@ -2190,7 +2217,7 @@ mod tests {
             vt.write(format!("line {line:02}\r\n").as_bytes());
         }
         assert_eq!(vt.cursor_position(), CellPosition { row: 12, col: 0 });
-        vt.select_at(None, None, "cell").unwrap();
+        vt.select_at(None, None, "cell", false).unwrap();
         vt.adjust_selection("left").unwrap();
         assert_eq!(vt.selection_positions().unwrap(), SelectionPositions {
             start: CellPosition { row: 12, col: 0 }, end: CellPosition { row: 11, col: 6 },
@@ -2225,12 +2252,12 @@ mod tests {
         vt.write(b"first\r\nsecond\r\nthird\r\nfourth");
         let at = CellPosition { row: 3, col: 2 };
         let to = CellPosition { row: 0, col: 2 };
-        vt.select_at(Some(at), Some(to), "word").unwrap();
+        vt.select_at(Some(at), Some(to), "word", false).unwrap();
         assert_eq!(vt.selection_positions(), Some(SelectionPositions { start: at, end: to }));
         assert_eq!(vt.selection_text().as_deref(), Some("rst\nsecond\nthird\nfou"));
         assert_eq!(vt.scrollbar().offset, 0);
         let invalid = CellPosition { row: 10, col: 0 };
-        assert!(vt.select_at(Some(at), Some(invalid), "cell").is_err());
+        assert!(vt.select_at(Some(at), Some(invalid), "cell", false).is_err());
         assert_eq!(vt.selection_positions(), Some(SelectionPositions { start: at, end: to }));
     }
 
@@ -2240,17 +2267,17 @@ mod tests {
         vt.write(b"abcdef\r\n\r\nlast");
         let wrapped = CellPosition { row: 1, col: 0 };
         let blank = CellPosition { row: 2, col: 1 };
-        vt.select_at(Some(wrapped), None, "line").unwrap();
+        vt.select_at(Some(wrapped), None, "line", false).unwrap();
         assert_eq!(vt.selection_text().as_deref(), Some("abcdef"));
-        vt.select_at(Some(wrapped), Some(blank), "line").unwrap();
+        vt.select_at(Some(wrapped), Some(blank), "line", false).unwrap();
         assert_eq!(vt.selection_positions(), Some(SelectionPositions {
             start: wrapped, end: CellPosition { row: 2, col: 4 },
         }));
-        vt.select_at(Some(blank), Some(wrapped), "line").unwrap();
+        vt.select_at(Some(blank), Some(wrapped), "line", false).unwrap();
         assert_eq!(vt.selection_positions(), Some(SelectionPositions {
             start: CellPosition { row: 2, col: 4 }, end: wrapped,
         }));
-        vt.select_at(Some(blank), Some(blank), "line").unwrap();
+        vt.select_at(Some(blank), Some(blank), "line", false).unwrap();
         assert_eq!(vt.selection_positions(), Some(SelectionPositions {
             start: CellPosition { row: 2, col: 0 }, end: CellPosition { row: 2, col: 4 },
         }));
@@ -2261,7 +2288,7 @@ mod tests {
         let mut vt = Vt::new(20, 3);
         vt.write(b"first line\r\nsecond line\r\nthird");
         assert!(!vt.extend_selection(3, 1), "nothing to extend without a selection");
-        vt.select_at(Some(CellPosition { row: 0, col: 6 }), None, "cell").unwrap();
+        vt.select_at(Some(CellPosition { row: 0, col: 6 }), None, "cell", false).unwrap();
         assert!(vt.extend_selection(5, 1));
         assert_eq!(vt.selection_positions().unwrap(), SelectionPositions {
             start: CellPosition { row: 0, col: 6 }, end: CellPosition { row: 1, col: 5 },
@@ -2280,7 +2307,7 @@ mod tests {
         let mut vt = Vt::new(30, 3);
         vt.write("hello 日本語\r\nsecond line".as_bytes());
         let at = Some(CellPosition { row: 0, col: 1 });
-        vt.select_at(at, None, "word").unwrap();
+        vt.select_at(at, None, "word", false).unwrap();
         assert_eq!(vt.selection_text().as_deref(), Some("hello"));
         let word = vt.selection_positions();
         for _ in 0..2 {
@@ -2288,28 +2315,41 @@ mod tests {
             vt.select(Select::Release, 1, 0, 14.0, 5.0, 10.0, 60.0);
         }
         assert_eq!(vt.selection_positions(), word);
-        vt.select_at(at, None, "line").unwrap();
+        vt.select_at(at, None, "line", false).unwrap();
         assert_eq!(vt.selection_text().as_deref(), Some("hello 日本語"));
         let line = vt.selection_positions();
         vt.select(Select::Press, 1, 0, 14.0, 5.0, 10.0, 60.0);
         vt.select(Select::Release, 1, 0, 14.0, 5.0, 10.0, 60.0);
         assert_eq!(vt.selection_positions(), line);
-        vt.select_at(Some(CellPosition { row: 1, col: 0 }), None, "cell").unwrap();
+        vt.select_at(Some(CellPosition { row: 1, col: 0 }), None, "cell", false).unwrap();
         vt.adjust_selection("right").unwrap();
         assert_eq!(vt.selection_text().as_deref(), Some("se"));
         let frame = vt.frame();
         assert_eq!(frame.rows[1][0].painted_bg(), Some(theme().selection_bg));
         assert_eq!(frame.rows[1][1].painted_bg(), Some(theme().selection_bg));
         assert_ne!(frame.rows[1][2].painted_bg(), Some(theme().selection_bg));
+        // A copy mode's cursor: the moving end in the cursor color, the rest as a selection,
+        // until the selection changes some other way.
+        vt.select_at(Some(CellPosition { row: 1, col: 0 }), Some(CellPosition { row: 1, col: 2 }), "cell", true).unwrap();
+        let frame = vt.frame();
+        assert_eq!(frame.rows[1][0].painted_bg(), Some(theme().selection_bg));
+        assert_eq!(frame.rows[1][2].painted_bg(), Some(theme().cursor));
+        assert_eq!(frame.rows[1][2].fg, theme().bg);
+        vt.adjust_selection("left").unwrap();
+        let frame = vt.frame();
+        assert_eq!(frame.rows[1][1].painted_bg(), Some(theme().selection_bg));
+        assert_ne!(frame.rows[1][2].painted_bg(), Some(theme().cursor));
+        vt.select_at(Some(CellPosition { row: 1, col: 0 }), None, "cell", false).unwrap();
+        vt.adjust_selection("right").unwrap();
         let selected = vt.selection_positions();
-        assert!(vt.select_at(Some(CellPosition { row: 100, col: 0 }), None, "cell").is_err());
-        assert!(vt.select_at(at, None, "invalid").is_err());
+        assert!(vt.select_at(Some(CellPosition { row: 100, col: 0 }), None, "cell", false).is_err());
+        assert!(vt.select_at(at, None, "invalid", false).is_err());
         assert!(vt.adjust_selection("word").is_err());
         assert_eq!(vt.selection_positions(), selected);
         vt.write(b"\x1b[?1049h\x1b[H");
         assert_eq!(vt.cursor_position().row, 0);
         assert_eq!(vt.selection_positions(), None);
-        vt.select_at(None, None, "cell").unwrap();
+        vt.select_at(None, None, "cell", false).unwrap();
         vt.adjust_selection("home").unwrap();
         assert_eq!(vt.selection_positions().unwrap().end.row, 0);
     }
