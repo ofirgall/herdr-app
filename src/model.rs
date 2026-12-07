@@ -130,11 +130,14 @@ impl Tab {
     }
 
     /// Focuses a pane and remembers the one it leaves. A zoomed tab shows the
-    /// pane it focuses, never a hidden one; a minimized pane gets its size back.
+    /// pane it focuses, never a hidden one: the zoom moves to the pane, or to the
+    /// tab's last zoom group when the pane is in it. A minimized pane gets its
+    /// size back.
     pub fn focus(&mut self, pane: &str) {
         self.restore(pane);
         if self.zoomed.is_some() && !self.in_zoom(pane) {
-            self.zoomed = Some(pane.to_owned());
+            let group = self.group.clone().filter(|g| self.root.find(g).is_some_and(|n| !n.is_pane() && n.find(pane).is_some()));
+            self.zoomed = Some(group.unwrap_or_else(|| pane.to_owned()));
         }
         if let Some(old) = self.focused.take().filter(|o| o != pane) {
             self.before.retain(|p| *p != old && p != pane);
@@ -626,7 +629,12 @@ impl Model {
     /// the pane's group is now zoomed.
     pub fn set_group_zoom(&mut self, pane_id: &str, on: Option<bool>) -> bool {
         let Some(c) = self.tab_of(pane_id) else { return false };
-        let zoomed = c.in_zoom(pane_id) && c.zoomed.as_deref().and_then(|z| c.root.find(z)).is_some_and(|z| !z.is_pane());
+        if c.root.panes().len() < 2 {
+            return false;
+        }
+        // A pane outside any group is a group of one: the key zooms it alone.
+        let group = self.group_of(pane_id);
+        let zoomed = c.in_zoom(pane_id) && (group.is_none() || c.zoomed.as_deref().and_then(|z| c.root.find(z)).is_some_and(|z| !z.is_pane()));
         if !on.unwrap_or(!zoomed) {
             if zoomed {
                 self.tab_of_mut(pane_id).unwrap().zoomed = None;
@@ -636,10 +644,11 @@ impl Model {
         if zoomed {
             return true;
         }
-        let Some(group) = self.group_of(pane_id) else { return false };
         let c = self.tab_of_mut(pane_id).unwrap();
-        c.zoomed = Some(group.clone());
-        c.group = Some(group);
+        c.zoomed = Some(group.clone().unwrap_or_else(|| pane_id.to_owned()));
+        if group.is_some() {
+            c.group = group;
+        }
         c.focus(pane_id);
         true
     }
@@ -1310,8 +1319,11 @@ mod tests {
     fn a_group_zooms_and_unzooms_as_one() {
         let mut m = model_with_one();
         m.split("x1", Axis::Row, "x2", "t2");
-        // Two panes in the tab's own row: no group short of the whole tab.
-        assert!(!m.set_group_zoom("x2", None));
+        // Two panes in the tab's own row: each is a group of one.
+        assert!(m.set_group_zoom("x1", None));
+        assert_eq!(m.tab("c1").unwrap().zoomed.as_deref(), Some("x1"));
+        assert!(!m.set_group_zoom("x1", None));
+        assert_eq!(m.tab("c1").unwrap().zoomed, None);
         m.set_zoom("x2", true);
         m.split("x2", Axis::Row, "x3", "t3");
         m.split("x2", Axis::Column, "x4", "t4");
@@ -1328,6 +1340,16 @@ mod tests {
         m.set_zoom("x3", true);
         assert!(m.set_group_zoom("x3", Some(true)));
         assert!(m.set_group_zoom("x3", Some(true)));
+        assert_eq!(m.tab("c1").unwrap().zoomed.as_deref(), Some(group.as_str()));
+        // The pane outside the group zooms alone, and the group comes back after.
+        assert!(m.set_group_zoom("x1", None));
+        assert_eq!(m.tab("c1").unwrap().zoomed.as_deref(), Some("x1"));
+        // Focusing a member (sidekick's way back to its agent) brings the group back.
+        assert!(m.focus_pane("x2"));
+        assert_eq!(m.tab("c1").unwrap().zoomed.as_deref(), Some(group.as_str()));
+        assert!(m.focus_pane("x1"));
+        assert_eq!(m.tab("c1").unwrap().zoomed.as_deref(), Some("x1"));
+        assert!(m.set_group_zoom("x3", None));
         assert_eq!(m.tab("c1").unwrap().zoomed.as_deref(), Some(group.as_str()));
     }
 

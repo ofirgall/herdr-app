@@ -3355,6 +3355,8 @@ impl AppWindow {
                     Some("down") => Axis::Column,
                     other => return self.fail(format!("pane.split direction is \"right\" or \"down\", not {other:?}")),
                 };
+                // `focus: false` leaves the keyboard where it was (a preview opened beside you)
+                let stay = (a.get("focus") == Some(&Value::Bool(false))).then(|| self.model.focused_pane()).flatten();
                 let r = match Self::owned(a, "mod") {
                     Some(name) => self.split_mod(Self::owned(a, "pane"), axis, name, a.get("props").cloned().unwrap_or(Value::Null)),
                     None => {
@@ -3368,6 +3370,11 @@ impl AppWindow {
                         self.split(Self::owned(a, "pane"), axis, Self::argv(a), Self::owned(a, "folder"), share, a, window)
                     }
                 };
+                if let (Ok(_), Some(back)) = (&r, stay) {
+                    self.focused_block = None;
+                    self.model.focus_pane(&back);
+                    self.focused_pane = None;
+                }
                 self.answer(r);
             }
             "pane.close" => {
