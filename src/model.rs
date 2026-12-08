@@ -22,6 +22,8 @@ pub struct Tab {
     /// The last zoom group (a split container), for `pane.zoom_group` to bring
     /// back after it's unzoomed. This screen's only, not saved.
     pub group: Option<String>,
+    /// The group a pane was zoomed inside: unzooming the pane goes back to it.
+    pub outer: Option<String>,
     /// Put away (ms since the epoch): out of the lists, still running. Comes
     /// back when it's shown or one of its agents needs the person.
     pub settled: Option<u64>,
@@ -124,6 +126,7 @@ impl Tab {
             root: Node::container(id, Axis::Row, vec![pane]),
             zoomed: None,
             group: None,
+            outer: None,
             settled: None,
             rest: Default::default(),
         }
@@ -606,10 +609,14 @@ impl Model {
         if c.root.panes().len() < 2 {
             return false;
         }
-        if c.in_zoom(pane_id) {
-            c.zoomed = None;
-            return false;
+        // A pane zoomed inside a group goes back to the group; else all comes back.
+        if c.zoomed.as_deref() == Some(pane_id) {
+            let outer = c.outer.take().filter(|g| c.root.find(g).is_some_and(|n| !n.is_pane() && n.find(pane_id).is_some()));
+            c.zoomed = outer;
+            return c.zoomed.is_some();
         }
+        // A member of the zoomed group zooms alone within it.
+        c.outer = c.zoomed.clone().filter(|_| c.in_zoom(pane_id));
         c.zoomed = Some(pane_id.to_owned());
         c.focus(pane_id);
         true
@@ -646,6 +653,7 @@ impl Model {
         }
         let c = self.tab_of_mut(pane_id).unwrap();
         c.zoomed = Some(group.clone().unwrap_or_else(|| pane_id.to_owned()));
+        c.outer = None;
         if group.is_some() {
             c.group = group;
         }
@@ -656,7 +664,14 @@ impl Model {
     /// Zooms a pane (`on`) or shows its tab's panes again (`off`), whatever its
     /// state was. Returns whether the pane is now zoomed.
     pub fn set_zoom(&mut self, pane_id: &str, on: bool) -> bool {
-        let zoomed = self.tab_of(pane_id).is_some_and(|c| c.in_zoom(pane_id));
+        let Some(c) = self.tab_of_mut(pane_id) else { return false };
+        let zoomed = c.in_zoom(pane_id);
+        if !on && zoomed {
+            // off is off: the group too
+            c.zoomed = None;
+            c.outer = None;
+            return false;
+        }
         if zoomed == on { zoomed } else { self.toggle_zoom(pane_id) }
     }
 
@@ -1349,6 +1364,22 @@ mod tests {
         assert_eq!(m.tab("c1").unwrap().zoomed.as_deref(), Some(group.as_str()));
         assert!(m.focus_pane("x1"));
         assert_eq!(m.tab("c1").unwrap().zoomed.as_deref(), Some("x1"));
+        assert!(m.set_group_zoom("x3", None));
+        assert_eq!(m.tab("c1").unwrap().zoomed.as_deref(), Some(group.as_str()));
+        // Alt+z inside the group zooms the pane alone, and again goes back to the group.
+        assert!(m.toggle_zoom("x4"));
+        assert_eq!(m.tab("c1").unwrap().zoomed.as_deref(), Some("x4"));
+        assert!(m.toggle_zoom("x4"));
+        assert_eq!(m.tab("c1").unwrap().zoomed.as_deref(), Some(group.as_str()));
+        // A pane zoomed on its own (not from the group) unzooms to everything.
+        m.set_zoom("x4", false);
+        assert_eq!(m.tab("c1").unwrap().zoomed, None);
+        assert!(m.toggle_zoom("x4"));
+        assert!(!m.toggle_zoom("x4"));
+        assert_eq!(m.tab("c1").unwrap().zoomed, None);
+        // Alt+Shift+z from a pane zoomed inside the group: the group again.
+        assert!(m.set_group_zoom("x4", None));
+        assert!(m.toggle_zoom("x3"));
         assert!(m.set_group_zoom("x3", None));
         assert_eq!(m.tab("c1").unwrap().zoomed.as_deref(), Some(group.as_str()));
     }

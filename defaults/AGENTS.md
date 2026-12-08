@@ -678,8 +678,10 @@ The main ones:
   Splitting the zoomed pane makes a zoom group: the zoom grows to hold the
   pane and the new one (a preview, an editor), and splits inside the group
   join it, so the panes the zoom hid stay hidden. Closing members shrinks the
-  zoom back. `zoomed` is true for every pane in the group; toggling
-  `pane.zoom` on one unzooms the group, and mode "on" leaves it as it is.
+  zoom back. `zoomed` is true for every pane in the group. Toggling
+  `pane.zoom` on a member zooms that pane alone, and toggling it again goes
+  back to the group; mode "on" leaves the group as it is, mode "off" unzooms
+  the group too.
   Focusing a member of the tab's last zoom group while another pane is zoomed
   zooms the group again (Sidekick's way back to its agent keeps its preview).
   `pane.zoom_group` zooms and unzooms a group as one (mode as `pane.zoom`):
