@@ -2474,6 +2474,32 @@ fn track_cursor(frame: &vt::Frame, focused: bool, origin: Point<Pixels>, cell: S
     });
 }
 
+/// A focused pane with no terminal cursor (a web pane) still takes the trail: a cell-sized
+/// box at `origin`, centered in `height`, so focus is seen sliding there as between terminals.
+pub fn track_focus_at(origin: Point<Pixels>, height: Pixels, window: &Window, cx: &App) {
+    use crate::cursor_trail::Rect;
+    let id = window.window_handle().window_id().as_u64();
+    let cell = cell_metrics(window).size;
+    let at = Rect {
+        x: f32::from(origin.x),
+        y: f32::from(origin.y) + (f32::from(height) - f32::from(cell.height)).max(0.0) / 2.0,
+        w: f32::from(cell.width),
+        h: f32::from(cell.height),
+    };
+    TRAIL.with(|t| {
+        let mut t = t.borrow_mut();
+        if trail_ms(cx).is_none() {
+            t.1.reset();
+            return;
+        }
+        if t.0 != Some(id) {
+            t.1.reset();
+            t.0 = Some(id);
+        }
+        t.1.track(Some(at), std::time::Instant::now());
+    });
+}
+
 /// A layer over the whole window that draws the cursor trail, over every pane, and asks
 /// for frames only while one fades.
 pub fn cursor_trail_layer() -> impl IntoElement {

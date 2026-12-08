@@ -4940,7 +4940,17 @@ impl AppWindow {
         let dim = settings::color_or_literal("dim");
         let id = id.to_owned();
         let bar = self.web_bar(&id, &pane, cx);
+        // The cursor trail slides to the bar's title when focus comes here, as it does
+        // between terminals (the page itself draws over anything under it).
+        let trail = has_focus.then(|| {
+            canvas(|bounds, window, cx| crate::terminal::track_focus_at(bounds.origin + point(settings::z(8.0), px(0.0)), settings::z(26.0), window, cx), |_, _, _, _| {})
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full()
+        });
         div()
+            .relative()
             .size_full()
             .flex()
             .flex_col()
@@ -4950,6 +4960,7 @@ impl AppWindow {
             }))
             .child(bar)
             .child(div().flex_1().min_h_0().child(crate::webview::element(pane, has_focus, !self.overlays.is_empty(), fg, dim)))
+            .children(trail)
             .into_any_element()
     }
 
