@@ -417,6 +417,8 @@ pub struct AppWindow {
     copies: HashMap<String, Copy>,
     /// Web panes (`@web` mod blocks) by pane id.
     webs: std::cell::RefCell<HashMap<String, std::rc::Rc<std::cell::RefCell<crate::webview::WebPane>>>>,
+    /// A mod's floating surface is open (`setWebCovered`): web views draw above GPUI, so they hide.
+    web_covered: bool,
     /// Where web panes send their clicks (see `crate::webview::Event`).
     web_events: async_channel::Sender<crate::webview::Event>,
     overlays: Vec<Overlay>,
@@ -554,6 +556,7 @@ impl AppWindow {
             terms: HashMap::new(),
             copies: HashMap::new(),
             webs: Default::default(),
+            web_covered: false,
             web_events,
             overlays: Vec::new(),
             toast_scroll: ScrollHandle::new(),
@@ -673,6 +676,7 @@ impl AppWindow {
             while let Ok(event) = web_rx.recv().await {
                 let done = this.update_in(cx, |this, _, cx| match event {
                     crate::webview::Event::Focus(id) => this.focus_web(&id, cx),
+                    crate::webview::Event::Still(_) => cx.notify(),
                     crate::webview::Event::Title(id, title) => {
                         if let Some(p) = this.webs.borrow().get(&id) {
                             p.borrow_mut().title = title;
@@ -2038,6 +2042,7 @@ impl AppWindow {
         changed |= mods::publish_spaces(Value::Array(spaces));
         changed |= mods::publish_agents(Value::Array(agents));
         changed |= mods::publish_panes(Value::Array(panes));
+        changed |= mods::publish_tab_layouts(model::tab_layouts(m));
         changed |= mods::publish_focused(focused.unwrap_or(Value::Null));
         changed |= mods::publish_floats(self.float_placements());
         changed |= mods::publish_layout(&self.chrome);
@@ -4290,6 +4295,12 @@ impl AppWindow {
             Request::CloseOverlay { id } => self.close_overlay(&id, window, cx),
             Request::SetWindowTitle(title) => window.set_window_title(title.as_deref().unwrap_or("Herdr")),
             Request::SetBadge(text) => crate::badge::set(text.as_deref()),
+            Request::CoverWeb(on) => {
+                if self.web_covered != on {
+                    self.web_covered = on;
+                    cx.notify();
+                }
+            }
             Request::Refresh => self.refresh_mods(cx),
             Request::Control { cmd, reply } => {
                 let _ = reply.send(self.control(cmd, window, cx));
@@ -4959,7 +4970,7 @@ impl AppWindow {
                 move |this, _, _, cx| this.focus_web(&id, cx)
             }))
             .child(bar)
-            .child(div().flex_1().min_h_0().child(crate::webview::element(pane, has_focus, !self.overlays.is_empty(), fg, dim)))
+            .child(div().flex_1().min_h_0().child(crate::webview::element(pane, has_focus, !self.overlays.is_empty(), self.web_covered, fg, dim)))
             .children(trail)
             .into_any_element()
     }

@@ -258,6 +258,35 @@ export interface PaneInfo {
  *  `panes().find((p) => p.pane === props().pane)`. Live. */
 export function panes(): PaneInfo[];
 
+/** Hides every web pane's page while `on` (a hover card or popup of the mod's own is open):
+ *  pages draw above everything the app draws. Call with false when it closes. */
+export function setWebCovered(on: boolean): null;
+
+/** A node of a tab's split tree (see tabLayout). `weight`: its share among its siblings. */
+export interface TabLayoutNode {
+  id: string;
+  kind: "row" | "column" | "stack" | "pane";
+  weight: number;
+  /** row, column, stack: the children (minimized panes and splits they emptied are left out). */
+  children?: TabLayoutNode[];
+  /** stack: the child it shows. */
+  active?: string | null;
+}
+
+/** How a tab is split, for drawing it small (a tab preview). Pane nodes' ids match
+ *  `panes()[i].pane`. `zoomed`: the zoomed pane or split, or null. `group`: the tab's
+ *  last zoom group (a split id). `outer`: the group a zoomed pane was zoomed inside.
+ *  `focused`: the tab's focused pane. `target`: the split `pane.zoom_group` would zoom
+ *  from it. null for an unknown tab. Live. */
+export function tabLayout(tab: string): {
+  root: TabLayoutNode | null;
+  zoomed: string | null;
+  group: string | null;
+  outer: string | null;
+  focused: string | null;
+  target: string | null;
+} | null;
+
 /** Sets the navigation order for agent.next, agent.prev and agent.select.
  *  Call when rendering the list. The last order stays in memory until another call or app restart.
  *  Missing agents drop out of the order. Unlisted agents follow in model order.

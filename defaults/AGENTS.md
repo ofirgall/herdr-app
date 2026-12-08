@@ -1314,6 +1314,9 @@ All of it is in `herdr.d.ts`. In short:
   `terminalRows(terminal, from, count)` reads up to 128 terminal rows with their cell
   text, widths and wraps for copy-mode motions and searches, or returns null without
   an attached view. Reading rows does not subscribe to terminal output.
+  `tabLayout(tab)` is a tab's split tree for drawing it small (a tab preview):
+  `{root, zoomed, group, outer, focused, target}`, nodes `{id, kind, weight, children?}`
+  with pane ids as in `panes()`; `target` is the split `pane.zoom_group` would zoom.
   For composition navigation: `run("pane.focus", {terminal: nextAddress})`.
   Terminal copy/paste and implicit right-click routing follow the focused block.
 - Floating: `placement()` (null unless this copy floats).

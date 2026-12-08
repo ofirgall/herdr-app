@@ -852,6 +852,47 @@ pub struct FolderInfo {
 
 /// A space as mods see it. `name` is what to call it; `named`: someone gave it
 /// (else it's Herdr's automatic name, which a mod may show its own way).
+/// Every tab's split tree, for mods that draw a tab small (the tab row's hover
+/// preview): `{tab: {root, zoomed, group, outer, focused, target}}`. A node is
+/// `{id, kind: "row"|"column"|"stack"|"pane", weight, children?, active?}`;
+/// minimized panes and splits they emptied are left out. `target` is the split
+/// `pane.zoom_group` zooms from the tab's focused pane.
+pub fn tab_layouts(m: &Model) -> Value {
+    fn node(n: &Node) -> Option<Value> {
+        if n.hidden || n.minimized.is_some() {
+            return None;
+        }
+        let weight = match n.size {
+            Some(crate::layout::Size::Weight { weight }) => weight,
+            _ => 1.0,
+        };
+        if n.is_pane() {
+            return Some(json!({ "id": n.id, "kind": "pane", "weight": weight }));
+        }
+        let (kind, active) = match &n.kind {
+            crate::layout::Kind::Row { .. } => ("row", None),
+            crate::layout::Kind::Column { .. } => ("column", None),
+            crate::layout::Kind::Stack { active, .. } => ("stack", active.clone()),
+            crate::layout::Kind::Block { .. } => return None,
+        };
+        let children: Vec<Value> = n.children().iter().filter_map(node).collect();
+        if children.is_empty() {
+            return None;
+        }
+        Some(json!({ "id": n.id, "kind": kind, "weight": weight, "children": children, "active": active }))
+    }
+    let mut out = serde_json::Map::new();
+    for c in m.spaces.iter().flat_map(|p| p.tabs.iter()) {
+        let focused = c.focused_pane();
+        let target = focused.as_deref().and_then(|f| m.group_of(f));
+        out.insert(c.id.clone(), json!({
+            "root": node(&c.root), "zoomed": c.zoomed, "group": c.group, "outer": c.outer,
+            "focused": focused, "target": target,
+        }));
+    }
+    Value::Object(out)
+}
+
 pub fn space_json(m: &Model, p: &Space, index: usize, branch: Option<&str>, home: &str) -> Value {
     let active = p.active_tab().map(|c| c.id.clone());
     let tabs: Vec<Value> = p
@@ -1390,6 +1431,25 @@ mod tests {
         assert!(m.toggle_zoom("x3"));
         assert!(m.set_group_zoom("x3", Some(true)));
         assert_eq!(m.tab("c1").unwrap().zoomed.as_deref(), Some(group.as_str()));
+    }
+
+    #[test]
+    fn tab_layouts_give_each_tabs_split_tree() {
+        let mut m = model_with_one();
+        m.split("x1", Axis::Row, "x2", "t2");
+        m.split("x2", Axis::Column, "x3", "t3");
+        m.set_minimized("x1", Some(true));
+        let v = tab_layouts(&m);
+        let t = &v["c1"];
+        let root = &t["root"];
+        // x1 is minimized: left out; x2 and x3 sit in their column.
+        let kids = root["children"].as_array().unwrap();
+        assert_eq!(kids.len(), 1);
+        assert_eq!(kids[0]["kind"], "column");
+        let panes: Vec<&str> = kids[0]["children"].as_array().unwrap().iter().map(|n| n["id"].as_str().unwrap()).collect();
+        assert_eq!(panes, ["x2", "x3"]);
+        assert_eq!(t["focused"], "x3");
+        assert_eq!(t["target"], kids[0]["id"]);
     }
 
     #[test]

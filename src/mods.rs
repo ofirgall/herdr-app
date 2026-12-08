@@ -442,6 +442,8 @@ pub enum Request {
     SetWindowTitle(Option<String>),
     /// The app icon's badge (the Dock on macOS); `None` clears it.
     SetBadge(Option<String>),
+    /// A mod's own floating surface (a hover card) is open: web views hide under it.
+    CoverWeb(bool),
     Refresh,
     /// From `herdr-app do` / `herdr-app status` (control.rs); answer on `reply`.
     Control { cmd: Value, reply: std::sync::mpsc::Sender<Value> },
@@ -642,12 +644,14 @@ pub struct Snapshot {
     pub floats: Value,
     /// { platform, titlebar, buttons, maximized, fullscreen, active, visible }.
     pub window: Value,
+    /// Every tab's split tree by tab id (see `model::tab_layouts`).
+    pub tab_layouts: Value,
 }
 
 impl Default for Snapshot {
     /// Lists start empty, never null, so mods can map over them right away.
     fn default() -> Self {
-        Snapshot { layout: Value::Null, spaces: json!([]), machines: json!([]), agents: json!([]), panes: json!([]), program_backgrounds: HashMap::new(), terminals: json!([]), focused: Value::Null, floats: json!({}), window: Value::Null }
+        Snapshot { layout: Value::Null, spaces: json!([]), machines: json!([]), agents: json!([]), panes: json!([]), program_backgrounds: HashMap::new(), terminals: json!([]), focused: Value::Null, floats: json!({}), window: Value::Null, tab_layouts: json!({}) }
     }
 }
 
@@ -720,6 +724,9 @@ pub fn publish_pane_program_background(pane: &str, color: Option<crate::vt::Rgb>
     changed
 }
 
+pub fn publish_tab_layouts(v: Value) -> bool {
+    publish("tab_layouts", |s| (std::mem::replace(&mut s.tab_layouts, v.clone()), v))
+}
 pub fn publish_panes(v: Value) -> bool {
     publish("panes", |s| (std::mem::replace(&mut s.panes, v.clone()), v))
 }
@@ -1372,6 +1379,14 @@ fn module(inst: Instance, copy: u64) -> HostModule {
         .function("machines", reader(reads.clone(), "machines", |s| &s.machines))
         .function("agents", reader(reads.clone(), "agents", |s| &s.agents))
         .function("panes", reader(reads.clone(), "panes", |s| &s.panes))
+        .function("tabLayout", {
+            let reads = reads.clone();
+            move |a| {
+                let tab = a.string(0)?.to_owned();
+                REVISIONS.with_borrow(|r| reads.borrow_mut().record("tab_layouts", r));
+                Ok(SNAPSHOT.with_borrow(|s| to_host(s.tab_layouts.get(&tab).unwrap_or(&Value::Null))))
+            }
+        })
         .function("setAgentOrder", |a| {
             AGENT_ORDER.with(|s| *s.borrow_mut() = strings(a.get(0)));
             Ok(HostValue::Null)
@@ -1390,6 +1405,10 @@ fn module(inst: Instance, copy: u64) -> HostModule {
                 _ => None,
             };
             request(Request::SetBadge(text));
+            Ok(HostValue::Null)
+        })
+        .function("setWebCovered", |a| {
+            request(Request::CoverWeb(matches!(a.get(0), Some(HostValue::Bool(true)))));
             Ok(HostValue::Null)
         })
         .function("terminals", reader(reads.clone(), "terminals", |s| &s.terminals))

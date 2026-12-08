@@ -91,6 +91,8 @@ pub enum Event {
     Focus(String),
     /// The page's title changed (pane, title).
     Title(String, String),
+    /// A still of the page arrived (pane): draw it while the page is covered.
+    Still(String),
 }
 
 /// One pane's web view, made when the pane is first painted.
@@ -109,6 +111,11 @@ pub struct WebPane {
     focused: bool,
     /// Rendered this frame (cleared before each render).
     pub shown: bool,
+    /// While something of the app's covers the window (a hover card): a picture of the page,
+    /// drawn in its place, since the live page would draw over the card.
+    still: std::rc::Rc<RefCell<Option<std::sync::Arc<Image>>>>,
+    /// A still was asked for and hasn't come yet.
+    still_asked: bool,
 }
 
 impl WebPane {
@@ -125,7 +132,30 @@ impl WebPane {
             visible: false,
             focused: false,
             shown: false,
+            still: Default::default(),
+            still_asked: false,
         }
+    }
+
+    /// Covered: asks for a still of the page once; the live page stays up until it comes.
+    /// Uncovered: drops it. Returns the still to draw, if there is one.
+    fn cover(&mut self, on: bool) -> Option<std::sync::Arc<Image>> {
+        if !on {
+            self.still_asked = false;
+            self.still.borrow_mut().take();
+            return None;
+        }
+        if let Some(still) = self.still.borrow().clone() {
+            return Some(still);
+        }
+        if !self.still_asked && self.visible {
+            self.still_asked = true;
+            #[cfg(target_os = "macos")]
+            if let Some(v) = &self.view {
+                take_still(v, self.still.clone(), self.id.clone(), self.events.clone());
+            }
+        }
+        None
     }
 
     pub fn supported() -> bool {
@@ -183,6 +213,39 @@ impl WebPane {
                 self.focused = focused;
             }
         }
+    }
+}
+
+/// Asks WebKit for a picture of the page as it shows now; it lands in `slot` (as TIFF, which
+/// GPUI decodes) and the window hears of it through `Event::Still`.
+#[cfg(target_os = "macos")]
+fn take_still(view: &wry::WebView, slot: std::rc::Rc<RefCell<Option<std::sync::Arc<Image>>>>, id: String, events: async_channel::Sender<Event>) {
+    use objc2::{msg_send, runtime::AnyObject};
+    use wry::WebViewExtMacOS;
+    let wk = view.webview();
+    let done = block2::RcBlock::new(move |image: *mut AnyObject, _error: *mut AnyObject| {
+        if image.is_null() {
+            return;
+        }
+        // SAFETY: `image` is the NSImage WebKit hands the completion handler, alive for the call.
+        let bytes = unsafe {
+            let tiff: *mut AnyObject = msg_send![image, TIFFRepresentation];
+            if tiff.is_null() {
+                return;
+            }
+            let len: usize = msg_send![tiff, length];
+            let ptr: *const u8 = msg_send![tiff, bytes];
+            if ptr.is_null() || len == 0 {
+                return;
+            }
+            std::slice::from_raw_parts(ptr, len).to_vec()
+        };
+        *slot.borrow_mut() = Some(std::sync::Arc::new(Image::from_bytes(ImageFormat::Tiff, bytes)));
+        let _ = events.try_send(Event::Still(id.clone()));
+    });
+    // SAFETY: a nil configuration snapshots the visible page; WebKit calls `done` on the main thread.
+    unsafe {
+        let _: () = msg_send![&*wk, takeSnapshotWithConfiguration: std::ptr::null::<AnyObject>(), completionHandler: &*done];
     }
 }
 
@@ -284,8 +347,16 @@ fn http_response(path: &str) -> wry::http::Response<Vec<u8>> {
 
 /// The pane: a box whose bounds the web view follows, or, where there is no
 /// web view, the url and a button to open it in the browser.
-pub fn element(pane: Rc<RefCell<WebPane>>, focused: bool, blocked: bool, fg: Hsla, dim: Hsla) -> AnyElement {
+pub fn element(pane: Rc<RefCell<WebPane>>, focused: bool, blocked: bool, covered: bool, fg: Hsla, dim: Hsla) -> AnyElement {
     pane.borrow_mut().shown = !blocked;
+    // Covered by a card of the app's: its still, where there is one (else the live page, until
+    // the still comes; without stills, as on Windows, the page hides).
+    let still = pane.borrow_mut().cover(covered);
+    if let Some(still) = still.filter(|_| !blocked) {
+        pane.borrow_mut().hide();
+        return img(ImageSource::Image(still)).size_full().object_fit(ObjectFit::Fill).into_any_element();
+    }
+    let blocked = blocked || (covered && !cfg!(target_os = "macos"));
     if !WebPane::supported() || pane.borrow().error.is_some() {
         let p = pane.borrow();
         let url = p.url.clone();
