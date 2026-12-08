@@ -4970,7 +4970,7 @@ impl AppWindow {
                 move |this, _, _, cx| this.focus_web(&id, cx)
             }))
             .child(bar)
-            .child(div().flex_1().min_h_0().child(crate::webview::element(pane, has_focus, !self.overlays.is_empty(), self.web_covered, fg, dim)))
+            .child(div().flex_1().min_h_0().child(crate::webview::element(pane, has_focus, false, !self.overlays.is_empty() || self.web_covered, fg, dim)))
             .children(trail)
             .into_any_element()
     }

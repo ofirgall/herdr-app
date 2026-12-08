@@ -5,8 +5,9 @@
 //! can load the files beside it. Elsewhere the pane offers to open the page in
 //! the browser.
 //!
-//! A native view draws above everything GPUI draws, so the view hides while an
-//! overlay (picker, popup) is open or its pane is not on screen.
+//! A native view draws above everything GPUI draws, so while an overlay (picker,
+//! popup, toast) or a mod's card is open the pane shows a still of its page
+//! instead, and the view hides when its pane is not on screen.
 
 use gpui::*;
 use serde_json::Value;
