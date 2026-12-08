@@ -642,9 +642,13 @@ impl Model {
         // A pane outside any group is a group of one: the key zooms it alone.
         let group = self.group_of(pane_id);
         let zoomed = c.in_zoom(pane_id) && (group.is_none() || c.zoomed.as_deref().and_then(|z| c.root.find(z)).is_some_and(|z| !z.is_pane()));
-        if !on.unwrap_or(!zoomed) {
-            if zoomed {
-                self.tab_of_mut(pane_id).unwrap().zoomed = None;
+        // A pane zoomed inside the group: the group is still on, so a toggle ends both.
+        let inside = c.zoomed.as_deref() == Some(pane_id) && c.outer.is_some();
+        if !on.unwrap_or(!(zoomed || inside)) {
+            if zoomed || inside {
+                let c = self.tab_of_mut(pane_id).unwrap();
+                c.zoomed = None;
+                c.outer = None;
             }
             return false;
         }
@@ -1377,10 +1381,14 @@ mod tests {
         assert!(m.toggle_zoom("x4"));
         assert!(!m.toggle_zoom("x4"));
         assert_eq!(m.tab("c1").unwrap().zoomed, None);
-        // Alt+Shift+z from a pane zoomed inside the group: the group again.
+        // Alt+Shift+z from a pane zoomed inside the group unzooms it all; mode "on" shows the group.
         assert!(m.set_group_zoom("x4", None));
         assert!(m.toggle_zoom("x3"));
+        assert!(!m.set_group_zoom("x3", None));
+        assert_eq!(m.tab("c1").unwrap().zoomed, None);
         assert!(m.set_group_zoom("x3", None));
+        assert!(m.toggle_zoom("x3"));
+        assert!(m.set_group_zoom("x3", Some(true)));
         assert_eq!(m.tab("c1").unwrap().zoomed.as_deref(), Some(group.as_str()));
     }
 

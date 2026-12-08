@@ -681,7 +681,8 @@ The main ones:
   zoom back. `zoomed` is true for every pane in the group. Toggling
   `pane.zoom` on a member zooms that pane alone, and toggling it again goes
   back to the group; mode "on" leaves the group as it is, mode "off" unzooms
-  the group too.
+  the group too. `pane.zoom_group` from a pane zoomed inside its group
+  unzooms both (mode "on" shows the group).
   Focusing a member of the tab's last zoom group while another pane is zoomed
   zooms the group again (Sidekick's way back to its agent keeps its preview).
   `pane.zoom_group` zooms and unzooms a group as one (mode as `pane.zoom`):
