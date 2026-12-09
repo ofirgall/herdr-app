@@ -295,7 +295,7 @@ fn build(id: &str, url: &str, bounds: Bounds<Pixels>, events: async_channel::Sen
     let focus_id = id.to_owned();
     let title_id = id.to_owned();
     let title_events = events.clone();
-    wry::WebViewBuilder::new()
+    let builder = wry::WebViewBuilder::new()
         .with_url(view_url(url))
         .with_bounds(rect(bounds))
         .with_accept_first_mouse(true)
@@ -327,8 +327,14 @@ fn build(id: &str, url: &str, bounds: Bounds<Pixels>, events: async_channel::Sen
             let path = percent_decode(req.uri().path());
             let resp = http_response(&path);
             resp.map(Cow::Owned)
-        })
-        .build_as_child(window)
+        });
+    // Windows: WebView2's creation waits in a modal message pump, and this runs mid-paint with
+    // the app borrowed. A GPUI task woken in that pump would borrow it again and panic ("RefCell
+    // already borrowed", at start when a restored tab shows a web pane): hold tasks until it's made.
+    #[cfg(windows)]
+    return gpui_windows::hold_foreground_tasks(|| builder.build_as_child(window));
+    #[cfg(not(windows))]
+    builder.build_as_child(window)
 }
 
 #[cfg(any(target_os = "macos", windows))]

@@ -1248,6 +1248,12 @@ impl WindowsPlatformInner {
     fn run_foreground_task(&self) -> Option<isize> {
         const MAIN_TASK_TIMEOUT: u128 = 10;
 
+        // Inside hold_foreground_tasks (a modal pump the app started mid-update): run nothing
+        // now. wake_posted stays set, so later tasks don't post again; the hold posts once it ends.
+        if crate::dispatcher::defer_if_held(self.dispatcher.platform_window_handle.as_raw(), self.validation_number) {
+            return Some(0);
+        }
+
         let start = std::time::Instant::now();
         'tasks: loop {
             'timeout_loop: loop {

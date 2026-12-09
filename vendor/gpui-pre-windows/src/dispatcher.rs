@@ -25,6 +25,54 @@ use gpui::{
     PlatformDispatcher, Priority, PriorityQueueSender, RunnableVariant, TimerResolutionGuard,
 };
 
+thread_local! {
+    /// Nesting depth of [`hold_foreground_tasks`] on the main thread.
+    static HOLD: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+    /// A wake-up that arrived during a hold: (platform window, validation number), posted
+    /// again when the hold ends.
+    static HELD_WAKE: std::cell::Cell<Option<(isize, usize)>> = const { std::cell::Cell::new(None) };
+}
+
+/// Runs `f` with GPUI's foreground tasks held: a task woken while `f` pumps the message
+/// loop (a COM call waiting with a modal pump, such as WebView2's creation) runs after `f`
+/// returns, not inside it. Without this, a task running in that pump borrows the app while
+/// the caller (a paint, an update) still has it, and panics with "RefCell already borrowed".
+pub fn hold_foreground_tasks<R>(f: impl FnOnce() -> R) -> R {
+    struct Hold;
+    impl Drop for Hold {
+        fn drop(&mut self) {
+            let depth = HOLD.with(|h| {
+                h.set(h.get() - 1);
+                h.get()
+            });
+            if depth == 0 {
+                if let Some((hwnd, validation)) = HELD_WAKE.with(|w| w.take()) {
+                    unsafe {
+                        let _ = PostMessageW(
+                            Some(HWND(hwnd as _)),
+                            WM_GPUI_TASK_DISPATCHED_ON_MAIN_THREAD,
+                            WPARAM(validation),
+                            LPARAM(0),
+                        );
+                    }
+                }
+            }
+        }
+    }
+    HOLD.with(|h| h.set(h.get() + 1));
+    let _hold = Hold;
+    f()
+}
+
+/// During a hold: remembers the wake-up for when it ends and returns true (run nothing now).
+pub(crate) fn defer_if_held(hwnd: HWND, validation: usize) -> bool {
+    if HOLD.with(|h| h.get()) == 0 {
+        return false;
+    }
+    HELD_WAKE.with(|w| w.set(Some((hwnd.0 as isize, validation))));
+    true
+}
+
 pub(crate) struct WindowsDispatcher {
     pub(crate) wake_posted: AtomicBool,
     main_sender: PriorityQueueSender<RunnableVariant>,
