@@ -112,6 +112,7 @@ pub(crate) fn menus(layouts: &[String], shown: Option<&str>) -> Vec<Menu> {
             command("Actual Size", "app.zoom_reset"),
             command("Zoom In", "app.zoom_in"),
             command("Zoom Out", "app.zoom_out"),
+            command("Make This Size the Default", "app.zoom_save"),
             MenuItem::separator(),
             command("Command Palette…", "app.palette"),
         ]),

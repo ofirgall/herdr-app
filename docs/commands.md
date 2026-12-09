@@ -103,7 +103,7 @@ Move a tab (the active one if no id) to a position in its space (1 = first), or 
 
 ## `pane.split`
 
-Split a pane (default: the focused one) "right" or "down" with a new terminal (in `folder`, default: the pane's; `env` and `labels`: string maps for it; `size`: its share of the pane, 0 to 1, default 0.5), or with a mod (`mod`, its `props`) beside it.
+Split a pane (default: the focused one) "right" or "down" with a new terminal (in `folder`, default: the pane's; `env` and `labels`: string maps for it; `size`: its share of the pane, 0 to 1, default 0.5), or with a mod (`mod`, its `props`) beside it. The new pane takes the keyboard unless `focus` is false.
 
 | Argument | Required |
 |---|---|
@@ -116,6 +116,7 @@ Split a pane (default: the focused one) "right" or "down" with a new terminal (i
 | `mod` | no |
 | `props` | no |
 | `size` | no |
+| `focus` | no |
 
 ## `pane.close`
 
@@ -241,7 +242,16 @@ No arguments.
 
 ## `pane.zoom`
 
-Show only this pane of its tab, or all again. mode: "toggle" (default), "on" or "off".
+Show only this pane of its tab, or all again (a pane zoomed from inside a zoom group: the group again). mode: "toggle" (default), "on" or "off".
+
+| Argument | Required |
+|---|---|
+| `pane` | no |
+| `mode` | no |
+
+## `pane.zoom_group`
+
+Show only this pane's group (its last zoom group, else its split, else the pane), or all again. mode: "toggle" (default), "on" or "off".
 
 | Argument | Required |
 |---|---|
@@ -331,7 +341,7 @@ Select a terminal's whole screen and scrollback (default: the focused one), read
 
 ## `terminal.select`
 
-Start a terminal selection (default: the focused one), replacing the old selection. at defaults to "cursor" or takes {row, col}: zero-based cells, rows from the top of the history including the active screen. mode is "cell" (default), "word" or "line" (like double/triple click). With to: {row, col}, the endpoints are exact and the view follows to. Line mode with to selects whole screen rows. Mods read the inclusive endpoints from focused().selection or terminals(); selection.end is the moving end.
+Start a terminal selection (default: the focused one), replacing the old selection. at defaults to "cursor" or takes {row, col}: zero-based cells, rows from the top of the history including the active screen. mode is "cell" (default), "word" or "line" (like double/triple click). With to: {row, col}, the endpoints are exact and the view follows to. Line mode with to selects whole screen rows. Mods read the inclusive endpoints from focused().selection or terminals(); selection.end is the moving end. cursor: true draws to (or at) as a block in the theme's cursor color, apart from the rest of the selection, until the selection changes: a keyboard copy mode's cursor.
 
 | Argument | Required |
 |---|---|
@@ -339,6 +349,7 @@ Start a terminal selection (default: the focused one), replacing the old selecti
 | `at` | no |
 | `to` | no |
 | `mode` | no |
+| `cursor` | no |
 
 ## `terminal.adjust_selection`
 
@@ -608,19 +619,34 @@ Use a theme (a preset or themes/<name>.json).
 
 ## `app.zoom_in`
 
-Make everything bigger.
+Make everything bigger, until Herdr quits (app.zoom_save keeps it).
 
 No arguments.
 
 ## `app.zoom_out`
 
-Make everything smaller.
+Make everything smaller, until Herdr quits (app.zoom_save keeps it).
 
 No arguments.
 
+## `app.size`
+
+Set the zoom and the terminals' font size (px at zoom 1), until Herdr quits (app.zoom_save keeps them).
+
+| Argument | Required |
+|---|---|
+| `zoom` | no |
+| `font_size` | no |
+
 ## `app.zoom_reset`
 
-Back to normal size.
+Back to the default sizes (settings.json's zoom and font_size).
+
+No arguments.
+
+## `app.zoom_save`
+
+Make the current zoom and font size the default (writes them to settings.json).
 
 No arguments.
 

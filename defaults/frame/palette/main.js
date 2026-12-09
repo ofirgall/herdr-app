@@ -59,7 +59,8 @@ const NAMED = [
   ["app.reset", {}, "App", "Reset to the default screen", "escape hatch broken restore"],
   ["app.zoom_in", {}, "App", "Zoom in", "bigger font size"],
   ["app.zoom_out", {}, "App", "Zoom out", "smaller font size"],
-  ["app.zoom_reset", {}, "App", "Reset zoom", "font size"],
+  ["app.zoom_reset", {}, "App", "Reset zoom to the default", "font size"],
+  ["app.zoom_save", {}, "App", "Make this zoom the default", "font size save settings"],
   ["app.quit", {}, "App", "Quit Herdr", "exit"],
 ];
 

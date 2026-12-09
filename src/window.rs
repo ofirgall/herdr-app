@@ -445,6 +445,11 @@ pub struct AppWindow {
     written_view: String,
     /// settings.json: zoom and sounds.
     person: settings::Person,
+    /// The zoom keys' zoom, for this run only: settings.json's `zoom` stays the default until
+    /// `app.zoom_save` writes this one there. None: the default.
+    zoom: Option<f32>,
+    /// The terminals' font size for this run only (`app.size`), the same way. None: the default.
+    font_size: Option<f32>,
     /// What the last command made or why it didn't (for callers that wait for it).
     reply: Option<Value>,
     /// The `where` label last written per terminal address.
@@ -576,6 +581,8 @@ impl AppWindow {
             layout_file_ok: true,
             written_view: String::new(),
             person: settings::Person::default(),
+            zoom: None,
+            font_size: None,
             reply: None,
             written_where: HashMap::new(),
             written_seen: HashMap::new(),
@@ -982,7 +989,13 @@ impl AppWindow {
         if settings::load_home_fonts(cx) {
             mods::note_fonts(cx);
         }
-        let s = settings::Settings::compose(&self.person, &self.chrome.look, self.system_dark);
+        let mut s = settings::Settings::compose(&self.person, &self.chrome.look, self.system_dark);
+        if let Some(zoom) = self.zoom {
+            s.zoom = zoom;
+        }
+        if let Some(font_size) = self.font_size {
+            s.font_size = font_size;
+        }
         let problems = s.problems();
         if !problems.is_empty() {
             self.report_layout(&problems.join("; "));
@@ -3878,13 +3891,44 @@ impl AppWindow {
                 self.save();
                 self.apply_look(window, cx);
             }
-            "app.zoom_in" | "app.zoom_out" | "app.zoom_reset" => {
-                let zoom = settings::next_zoom(match name {
-                    "app.zoom_in" => 1,
-                    "app.zoom_out" => -1,
-                    _ => 0,
-                });
-                self.write_person(|p| p.zoom = zoom, window, cx);
+            // The zoom keys zoom this run only; reset goes back to settings.json's zoom, and
+            // zoom_save makes the current zoom that default.
+            "app.zoom_in" | "app.zoom_out" => {
+                let zoom = settings::next_zoom(if name == "app.zoom_in" { 1 } else { -1 });
+                self.zoom = (zoom != self.person.zoom).then_some(zoom);
+                self.apply_look(window, cx);
+            }
+            "app.size" => {
+                let num = |k: &str| a.get(k).and_then(Value::as_f64).map(|v| v as f32);
+                if let Some(zoom) = num("zoom") {
+                    let zoom = zoom.clamp(settings::ZOOM_MIN, settings::ZOOM_MAX);
+                    self.zoom = (zoom != self.person.zoom).then_some(zoom);
+                }
+                if let Some(size) = num("font_size") {
+                    let size = size.clamp(6.0, 72.0);
+                    self.font_size = (Some(size) != self.person.font_size).then_some(size);
+                }
+                self.apply_look(window, cx);
+            }
+            "app.zoom_reset" => {
+                self.zoom = None;
+                self.font_size = None;
+                self.apply_look(window, cx);
+            }
+            "app.zoom_save" => {
+                let zoom = settings::zoom();
+                let font_size = self.font_size.take();
+                self.zoom = None;
+                self.write_person(
+                    |p| {
+                        p.zoom = zoom;
+                        if font_size.is_some() {
+                            p.font_size = font_size;
+                        }
+                    },
+                    window,
+                    cx,
+                );
             }
             "app.quit" => cx.quit(),
             "app.update" => {

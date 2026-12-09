@@ -531,12 +531,13 @@ export default class Settings extends View {
         this.row(
           t,
           "Zoom",
-          "Everything: terminals, panels, text.",
+          "Everything: terminals, panels, text. Until Herdr quits, unless made the default.",
           h_flex()
             .gap(8)
             .items_center()
             .child(this.stepper(t, "st-zoom", `${Math.round(s.zoom * 100)}%`, () => run("app.zoom_out"), () => run("app.zoom_in")))
-            .child(this.button(t, "st-zoom-reset", "Reset", () => run("app.zoom_reset"))),
+            .child(this.button(t, "st-zoom-reset", "Reset", () => run("app.zoom_reset")))
+            .child(this.button(t, "st-zoom-save", "Make default", () => run("app.zoom_save"))),
         ),
       )
       .child(fontRow("font", "font_size", "Terminal font", s.font_family, DEFAULT_FONT, s.font_size))
