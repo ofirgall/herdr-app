@@ -5,6 +5,11 @@
 //! can load the files beside it. Elsewhere the pane offers to open the page in
 //! the browser.
 //!
+//! A pane in a space on another machine shows that machine's pages, as its
+//! own window would: a file is read there (through its core), and a URL that
+//! names localhost reaches that machine's port through a tunnel (see
+//! `crate::tunnel`).
+//!
 //! A native view draws above everything GPUI draws, so while an overlay (picker,
 //! popup, toast) or a mod's card is open the pane shows a still of its page
 //! instead, and the view hides when its pane is not on screen.
@@ -13,12 +18,29 @@ use gpui::*;
 use serde_json::Value;
 use std::cell::RefCell;
 use std::rc::Rc;
+use std::sync::Arc;
+
+/// Where a pane's page lives: this machine, or the machine its space is on.
+#[derive(Clone)]
+pub struct Origin {
+    pub machine: Option<String>,
+    pub core: Arc<crate::hc::Core>,
+}
 
 pub const MOD: &str = "@web";
 
 /// The page a pane's props name, as given.
 pub fn url_of(props: &Value) -> String {
     props.get("url").or_else(|| props.get("path")).and_then(Value::as_str).unwrap_or("about:blank").to_owned()
+}
+
+/// The path the url names on its machine, if it names one: on another machine,
+/// `~/x` stays `~/x` (that machine's home, not this one's).
+fn path_on(url: &str, remote: bool) -> Option<String> {
+    if remote && (url == "~" || url.starts_with("~/")) {
+        return Some(url.to_owned());
+    }
+    local_path(url)
 }
 
 /// A local path the url names, if it names one.
@@ -100,6 +122,9 @@ pub enum Event {
 pub struct WebPane {
     pub url: String,
     pub id: String,
+    origin: Origin,
+    /// For a localhost URL on another machine: the local port that leads to its port.
+    tunnel: Option<crate::tunnel::Tunnel>,
     /// The page's own title, once it has one.
     pub title: String,
     events: async_channel::Sender<Event>,
@@ -120,10 +145,12 @@ pub struct WebPane {
 }
 
 impl WebPane {
-    pub fn new(id: String, url: String, events: async_channel::Sender<Event>) -> Self {
+    pub fn new(id: String, url: String, origin: Origin, events: async_channel::Sender<Event>) -> Self {
         Self {
             url,
             id,
+            origin,
+            tunnel: None,
             title: String::new(),
             events,
             #[cfg(any(target_os = "macos", windows))]
@@ -159,6 +186,34 @@ impl WebPane {
         None
     }
 
+    /// The URL the web view loads: another machine's localhost through a tunnel
+    /// (opened on first use), files through the `herdrfile` scheme.
+    fn view_url(&mut self) -> Result<String, String> {
+        if let Some(machine) = self.origin.machine.clone()
+            && let Some((scheme, host, port, rest)) = crate::tunnel::loopback(&self.url)
+        {
+            if self.tunnel.is_none() {
+                let t = crate::tunnel::Tunnel::open(self.origin.core.clone(), machine.clone(), host.to_owned(), port).map_err(|e| format!("Cannot reach {machine}'s port {port}: {e}"))?;
+                self.tunnel = Some(t);
+            }
+            let local = self.tunnel.as_ref().unwrap().local;
+            return Ok(format!("{scheme}://localhost:{local}{rest}"));
+        }
+        Ok(view_url_on(&self.url, self.origin.machine.is_some()))
+    }
+
+    /// The URL a real browser here can open, if there is one: another machine's
+    /// files can't be opened here.
+    pub fn browser_url(&mut self) -> Option<String> {
+        if self.origin.machine.is_none() {
+            return Some(browser_url(&self.url));
+        }
+        if crate::tunnel::loopback(&self.url).is_some() {
+            return self.view_url().ok();
+        }
+        path_on(&self.url, true).is_none().then(|| self.url.clone())
+    }
+
     pub fn supported() -> bool {
         cfg!(any(target_os = "macos", windows))
     }
@@ -191,13 +246,14 @@ impl WebPane {
         #[cfg(any(target_os = "macos", windows))]
         {
             if self.view.is_none() && self.error.is_none() {
-                match build(&self.id, &self.url, bounds, self.events.clone(), window) {
+                let made = self.view_url().and_then(|url| build(&self.id, &url, &self.origin, bounds, self.events.clone(), window).map_err(|e| e.to_string()));
+                match made {
                     Ok(v) => {
                         self.view = Some(v);
                         self.bounds = Some(bounds);
                         self.visible = true;
                     }
-                    Err(e) => self.error = Some(e.to_string()),
+                    Err(e) => self.error = Some(e),
                 }
             }
             let Some(v) = &self.view else { return };
@@ -262,8 +318,16 @@ fn rect(b: Bounds<Pixels>) -> wry::Rect {
 const SCHEME: &str = "herdrfile";
 
 /// The url the web view loads: files through the `herdrfile` scheme.
+#[cfg(test)]
 fn view_url(url: &str) -> String {
-    let Some(path) = local_path(url) else { return url.to_owned() };
+    view_url_on(url, false)
+}
+
+/// The url the web view loads for a page on this machine or (`remote`) another:
+/// files through the `herdrfile` scheme, `~/x` there as `/~/x`.
+fn view_url_on(url: &str, remote: bool) -> String {
+    let Some(path) = path_on(url, remote) else { return url.to_owned() };
+    let path = if path.starts_with('~') { format!("/{path}") } else { path };
     let (path, rest) = match path.find(['?', '#']) {
         Some(i) => (path[..i].to_owned(), path[i..].to_owned()),
         None => (path, String::new()),
@@ -290,13 +354,13 @@ fn mime_of(path: &str) -> &'static str {
 }
 
 #[cfg(any(target_os = "macos", windows))]
-fn build(id: &str, url: &str, bounds: Bounds<Pixels>, events: async_channel::Sender<Event>, window: &Window) -> wry::Result<wry::WebView> {
+fn build(id: &str, url: &str, origin: &Origin, bounds: Bounds<Pixels>, events: async_channel::Sender<Event>, window: &Window) -> wry::Result<wry::WebView> {
     use std::borrow::Cow;
     let focus_id = id.to_owned();
     let title_id = id.to_owned();
     let title_events = events.clone();
     let builder = wry::WebViewBuilder::new()
-        .with_url(view_url(url))
+        .with_url(url)
         .with_bounds(rect(bounds))
         .with_accept_first_mouse(true)
         .with_devtools(true)
@@ -323,10 +387,16 @@ fn build(id: &str, url: &str, bounds: Bounds<Pixels>, events: async_channel::Sen
             }
             true
         })
-        .with_custom_protocol(SCHEME.into(), |_, req| {
-            let path = percent_decode(req.uri().path());
-            let resp = http_response(&path);
-            resp.map(Cow::Owned)
+        .with_asynchronous_custom_protocol(SCHEME.into(), {
+            let origin = origin.clone();
+            move |_, req, responder| {
+                let path = percent_decode(req.uri().path());
+                let origin = origin.clone();
+                // Another machine's file comes over the network: off the main thread.
+                let _ = std::thread::Builder::new().name("herdrfile".into()).spawn(move || {
+                    responder.respond(http_response(&path, &origin).map(Cow::<'static, [u8]>::Owned));
+                });
+            }
         });
     // Windows: WebView2's creation waits in a modal message pump, and this runs mid-paint with
     // the app borrowed. A GPUI task woken in that pump would borrow it again and panic ("RefCell
@@ -338,10 +408,16 @@ fn build(id: &str, url: &str, bounds: Bounds<Pixels>, events: async_channel::Sen
 }
 
 #[cfg(any(target_os = "macos", windows))]
-fn http_response(path: &str) -> wry::http::Response<Vec<u8>> {
-    #[cfg(windows)]
-    let path = path.trim_start_matches('/').replace('/', "\\");
-    match std::fs::read(&path) {
+fn http_response(path: &str, origin: &Origin) -> wry::http::Response<Vec<u8>> {
+    let body = match &origin.machine {
+        Some(machine) => read_there(&origin.core, machine, path),
+        None => {
+            #[cfg(windows)]
+            let path = path.trim_start_matches('/').replace('/', "\\");
+            std::fs::read(&path).map_err(|e| e.to_string())
+        }
+    };
+    match body {
         Ok(body) => wry::http::Response::builder()
             .header("Content-Type", mime_of(&path))
             .header("Cache-Control", "no-store")
@@ -350,6 +426,20 @@ fn http_response(path: &str) -> wry::http::Response<Vec<u8>> {
             .unwrap(),
         Err(_) => wry::http::Response::builder().status(404).body(Vec::new()).unwrap(),
     }
+}
+
+/// A file on another machine, read by its core: `/~/x` is `x` in its home.
+#[cfg(any(target_os = "macos", windows))]
+fn read_there(core: &crate::hc::Core, machine: &str, path: &str) -> Result<Vec<u8>, String> {
+    use base64::Engine as _;
+    let path = path.strip_prefix("/~/").or_else(|| (path == "/~").then_some(".")).unwrap_or(path);
+    let r = core
+        .call_timeout("machine.exec", serde_json::json!({ "argv": ["cat", "--", path], "on": machine }), std::time::Duration::from_secs(30))
+        .map_err(|e| e.to_string())?;
+    if r["code"] != 0 {
+        return Err(format!("cat {path} on {machine}: exit {}", r["code"]));
+    }
+    base64::engine::general_purpose::STANDARD.decode(r["stdout"].as_str().unwrap_or_default()).map_err(|e| e.to_string())
 }
 
 /// The pane: a box whose bounds the web view follows, or, where there is no
@@ -365,8 +455,8 @@ pub fn element(pane: Rc<RefCell<WebPane>>, focused: bool, blocked: bool, covered
     }
     let blocked = blocked || (covered && !cfg!(target_os = "macos"));
     if !WebPane::supported() || pane.borrow().error.is_some() {
+        let url = pane.borrow_mut().browser_url();
         let p = pane.borrow();
-        let url = p.url.clone();
         let why = p.error.clone().unwrap_or_else(|| "Web panes need macOS or Windows.".into());
         return div()
             .size_full()
@@ -377,14 +467,14 @@ pub fn element(pane: Rc<RefCell<WebPane>>, focused: bool, blocked: bool, covered
             .gap_2()
             .text_color(dim)
             .child(why)
-            .child(
+            .children(url.map(|url| {
                 div()
                     .id("open-in-browser")
                     .cursor_pointer()
                     .text_color(fg)
                     .child(format!("Open {url} in the browser"))
-                    .on_click(move |_, _, _| open_in_browser(&url)),
-            )
+                    .on_click(move |_, _, _| open_in_browser(&url))
+            }))
             .into_any_element();
     }
     let p = pane.clone();
@@ -405,7 +495,7 @@ pub fn element(pane: Rc<RefCell<WebPane>>, focused: bool, blocked: bool, covered
 
 #[cfg(test)]
 mod tests {
-    use super::{browser_url, local_path, mime_of, view_url};
+    use super::{browser_url, local_path, mime_of, view_url, view_url_on};
 
     #[test]
     fn urls() {
@@ -418,5 +508,11 @@ mod tests {
             assert_eq!(view_url("file:///a/_assets/index.html?s=f-1#x"), "herdrfile://localhost/a/_assets/index.html?s=f-1#x");
         }
         assert_eq!(mime_of("/a/app.JS"), "text/javascript; charset=utf-8");
+        if !cfg!(windows) {
+            // another machine's home stays its own
+            assert_eq!(view_url_on("~/site/index.html", true), "herdrfile://localhost/~/site/index.html");
+            assert_eq!(view_url_on("/srv/a b.html", true), "herdrfile://localhost/srv/a%20b.html");
+            assert_eq!(view_url_on("https://x.dev/", true), "https://x.dev/");
+        }
     }
 }

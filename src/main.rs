@@ -3,6 +3,8 @@
 
 mod badge;
 mod webview;
+mod tunnel;
+mod relay;
 mod bench;
 mod commands;
 mod control;

@@ -30,6 +30,9 @@ use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
 
 const HEADER_HEIGHT: f32 = 30.0;
+/// How long a terminal another window placed waits for that window's layout before this
+/// one places it (that window quit, or an older build placed it without saying so).
+const PLACED_GRACE: Duration = Duration::from_secs(5);
 const HANDLE: f32 = 6.0;
 
 // The three native buttons plus their trailing breathing room (also used by the tabs mod).
@@ -474,6 +477,16 @@ pub struct AppWindow {
     documents_watching: bool,
     draining: bool,
     changing_terminals: HashSet<String>,
+    /// Terminals another window placed (`herdr.placed`), not in this layout yet: since when.
+    orphans_seen: HashMap<String, Instant>,
+    /// This window, to the machines it shows (`crate::relay`): programs there with no
+    /// window of their own reach this one.
+    relay_id: String,
+    /// Machines whose relay requests are being taken now, and those asked again meanwhile.
+    relay_busy: HashSet<String>,
+    /// When each machine last heard this window is there.
+    relay_beats: HashMap<String, Instant>,
+    relay_again: HashSet<String>,
     /// Closed terminals stay excluded until kill completes and a listing drops them.
     closing_terminals: HashMap<String, bool>,
     pending_terminals: std::collections::BTreeMap<String, PendingTerminalChange>,
@@ -598,6 +611,11 @@ impl AppWindow {
             documents_watching: false,
             draining: false,
             changing_terminals: HashSet::new(),
+            orphans_seen: HashMap::new(),
+            relay_id: format!("w{:x}{:x}", std::process::id(), crate::relay::now_ms() & 0xffffff),
+            relay_busy: HashSet::new(),
+            relay_beats: HashMap::new(),
+            relay_again: HashSet::new(),
             closing_terminals: HashMap::new(),
             pending_terminals: Default::default(),
             documents: {
@@ -718,6 +736,58 @@ impl AppWindow {
                 }
             }));
         }
+        // Relay requests from machines this window shows (`crate::relay`): heard as they
+        // come, on a subscription of their own (the main loop looks every 500 ms).
+        w._tasks.push(cx.spawn_in(window, async move |this, cx| {
+            loop {
+                let Ok(core) = this.update(cx, |this, _| this.core.clone()) else { break };
+                let sub = {
+                    let core = core.clone();
+                    cx.background_executor().spawn(async move { core.subscribe_with(json!({ "docs": [crate::relay::DOC] })).ok() }).await
+                };
+                if let Some((channel, events, _)) = sub {
+                    let mut pending = Vec::<u8>::new();
+                    while let Ok(crate::hc::Stream::Data(bytes)) = events.recv().await {
+                        core.credit(channel, bytes.len());
+                        pending.extend_from_slice(&bytes);
+                        let mut machines = Vec::new();
+                        while let Some(end) = pending.iter().position(|b| *b == b'\n') {
+                            let line: Vec<u8> = pending.drain(..=end).collect();
+                            if let Some(m) = serde_json::from_slice::<Value>(&line).ok().as_ref().and_then(crate::relay::event_machine) {
+                                machines.push(m);
+                            }
+                        }
+                        if !machines.is_empty() && this.update_in(cx, |this, window, cx| {
+                            for m in machines { this.relay_poll(m, window, cx); }
+                        }).is_err() { return; }
+                    }
+                }
+                cx.background_executor().timer(Duration::from_secs(1)).await;
+            }
+        }));
+        // Say to each machine shown that this window answers there, and take what a
+        // missed event left waiting.
+        w._tasks.push(cx.spawn_in(window, async move |this, cx| {
+            loop {
+                // Each machine hears from it as soon as it connects, then every HEARTBEAT.
+                let Ok((core, id, machines, beat)) = this.update(cx, |this, _| {
+                    let shown = this.documents.iter().filter(|(m, s)| !m.is_empty() && s.connected).map(|(m, _)| m.clone()).collect::<Vec<_>>();
+                    this.relay_beats.retain(|m, _| shown.contains(m));
+                    let due = shown.iter().filter(|m| this.relay_beats.get(*m).is_none_or(|t| t.elapsed() >= crate::relay::HEARTBEAT)).cloned().collect::<Vec<_>>();
+                    for m in &due { this.relay_beats.insert(m.clone(), Instant::now()); }
+                    (this.core.clone(), this.relay_id.clone(), shown, due)
+                }) else { break };
+                cx.background_executor().spawn(async move {
+                    for m in &beat {
+                        if let Err(e) = crate::relay::heartbeat(&core, m, &id) { tracing::debug!("relay heartbeat on {m}: {e}"); }
+                    }
+                }).await;
+                if this.update_in(cx, |this, window, cx| {
+                    for m in machines { this.relay_poll(m, window, cx); }
+                }).is_err() { break; }
+                cx.background_executor().timer(Duration::from_secs(2)).await;
+            }
+        }));
         w._tasks.push(cx.spawn_in(window, async move |this, cx| {
             while let Ok(req) = requests.recv().await {
                 let req = match req {
@@ -2194,6 +2264,10 @@ impl AppWindow {
             self.documents_updated(None, vec![result], window, cx);
         }
         self.save_view();
+        // Programs on the machines shown stop waiting for this window.
+        for (m, slot) in &self.documents {
+            if !m.is_empty() && slot.connected { crate::relay::leave(&self.core, m, &self.relay_id); }
+        }
     }
 
     fn documents_updated(&mut self, machines: Option<Value>, results: Vec<(String, crate::mirror_sync::Outcome)>, window: &mut Window, cx: &mut Context<Self>) -> bool {
@@ -2491,8 +2565,21 @@ impl AppWindow {
         if !missing.is_empty() && !self.checking_closed {
             self.check_closed(missing, window, cx);
         }
+        // A terminal another window placed shows up here before that window's layout
+        // does: placing it too would race that layout (and read as a conflicting edit).
+        // It waits a while for it; past that (the window quit first), it's placed here.
+        let now = Instant::now();
+        let placed_elsewhere = |r: &Value| r.pointer("/labels/herdr.placed").and_then(Value::as_str) == Some("1");
+        self.orphans_seen.retain(|a, _| self.live.contains_key(a) && self.model.pane_of(a).is_none());
+        for (a, r) in &self.live {
+            if placed_elsewhere(r) && self.model.pane_of(a).is_none() {
+                self.orphans_seen.entry(a.clone()).or_insert(now);
+            }
+        }
+        let waiting = |a: &str| self.orphans_seen.get(a).is_some_and(|t| now.duration_since(*t) < PLACED_GRACE);
         let mut orphans = self.live.iter()
             .filter(|(a, _)| self.model.pane_of(a).is_none() && !self.changing_terminals.contains(*a) && !self.closing_terminals.contains_key(*a))
+            .filter(|(a, _)| !waiting(a))
             .filter_map(|(a, r)| {
                 let machine = a.split_once('/').map(|(m, _)| m);
                 if !self.documents.get(machine.unwrap_or("")).is_some_and(|s| s.available) { return None; }
@@ -2703,7 +2790,9 @@ impl AppWindow {
         self.require_document(on)?;
         let (env, labels) = Self::spawn_extra(extra)?;
         let mut labels = labels;
-        for (k, v) in [("herdr.space", crate::mirror::local(space, on)), ("herdr.tab", crate::mirror::local(ctx, on)), ("herdr.seen", "0".into())] {
+        // herdr.placed: a window puts it in its layout itself; other screens wait for that
+        // window's layout instead of placing it on their own (see `reconcile`).
+        for (k, v) in [("herdr.space", crate::mirror::local(space, on)), ("herdr.tab", crate::mirror::local(ctx, on)), ("herdr.seen", "0".into()), ("herdr.placed", "1".into())] {
             labels.insert(k.into(), json!(v));
         }
         let labels = Value::Object(labels);
@@ -4352,6 +4441,54 @@ impl AppWindow {
         }
     }
 
+    /// Takes the relay requests waiting on `machine` and answers them (`crate::relay`).
+    fn relay_poll(&mut self, machine: String, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.relay_busy.insert(machine.clone()) {
+            self.relay_again.insert(machine);
+            return;
+        }
+        let core = self.core.clone();
+        cx.spawn_in(window, async move |this, cx| {
+            let claimed = {
+                let (core, m) = (core.clone(), machine.clone());
+                cx.background_executor().spawn(async move { crate::relay::claim(&core, &m) }).await
+            };
+            let claimed = claimed.unwrap_or_else(|e| {
+                tracing::warn!("relay on {machine}: {e}");
+                vec![]
+            });
+            let replies = if claimed.is_empty() { vec![] } else {
+                this.update_in(cx, |this, window, cx| {
+                    claimed.iter().map(|req| (req["id"].as_str().unwrap_or_default().to_owned(), this.relay_run(&machine, req, window, cx))).collect::<Vec<_>>()
+                }).unwrap_or_default()
+            };
+            if !replies.is_empty() {
+                let (core, m) = (core.clone(), machine.clone());
+                cx.background_executor().spawn(async move {
+                    for (id, reply) in replies {
+                        if let Err(e) = crate::relay::answer(&core, &m, &id, reply) { tracing::warn!("relay answer on {m}: {e}"); }
+                    }
+                }).await;
+            }
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.relay_busy.remove(&machine);
+                if this.relay_again.remove(&machine) { this.relay_poll(machine, window, cx); }
+            });
+        }).detach();
+    }
+
+    /// A program's request on `machine`, run as that machine's own window would.
+    fn relay_run(&mut self, machine: &str, req: &Value, window: &mut Window, cx: &mut Context<Self>) -> Value {
+        let caller = req["from"].as_str().filter(|t| !t.is_empty()).map(|t| format!("{machine}/{t}"));
+        let caller_space = caller.and_then(|a| self.model.pane_of(&a)).and_then(|p| self.model.space_of(&p).map(|s| s.id.clone()));
+        let cmd = {
+            let known = |s: &str| self.live.contains_key(s) || self.model.space(s).is_some() || self.model.tabs().any(|t| t.id == s || t.root.find(s).is_some());
+            crate::relay::qualify(&req["cmd"], machine, &known, caller_space.as_deref())
+        };
+        let reply = self.control(cmd, window, cx);
+        crate::relay::localize(&reply, machine)
+    }
+
     fn control(&mut self, cmd: Value, window: &mut Window, cx: &mut Context<Self>) -> Value {
         if let Some(name) = cmd.get("do").and_then(Value::as_str) {
             let args = cmd.get("args").cloned().unwrap_or(Value::Null);
@@ -4986,7 +5123,10 @@ impl AppWindow {
         let url = crate::webview::url_of(props);
         let pane = self.webs.borrow().get(id).filter(|p| p.borrow().url == url).cloned();
         let pane = pane.unwrap_or_else(|| {
-            let p = std::rc::Rc::new(std::cell::RefCell::new(crate::webview::WebPane::new(id.to_owned(), url, self.web_events.clone())));
+            // A pane in a space on another machine shows that machine's page.
+            let machine = self.model.space_of(id).and_then(|s| s.machine.clone());
+            let origin = crate::webview::Origin { machine, core: self.core.clone() };
+            let p = std::rc::Rc::new(std::cell::RefCell::new(crate::webview::WebPane::new(id.to_owned(), url, origin, self.web_events.clone())));
             self.webs.borrow_mut().insert(id.to_owned(), p.clone());
             p
         });
@@ -5024,8 +5164,8 @@ impl AppWindow {
     /// layout may give panes no header).
     fn web_bar(&self, id: &str, pane: &std::rc::Rc<std::cell::RefCell<crate::webview::WebPane>>, cx: &mut Context<Self>) -> AnyElement {
         let (title, url) = {
-            let p = pane.borrow();
-            (if p.title.is_empty() { p.url.clone() } else { p.title.clone() }, p.url.clone())
+            let mut p = pane.borrow_mut();
+            (if p.title.is_empty() { p.url.clone() } else { p.title.clone() }, p.browser_url())
         };
         let button = |key: &str, glyph: &'static str| {
             div()
@@ -5057,7 +5197,7 @@ impl AppWindow {
             .text_size(settings::z(12.0))
             .child(div().flex_1().min_w_0().truncate().text_color(c("dim")).child(title))
             .child(button("reload", "↻").on_click(move |_, _, _| reload.borrow().reload()))
-            .child(button("open", "↗").on_click(move |_, _, _| crate::webview::open_in_browser(&url)))
+            .children(url.map(|url| button("open", "↗").on_click(move |_, _, _| crate::webview::open_in_browser(&url))))
             .child(button("close", "×").on_click(cx.listener(move |this, _, w, cx| {
                 cx.stop_propagation();
                 this.run("pane.close", json!({ "pane": close }), w, cx);
@@ -9026,7 +9166,6 @@ export default class Probe extends View { render() { return div().child("probe")
             tab.root = Node::container("tab", Axis::Column, vec![model::pane("p1", "t1")]);
             model.add_space("space", "", "/work", tab);
         }
-        models[0].tab_mut("tab").unwrap().zoomed = Some("p1".into());
         models[0].tab_mut("tab").unwrap().before = vec!["previous".into()];
         for model in &mut models {
             super::adopt_layout(model, "t2", "space", Some("tab"), || "/work".into());
@@ -9034,7 +9173,6 @@ export default class Probe extends View { render() { return div().child("probe")
         assert_eq!(Document::capture(&models[0], None), Document::capture(&models[1], None));
         let tab = models[0].tab("tab").unwrap();
         assert_eq!(tab.focused.as_deref(), Some("p1"));
-        assert_eq!(tab.zoomed.as_deref(), Some("p1"));
         assert_eq!(tab.before, ["previous"]);
     }
 

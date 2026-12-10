@@ -144,7 +144,8 @@ the highlighted line shows where it will land.
   web page in the system web view (macOS, Windows): `props: {url}`, an
   http(s) URL or a local file (path or file:// URL, which can load the
   files beside it); new windows open in the browser, and the page hides
-  while a popup is open. Elsewhere it offers to open the page in the browser. Closing a terminal pane ends its
+  while a popup is open. In a space on another machine, the page is that
+  machine's: files are read there and `localhost` reaches its ports. Elsewhere it offers to open the page in the browser. Closing a terminal pane ends its
   terminal, and a program exiting closes its pane, even if Herdr was closed.
   Terminal panes are kept by their machine's core (`keep: true`). A lost
   terminal (core crash, reboot, logout) gets a shell in its last folder,

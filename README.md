@@ -67,7 +67,9 @@ Add an SSH machine from Settings → Machines or the sidebar's Add machine actio
 Pick a host from your SSH config or type how SSH reaches it.
 Spaces on that machine run their terminals there, not on your computer.
 
-Each machine keeps its spaces, tabs and splits in its core. Connected screens share that structure and the live terminals, but keep their own focus and zoom.
+Each machine keeps its spaces, tabs and splits in its core. Connected screens share that structure, the live terminals, and each tab's focus and zoom, so a screen on another machine looks as that machine's own window would.
+Web panes in its spaces show its pages: files are read there, and `localhost` URLs reach its ports through a tunnel.
+Programs there that drive the window (`herdr-app do`, `herdr-app ls`) reach the window showing the machine when it has none of its own open; it needs the same herdr-app build installed.
 Remote work keeps running when your local window closes or your laptop sleeps, as long as the remote machine and core stay up.
 
 ## Make it yours

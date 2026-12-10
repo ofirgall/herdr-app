@@ -32,6 +32,21 @@ struct SharedTab {
     name: String,
     #[serde(default = "empty_root")]
     root: Node,
+    /// The focused pane, shared: a program on the machine that focuses a pane
+    /// (an editor opening beside its agent) moves every screen's keyboard there.
+    /// None: the tab's first pane (so a document read and written stays the same).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    focused: Option<String>,
+    /// The zoomed pane or group, shared: every screen on the machine shows the
+    /// same zoom, as if it sat at that machine's own window.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    zoomed: Option<String>,
+    /// The group a pane was zoomed inside (unzooming the pane goes back to it).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    outer: Option<String>,
+    /// The tab's last zoom group, for `pane.zoom_group` to bring back.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    group: Option<String>,
     /// Fields this build doesn't read, kept so a newer build's survive this one's write.
     #[serde(flatten)]
     rest: serde_json::Map<String, serde_json::Value>,
@@ -54,6 +69,9 @@ pub struct View {
 struct TabView {
     focused: Option<String>,
     before: Vec<String>,
+    /// Zoom lives in the machine's document now; older views' zoom is read and ignored.
+    #[serde(default, skip_serializing)]
+    #[allow(dead_code)]
     zoomed: Option<String>,
     settled: Option<u64>,
 }
@@ -110,7 +128,17 @@ impl Document {
                         .map(|t| {
                             let mut root = t.root.clone();
                             map_node(&mut root, &map);
-                            SharedTab { id: map(&t.id), name: t.name.clone(), root, rest: t.rest.clone() }
+                            let ids = |id: &Option<String>| id.as_deref().filter(|id| t.root.find(id).is_some()).map(&map);
+                            SharedTab {
+                                id: map(&t.id),
+                                name: t.name.clone(),
+                                root,
+                                focused: ids(&t.focused).filter(|f| t.root.panes().first().is_none_or(|p| map(&p.id) != *f)),
+                                zoomed: ids(&t.zoomed).filter(|_| t.root.panes().len() >= 2),
+                                outer: ids(&t.outer),
+                                group: ids(&t.group),
+                                rest: t.rest.clone(),
+                            }
                         })
                         .collect(),
                     rest: s.rest.clone(),
@@ -136,7 +164,11 @@ impl Document {
                 .map(|t| {
                     let mut root = t.root.clone();
                     map_node(&mut root, &map);
-                    Tab { id: map(&t.id), name: t.name.clone(), root, focused: None, before: vec![], zoomed: None, group: None, outer: None, settled: None, rest: t.rest.clone() }
+                    let ids = |id: &Option<String>| id.as_deref().map(&map).filter(|id| root.find(id).is_some());
+                    let zoomed = ids(&t.zoomed).filter(|_| root.panes().len() >= 2);
+                    let (outer, group) = (ids(&t.outer), ids(&t.group));
+                    let focused = ids(&t.focused).or_else(|| root.panes().first().map(|p| p.id.clone()));
+                    Tab { id: map(&t.id), name: t.name.clone(), root, focused, before: vec![], zoomed, group, outer, settled: None, rest: t.rest.clone() }
                 })
                 .collect(),
             rest: s.rest.clone(),
@@ -153,7 +185,7 @@ impl View {
             active: model.active.clone(),
             recent: model.recent.clone(),
             spaces: model.spaces.iter().map(|s| (s.id.clone(), s.active.clone())).collect(),
-            tabs: model.tabs().map(|t| (t.id.clone(), TabView { focused: t.focused.clone(), before: t.before.clone(), zoomed: t.zoomed.clone(), settled: t.settled })).collect(),
+            tabs: model.tabs().map(|t| (t.id.clone(), TabView { focused: t.focused.clone(), before: t.before.clone(), zoomed: None, settled: t.settled })).collect(),
             attention: model.agents.iter().map(|(a, s)| (a.clone(), Seen { word: s.word.clone(), seen: s.seen })).collect(),
         }
     }
@@ -206,8 +238,10 @@ impl View {
             s.active = self.spaces.get(&s.id).cloned().flatten().filter(|id| s.tab(id).is_some()).or_else(|| s.tabs.first().map(|t| t.id.clone()));
             for t in &mut s.tabs {
                 if let Some(v) = self.tabs.get(&t.id) {
-                    t.focused = v.focused.clone().filter(|id| t.root.find(id).is_some());
-                    t.zoomed = v.zoomed.as_ref().filter(|id| t.root.panes().len() >= 2 && t.root.find(id).is_some()).cloned();
+                    // The focus is the machine's document's, not the screen's.
+                    if t.focused.as_ref().is_none_or(|f| t.root.find(f).is_none()) {
+                        t.focused = v.focused.clone().filter(|id| t.root.find(id).is_some());
+                    }
                     t.before = v.before.iter().filter(|id| t.root.find(id).is_some()).cloned().collect();
                     t.settled = v.settled;
                 }
@@ -234,20 +268,68 @@ mod tests {
         m
     }
     #[test]
-    fn focus_zoom_and_settle_are_private() {
+    fn settle_is_private_focus_and_zoom_are_shared() {
         let mut m = model();
         m.split("p", Axis::Row, "p2", "t2");
+        m.focus_pane("p");
+        let first = Document::capture(&m, None);
+        m.focus_pane("p2");
         let before = Document::capture(&m, None);
-        assert!(m.toggle_zoom("p"));
+        assert_ne!(first, before, "a focus change is the machine's");
+        let mut other = Model::default();
+        before.replace(&mut other, Some("mac"));
+        assert_eq!(other.focused_pane().as_deref(), Some("mac/p2"));
         m.settle("t", 12);
         assert_eq!(before, Document::capture(&m, None));
+        assert!(m.toggle_zoom("p"));
+        let zoomed = Document::capture(&m, None);
+        assert_ne!(before, zoomed);
         let view = View::capture(&m);
         let mut other = Model::default();
-        before.replace(&mut other, None);
-        assert_eq!(other.tab("t").unwrap().zoomed, None);
+        zoomed.replace(&mut other, None);
+        assert_eq!(other.tab("t").unwrap().zoomed.as_deref(), Some("p"));
         view.apply(&mut other);
         assert_eq!(other.tab("t").unwrap().zoomed.as_deref(), Some("p"));
         assert_eq!(other.tab("t").unwrap().settled, Some(12));
+    }
+    #[test]
+    fn a_zoom_from_another_screen_moves_focus_into_it() {
+        let two = || {
+            let mut m = model();
+            m.split("p", Axis::Row, "p2", "t2");
+            m.focus_pane("p2");
+            m
+        };
+        let mut m = Model::default();
+        Document::capture(&two(), None).replace(&mut m, Some("mac"));
+        m.focus_pane("mac/p2");
+        let mut host = two();
+        assert!(host.toggle_zoom("p"));
+        Document::capture(&host, None).replace(&mut m, Some("mac"));
+        let tab = m.tab("mac/t").unwrap();
+        assert_eq!(tab.zoomed.as_deref(), Some("mac/p"));
+        assert!(tab.in_zoom(tab.focused.as_deref().unwrap()));
+        // reading it leaves nothing to write back (a write here would race the machine's next one)
+        assert_eq!(Document::capture(&m, Some("mac")), Document::capture(&host, None));
+        // and unzooming there shows everything here again, focus kept
+        Document::capture(&two(), None).replace(&mut m, Some("mac"));
+        assert_eq!(m.tab("mac/t").unwrap().zoomed, None);
+    }
+    #[test]
+    fn a_zoomed_group_and_its_inner_zoom_roundtrip() {
+        let mut m = model();
+        m.split("p", Axis::Row, "p2", "t2");
+        m.split("p2", Axis::Column, "p3", "t3");
+        assert!(m.set_group_zoom("p2", Some(true)));
+        assert!(m.toggle_zoom("p3"));
+        let tab = m.tab("t").unwrap().clone();
+        let doc = Document::capture(&m, None);
+        let mut other = Model::default();
+        doc.replace(&mut other, Some("mac"));
+        let got = other.tab("mac/t").unwrap();
+        assert_eq!(got.zoomed.as_deref(), Some("mac/p3"));
+        assert_eq!(got.outer, tab.outer.map(|o| format!("mac/{o}")));
+        assert_eq!(Document::capture(&other, Some("mac")), doc);
     }
     #[test]
     fn a_single_pane_does_not_restore_zoom() {
@@ -274,13 +356,17 @@ mod tests {
         assert!(m.space("mac/s").is_some());
     }
     #[test]
-    fn replacement_preserves_valid_view_and_falls_back_when_deleted() {
+    fn replacement_takes_the_documents_focus_and_falls_back_when_deleted() {
         let mut m = model();
         m.split("p", Axis::Row, "p2", "t2");
         let doc = Document::capture(&m, None);
         m.focus_pane("p");
         doc.replace(&mut m, None);
-        assert_eq!(m.focused_pane().as_deref(), Some("p"));
+        // the focus is the machine's: another screen focused p2 last
+        assert_eq!(m.focused_pane().as_deref(), Some("p2"));
+        m.focus_pane("p");
+        Document::capture(&m, None).replace(&mut m, None);
+        assert_eq!(m.focused_pane().as_deref(), Some("p"), "the first pane, left out of the document, still reads back");
         let mut other = model();
         other.remove_pane("p");
         Document::capture(&other, None).replace(&mut m, None);

@@ -104,6 +104,12 @@ pub fn client(args: &[String]) -> i32 {
             eprintln!("Herdr must be open to review and send this feedback. Nothing was sent; core version and layout will reflect the open window.");
             return 1;
         }
+        // In a terminal of a machine with no window of its own: the window showing
+        // this machine answers, through its core (see `crate::relay`).
+        Err(_) if relayable(&cmd) => match crate::relay::request(&cmd, Duration::from_secs(15)) {
+            Ok(reply) => return print_reply(args, reply),
+            Err(e) => return fail(&e),
+        },
         Err(e) => return fail(&format!("no Herdr window at {}: {e}", socket().display())),
     };
     let _ = stream.set_read_timeout(Some(Duration::from_secs(35)));
@@ -112,6 +118,16 @@ pub fn client(args: &[String]) -> i32 {
         return fail("the window hung up");
     }
     let reply: Value = serde_json::from_str(&line).unwrap_or(Value::Null);
+    print_reply(args, reply)
+}
+
+/// Commands another machine's window can answer for a terminal here: not a screenshot
+/// (its file would land on that machine), and only from inside a terminal of a core.
+fn relayable(cmd: &Value) -> bool {
+    cmd.get("shot").is_none() && std::env::var("HC_TERMINAL_ID").is_ok_and(|t| !t.is_empty())
+}
+
+fn print_reply(args: &[String], reply: Value) -> i32 {
     if args.first().is_some_and(|v| v == "shot") {
         if let Some(error) = reply.get("error") {
             return fail(error.as_str().unwrap_or("screenshot failed"));

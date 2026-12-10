@@ -518,7 +518,12 @@ impl Core {
     /// One subscription includes local and forwarded remote events.
     /// The event stream, and its snapshot (`seq`, `terminals`) to apply it to.
     pub fn subscribe(&self) -> Result<(u32, async_channel::Receiver<Stream>, Value)> {
-        let result = self.call("events.subscribe", json!({}))?;
+        self.subscribe_with(json!({}))
+    }
+
+    /// A subscription narrowed by `params` (`{"docs": [...]}`: those documents alone).
+    pub fn subscribe_with(&self, params: Value) -> Result<(u32, async_channel::Receiver<Stream>, Value)> {
+        let result = self.call("events.subscribe", params)?;
         let channel = result["channel"].as_u64().ok_or_else(|| anyhow!("subscription returned no channel"))? as u32;
         let (tx, rx) = async_channel::unbounded();
         let mut r = self.routes.lock().unwrap();
