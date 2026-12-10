@@ -4480,18 +4480,29 @@ impl AppWindow {
     /// A program's request on `machine`, run as that machine's own window would.
     fn relay_run(&mut self, machine: &str, req: &Value, window: &mut Window, cx: &mut Context<Self>) -> Value {
         let caller = req["from"].as_str().filter(|t| !t.is_empty()).map(|t| format!("{machine}/{t}"));
-        let caller_space = caller.and_then(|a| self.model.pane_of(&a)).and_then(|p| self.model.space_of(&p).map(|s| s.id.clone()));
+        let caller_space = caller.as_deref().and_then(|a| self.model.pane_of(a)).and_then(|p| self.model.space_of(&p).map(|s| s.id.clone()));
         let cmd = {
             let known = |s: &str| self.live.contains_key(s) || self.model.space(s).is_some() || self.model.tabs().any(|t| t.id == s || t.root.find(s).is_some());
             crate::relay::qualify(&req["cmd"], machine, &known, caller_space.as_deref())
         };
+        let mut cmd = cmd;
+        if let Some(caller) = caller.as_ref().filter(|_| cmd.is_object()) { cmd["from"] = json!(caller); }
         let reply = self.control(cmd, window, cx);
         crate::relay::localize(&reply, machine)
     }
 
     fn control(&mut self, cmd: Value, window: &mut Window, cx: &mut Context<Self>) -> Value {
         if let Some(name) = cmd.get("do").and_then(Value::as_str) {
-            let args = cmd.get("args").cloned().unwrap_or(Value::Null);
+            let mut args = cmd.get("args").cloned().unwrap_or(Value::Null);
+            // A program in a terminal that splits without naming a pane means its own:
+            // the window's focus may be in another tab, or on another screen's.
+            if name == "pane.split"
+                && args.get("pane").is_none()
+                && let Some(pane) = cmd.get("from").and_then(Value::as_str).and_then(|t| self.model.pane_of(t))
+            {
+                if !args.is_object() { args = json!({}); }
+                args["pane"] = json!(pane);
+            }
             return self.run_as(name, args, false, window, cx);
         }
         if cmd.get("commands").is_some() {

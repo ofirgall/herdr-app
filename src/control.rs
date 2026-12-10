@@ -91,7 +91,12 @@ pub fn client(args: &[String]) -> i32 {
         [verb] if verb == "ls" => json!({ "ls": true }),
         [verb, message] if verb == "feedback" => json!({ "do": "app.feedback", "args": { "message": message, "from": "agent" } }),
         [verb, command, rest @ ..] if verb == "do" => match parse_args(rest) {
-            Ok(a) => json!({ "do": command, "args": a }),
+            // From a terminal: which one, so what it opens lands beside it, not in
+            // whatever tab the window shows (see `HerdrWindow::control`).
+            Ok(a) => match std::env::var("HC_TERMINAL_ID").ok().filter(|t| !t.is_empty()) {
+                Some(from) => json!({ "do": command, "args": a, "from": from }),
+                None => json!({ "do": command, "args": a }),
+            },
             Err(e) => return fail(&e),
         },
         _ => return fail("usage: herdr-app ls | herdr-app commands | herdr-app status | herdr-app shot [file.png] | herdr-app do <command> [--arg value ... | json]"),

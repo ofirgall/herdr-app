@@ -193,11 +193,16 @@ impl WebPane {
             && let Some((scheme, host, port, rest)) = crate::tunnel::loopback(&self.url)
         {
             if self.tunnel.is_none() {
-                let t = crate::tunnel::Tunnel::open(self.origin.core.clone(), machine.clone(), host.to_owned(), port).map_err(|e| format!("Cannot reach {machine}'s port {port}: {e}"))?;
+                let named = crate::tunnel::named_host(&self.url);
+                let http = scheme == "http" || scheme == "ws";
+                let t = crate::tunnel::Tunnel::open(self.origin.core.clone(), machine.clone(), host.to_owned(), named, port, http)
+                    .map_err(|e| format!("Cannot reach {machine}'s port {port}: {e}"))?;
                 self.tunnel = Some(t);
             }
             let local = self.tunnel.as_ref().unwrap().local;
-            return Ok(format!("{scheme}://localhost:{local}{rest}"));
+            let _ = rest;
+            // the same URL when the tunnel got the same port; else only the port differs
+            return Ok(if local == port { self.url.clone() } else { crate::tunnel::with_port(&self.url, local) });
         }
         Ok(view_url_on(&self.url, self.origin.machine.is_some()))
     }
