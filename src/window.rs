@@ -3410,6 +3410,26 @@ impl AppWindow {
             }
             "tab.move" => {
                 let Some(id) = Self::owned(a, "id").or(active_ctx) else { return self.fail("no tab") };
+                // Into another space: the whole tab (splits, zoom, names) as it is.
+                if let Some(space) = Self::owned(a, "space") {
+                    if self.model.tab(&id).is_none() { return self.fail(format!("no tab {id:?}")); }
+                    let index = a.get("index").and_then(Value::as_u64).map(|i| i as usize);
+                    if self.model.move_tab_to_space(&id, &space, index).is_none() {
+                        return self.fail(format!("no space {space:?} on that tab's machine"));
+                    }
+                    // Its terminals' herdr.space label follows: it places them on other screens
+                    // and when one is adopted again. Best effort: the layout document is what counts.
+                    let machine = self.model.space(&space).and_then(|p| p.machine.clone());
+                    let label = crate::mirror::local(&space, machine.as_deref()).to_owned();
+                    let addrs = self.model.tab(&id).map(|c| model::addresses(&c.root)).unwrap_or_default();
+                    let core = self.core.clone();
+                    cx.background_executor().spawn(async move {
+                        for addr in addrs {
+                            let _ = core.call("terminal.label", json!({"terminal":addr,"labels":{"herdr.space":label}}));
+                        }
+                    }).detach();
+                    return self.sync(window, cx);
+                }
                 let moved = match (a.get("index").and_then(Value::as_u64), a.get("by").and_then(Value::as_i64)) {
                     (Some(i), None) => self.model.move_tab(&id, i as usize),
                     (None, Some(by)) => self.model.shift_tab(&id, by),

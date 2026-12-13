@@ -294,6 +294,41 @@ impl Model {
         true
     }
 
+    /// Moves a tab into another space on the same machine, whole: its splits, zoom and zoom
+    /// group, minimized panes, names and focus go with it, and its terminals keep running.
+    /// `index`: its place there (1 = first), else last. A tab the person was looking at is
+    /// shown in its new space. The space it leaves closes when that was its last tab.
+    /// Returns whether that space closed; None for an unknown tab or space, or another machine's.
+    pub fn move_tab_to_space(&mut self, id: &str, space: &str, index: Option<usize>) -> Option<bool> {
+        let from = self.spaces.iter().position(|p| p.tabs.iter().any(|c| c.id == id))?;
+        let to = self.spaces.iter().position(|p| p.id == space)?;
+        if self.spaces[from].machine != self.spaces[to].machine { return None; }
+        if from == to {
+            let last = self.spaces[to].tabs.len();
+            self.move_tab(id, index.unwrap_or(last));
+            return Some(false);
+        }
+        let shown = self.active_index() == Some(from) && self.spaces[from].active.as_deref() == Some(id);
+        let p = &mut self.spaces[from];
+        let ci = p.tabs.iter().position(|c| c.id == id)?;
+        let tab = p.tabs.remove(ci);
+        if p.active.as_deref() == Some(id) {
+            // As closing it: the tab that slides into the slot, or the last one.
+            p.active = p.tabs.get(ci).or(p.tabs.last()).map(|c| c.id.clone());
+        }
+        let closed = p.tabs.is_empty();
+        let source = p.id.clone();
+        let target = &mut self.spaces[to];
+        let at = index.map_or(target.tabs.len(), |i| i.saturating_sub(1).min(target.tabs.len()));
+        target.tabs.insert(at, tab);
+        if shown {
+            target.active = Some(id.to_owned());
+            self.active = Some(target.id.clone());
+        }
+        if closed { self.remove_space(&source); }
+        Some(closed)
+    }
+
     /// Moves a tab `by` places, skipping settled tabs as `tab.next` does, wrapping at
     /// either end.
     pub fn shift_tab(&mut self, id: &str, by: i64) -> bool {
@@ -1008,6 +1043,46 @@ mod tests {
         assert_eq!(tabs(&m), ["c2", "c1"]);
         assert!(m.move_tab("c2", 9));
         assert_eq!(tabs(&m), ["c1", "c2"]);
+    }
+
+    #[test]
+    fn move_tab_to_space_takes_the_whole_tab() {
+        let mut m = Model::default();
+        m.add_space("s1", "api", "/src", Tab::new("c1", "", "x1", "t1"));
+        m.split("x1", crate::layout::Axis::Column, "x2", "t2");
+        m.add_tab("s1", Tab::new("c2", "", "x3", "t3"));
+        m.add_space("s2", "web", "/web", Tab::new("c3", "", "x4", "t4"));
+        m.select_tab("c1");
+        {
+            let c = m.tab_mut("c1").unwrap();
+            c.zoomed = Some("x2".into());
+            c.group = Some("g".into());
+            c.name = "work".into();
+        }
+        let before = m.tab("c1").unwrap().root.clone();
+        // Shown: it is shown in its new space, after that space's tabs.
+        assert_eq!(m.move_tab_to_space("c1", "s2", None), Some(false));
+        let ids = |m: &Model, s: &str| m.space(s).unwrap().tabs.iter().map(|c| c.id.clone()).collect::<Vec<_>>();
+        assert_eq!(ids(&m, "s1"), ["c2"]);
+        assert_eq!(ids(&m, "s2"), ["c3", "c1"]);
+        let c = m.tab("c1").unwrap();
+        assert_eq!((c.zoomed.as_deref(), c.group.as_deref(), c.name.as_str()), (Some("x2"), Some("g"), "work"));
+        assert_eq!(format!("{:?}", c.root), format!("{before:?}"));
+        assert_eq!(m.active.as_deref(), Some("s2"));
+        assert_eq!(m.space("s2").unwrap().active.as_deref(), Some("c1"));
+        assert_eq!(m.space("s1").unwrap().active.as_deref(), Some("c2"));
+        // Not shown: the view stays; at an index; the last tab out closes its space.
+        m.select_tab("c3");
+        assert_eq!(m.move_tab_to_space("c2", "s2", Some(1)), Some(true));
+        assert!(m.space("s1").is_none());
+        assert_eq!(ids(&m, "s2"), ["c2", "c3", "c1"]);
+        assert_eq!(m.space("s2").unwrap().active.as_deref(), Some("c3"));
+        // Unknown tab or space, or a space on another machine.
+        assert_eq!(m.move_tab_to_space("nope", "s2", None), None);
+        assert_eq!(m.move_tab_to_space("c2", "nope", None), None);
+        m.add_space("s3", "vps", "/", Tab::new("c4", "", "x5", "vps/t5"));
+        m.space_mut("s3").unwrap().machine = Some("vps".into());
+        assert_eq!(m.move_tab_to_space("c2", "s3", None), None);
     }
 
     #[test]
