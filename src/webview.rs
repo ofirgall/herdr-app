@@ -421,6 +421,8 @@ fn build(id: &str, url: &str, origin: &Origin, bounds: Bounds<Pixels>, events: a
             "addEventListener('mousedown',()=>{const i=window.ipc||window.webkit?.messageHandlers?.ipc||window.chrome?.webview;i?.postMessage('focus')},true)",
             false,
         )
+        // a mouse wheel scrolls smoothly (see `crate::smooth_wheel`)
+        .with_initialization_script(SMOOTH_WHEEL)
         .with_ipc_handler(move |req| {
             if req.body() == "focus" {
                 let _ = events.try_send(Event::Focus(focus_id.clone()));
@@ -458,9 +460,16 @@ fn build(id: &str, url: &str, origin: &Origin, bounds: Bounds<Pixels>, events: a
     // already borrowed", at start when a restored tab shows a web pane): hold tasks until it's made.
     #[cfg(windows)]
     return gpui_windows::hold_foreground_tasks(|| builder.build_as_child(window));
+    #[cfg(target_os = "macos")]
+    crate::smooth_wheel::install();
     #[cfg(not(windows))]
     builder.build_as_child(window)
 }
+
+#[cfg(target_os = "macos")]
+const SMOOTH_WHEEL: &str = crate::smooth_wheel::SCRIPT;
+#[cfg(not(target_os = "macos"))]
+const SMOOTH_WHEEL: &str = "";
 
 #[cfg(any(target_os = "macos", windows))]
 fn http_response(path: &str, origin: &Origin) -> wry::http::Response<Vec<u8>> {

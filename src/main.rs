@@ -3,6 +3,8 @@
 
 mod badge;
 mod webview;
+#[cfg(target_os = "macos")]
+mod smooth_wheel;
 mod tunnel;
 mod relay;
 mod bench;
