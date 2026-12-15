@@ -5232,6 +5232,8 @@ impl AppWindow {
             .children(self.model.tab_of(id).is_some().then(|| {
                 button("zoom", if zoomed { "⤡" } else { "⤢" }).on_click(cx.listener(move |this, _, w, cx| {
                     this.run("pane.zoom", json!({ "pane": zoom }), w, cx);
+                    // the zoomed page takes the keyboard, as a click in it would
+                    this.focus_web(&zoom, w, cx);
                 }))
             }))
             .child(button("reload", "↻").on_click(move |_, _, _| reload.borrow().reload()))
