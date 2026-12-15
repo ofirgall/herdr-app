@@ -160,6 +160,9 @@ those files or the generated guide. The app rewrites them on start.
   is the speed for programs that take the wheel. Set them in settings.json or the
   layout's look; the layout wins.
 - Home defaults to `~/.config/herdr-app`; `HERDR_APP_HOME` selects another.
+- `on_new_space` in settings.json: a command line a new space's first terminal
+  runs in the person's shell (which stays), when `space.new` has no `argv`;
+  local spaces only.
 - `worktrees.directory` in settings.json sets the shipped New worktree destination,
   e.g. `{"worktrees":{"directory":"~/Developer/worktrees"}}`. Default:
   `~/.herdr/worktrees`; checkouts use `<directory>/<repo>/<branch>` (slashes in

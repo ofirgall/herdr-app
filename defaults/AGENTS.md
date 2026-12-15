@@ -838,6 +838,11 @@ What's about the user, never a look:
 - `core`: the herdr-core binary to use, when it isn't where Herdr looks
   (PATH, the login shell's PATH, `~/.local/bin`, Homebrew, mise, Nix,
   cargo). Read at start.
+- `on_new_space`: a command line the first terminal of a new space runs in
+  the person's shell, which stays when it ends: `{"on_new_space": "claude"}`.
+  It's shell source (aliases, functions and `;` work). Used when the space is
+  made with nothing to run (`space.new` without `argv`) on this machine;
+  remote spaces and spaces made with `argv` start as asked. Read live.
 - `worktrees`: `{ "directory": "~/Developer/worktrees" }` sets where the shipped
   New worktree dialog creates checkouts: `<directory>/<repo>/<branch>` (branch
   slashes become dashes). Default: `~/.herdr/worktrees`. Use an absolute path or

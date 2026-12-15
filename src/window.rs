@@ -136,6 +136,23 @@ fn unix_agent_argv(sh: String, cmd: Vec<String>, login: bool) -> Vec<String> {
     run
 }
 
+/// settings.json `on_new_space`: a command line typed into the person's shell, which
+/// stays when it ends. It's shell source (aliases and functions work), so it goes in the script.
+fn shell_line_argv(sh: String, line: &str, login: bool) -> Vec<String> {
+    if cfg!(windows) {
+        return vec![sh, "-NoExit".into(), "-Command".into(), line.into()];
+    }
+    let name = std::path::Path::new(&sh).file_name().and_then(|s| s.to_str());
+    let stay = if login { "-li" } else { "-i" };
+    let (run, rest) = match name {
+        Some("sh" | "bash" | "zsh" | "dash" | "ksh") => (sh.clone(), format!("exec \"$0\" {stay}")),
+        Some("fish") => (sh.clone(), format!("exec $argv[1] {stay}")),
+        // Other shells cannot parse sh: sh runs the line, then the person's shell takes over.
+        _ => return vec!["/bin/sh".into(), "-c".into(), format!("{line}\nexec \"$0\" -i"), sh],
+    };
+    vec![run, if login { "-lic" } else { "-ic" }.into(), format!("{line}\n{rest}"), sh]
+}
+
 fn launch_failure(record: &Value, output: &str) -> Option<String> {
     let code = record["exit_code"].as_i64().filter(|c| *c != 0)?;
     let elapsed = record["finished_ms"].as_u64()?.checked_sub(record["created_ms"].as_u64()?)?;
@@ -2854,6 +2871,7 @@ impl AppWindow {
     /// `machine`: another machine (`hc machine ls`). Without `folder`, it starts in the
     /// focused pane's folder when that pane is on the same machine, else in that machine's home.
     fn new_space(&mut self, name: &str, folder: Option<String>, ctx_name: Option<&str>, argv: Option<Vec<String>>, task: Option<&str>, machine: Option<String>, focus: bool, extra: &Value, window: &Window) -> Result<Value, String> {
+        let argv = argv.filter(|a| !a.is_empty());
         let follow = folder.is_none();
         let on = machine.as_deref();
         // The focused pane's folder only means something on its own machine.
@@ -2863,7 +2881,14 @@ impl AppWindow {
         let folder = folder.or_else(here).unwrap_or_else(|| if on.is_some() { String::new() } else { home() });
         let (space, ctx, pane) = (self.model.fresh_id_on("sp", on), self.model.fresh_id_on("tb", on), self.model.fresh_id_on("p", on));
         let size = self.initial_size(&Tab::new(&ctx, "", &pane, "").root, &pane, window);
-        let (addr, folder) = self.spawn(Self::agent_argv(argv.clone(), task, on).or(argv), folder, follow, &space, &ctx, on, size, extra, window)?;
+        // Nothing to run: settings.json's on_new_space, on this machine.
+        let start = match (&argv, on) {
+            (None, None) => self.person.on_new_space.as_deref().map(str::trim).filter(|l| !l.is_empty())
+                .map(|l| shell_line_argv(shell(), l, cfg!(target_os = "macos"))),
+            _ => None,
+        };
+        let argv = start.or_else(|| Self::agent_argv(argv.clone(), task, on).or(argv));
+        let (addr, folder) = self.spawn(argv, folder, follow, &space, &ctx, on, size, extra, window)?;
         let ctx_name = ctx_name.map(str::trim).unwrap_or_default();
         let tab = Tab::new(&ctx, ctx_name, &pane, &addr);
         if focus { self.model.add_space(&space, name.trim(), &folder, tab) } else { self.model.add_space_unshown(&space, name.trim(), &folder, tab) }
@@ -6903,6 +6928,20 @@ mod tests {
                 assert_eq!(crate::programs::of(None, &agent)["key"], "cursor", "{agent:?}");
             }
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn on_new_space_runs_its_line_as_shell_source_then_the_shell_stays() {
+        let run = super::shell_line_argv("/bin/zsh".into(), "ai --x", true);
+        assert_eq!(run, ["/bin/zsh", "-lic", "ai --x\nexec \"$0\" -li", "/bin/zsh"]);
+        let run = super::shell_line_argv("/usr/bin/fish".into(), "ai", false);
+        assert_eq!(run, ["/usr/bin/fish", "-ic", "ai\nexec $argv[1] -i", "/usr/bin/fish"]);
+        // A shell that can't read sh: sh runs it, then execs that shell.
+        let run = super::shell_line_argv("/opt/nu".into(), "printf '%s' hi", false);
+        let out = std::process::Command::new(&run[0]).args(&run[1..2]).arg(run[2].replace("exec \"$0\" -i", "")).output().unwrap();
+        assert_eq!(String::from_utf8(out.stdout).unwrap(), "hi");
+        assert_eq!(run[3], "/opt/nu");
     }
 
     #[cfg(unix)]
