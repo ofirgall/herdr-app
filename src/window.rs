@@ -699,8 +699,8 @@ impl AppWindow {
 
         w._tasks.push(cx.spawn_in(window, async move |this, cx| {
             while let Ok(event) = web_rx.recv().await {
-                let done = this.update_in(cx, |this, _, cx| match event {
-                    crate::webview::Event::Focus(id) => this.focus_web(&id, cx),
+                let done = this.update_in(cx, |this, window, cx| match event {
+                    crate::webview::Event::Focus(id) => this.focus_web(&id, window, cx),
                     crate::webview::Event::Still(_) => cx.notify(),
                     crate::webview::Event::Title(id, title) => {
                         if let Some(p) = this.webs.borrow().get(&id) {
@@ -5182,7 +5182,7 @@ impl AppWindow {
             .flex_col()
             .on_any_mouse_down(cx.listener({
                 let id = id.clone();
-                move |this, _, _, cx| this.focus_web(&id, cx)
+                move |this, _, window, cx| this.focus_web(&id, window, cx)
             }))
             .child(bar)
             .child(div().flex_1().min_h_0().child(crate::webview::element(pane, has_focus, false, !self.overlays.is_empty() || self.web_covered, fg, dim)))
@@ -5190,8 +5190,8 @@ impl AppWindow {
             .into_any_element()
     }
 
-    /// A web pane's bar: the page's title, and buttons to reload it, open it
-    /// in the browser and close the pane (a page covers the pane, and a
+    /// A web pane's bar: the page's title, and buttons to zoom the pane, reload
+    /// the page, open it in the browser and close the pane (a page covers the pane, and a
     /// layout may give panes no header).
     fn web_bar(&self, id: &str, pane: &std::rc::Rc<std::cell::RefCell<crate::webview::WebPane>>, cx: &mut Context<Self>) -> AnyElement {
         let (title, url) = {
@@ -5214,6 +5214,8 @@ impl AppWindow {
         };
         let reload = pane.clone();
         let close = id.to_owned();
+        let zoom = id.to_owned();
+        let zoomed = self.model.tab_of(id).is_some_and(|t| t.zoomed.as_deref() == Some(id));
         div()
             .flex_none()
             .h(settings::z(26.0))
@@ -5227,6 +5229,11 @@ impl AppWindow {
             .border_color(c("border"))
             .text_size(settings::z(12.0))
             .child(div().flex_1().min_w_0().truncate().text_color(c("dim")).child(title))
+            .children(self.model.tab_of(id).is_some().then(|| {
+                button("zoom", if zoomed { "⤡" } else { "⤢" }).on_click(cx.listener(move |this, _, w, cx| {
+                    this.run("pane.zoom", json!({ "pane": zoom }), w, cx);
+                }))
+            }))
             .child(button("reload", "↻").on_click(move |_, _, _| reload.borrow().reload()))
             .children(url.map(|url| button("open", "↗").on_click(move |_, _, _| crate::webview::open_in_browser(&url))))
             .child(button("close", "×").on_click(cx.listener(move |this, _, w, cx| {
@@ -5236,14 +5243,22 @@ impl AppWindow {
             .into_any_element()
     }
 
-    fn focus_web(&mut self, id: &str, cx: &mut Context<Self>) {
-        if self.focused_pane.as_deref() != Some(id) && self.model.tab_of(id).is_some() {
-            self.model.focus_pane(id);
-            self.focused_pane = Some(id.to_owned());
-            self.synced_model_pane = self.model.focused_pane();
-            self.publish(cx);
-            self.save();
-            cx.notify();
+    /// A click in the page or on its bar: the pane is focused as `pane.focus` would (ending a
+    /// mod block's turn with the keyboard, moving the focus line).
+    fn focus_web(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if self.model.tab_of(id).is_some() && (self.focused_pane.as_deref() != Some(id) || self.focused_block.is_some()) {
+            self.run("pane.focus", json!({ "pane": id }), window, cx);
+        }
+        // Already focused, the page may still have lost the keyboard (a click on its bar
+        // released it): the render gives it back.
+        cx.notify();
+    }
+
+    /// A click reached herdr's own UI, so it's outside every page: pages give the keyboard back.
+    /// A click on a web pane's bar then focuses it again.
+    fn release_webs(&self) {
+        for p in self.webs.borrow().values() {
+            p.borrow_mut().release_keyboard();
         }
     }
 
@@ -6266,6 +6281,7 @@ impl Render for AppWindow {
         div()
             .id("herdr")
             .track_focus(&self.focus)
+            .capture_any_mouse_down(cx.listener(|this, _, _, _| this.release_webs()))
             // `layout:<name>` key sections apply while that layout shows.
             .key_context(key_context("Herdr", "layout", &self.layout_name))
             .size_full()

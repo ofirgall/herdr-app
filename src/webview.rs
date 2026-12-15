@@ -238,6 +238,18 @@ impl WebPane {
         }
     }
 
+    /// Takes the keyboard back from the page, if it has it: a click on herdr's own UI
+    /// (never inside a page, which gets its own clicks) moves the keyboard out of it.
+    pub fn release_keyboard(&mut self) {
+        #[cfg(any(target_os = "macos", windows))]
+        if let Some(v) = &self.view
+            && holds_keyboard(v, self.focused)
+        {
+            let _ = v.focus_parent();
+        }
+        self.focused = false;
+    }
+
     pub fn reload(&self) {
         #[cfg(any(target_os = "macos", windows))]
         if let Some(v) = &self.view {
@@ -270,12 +282,46 @@ impl WebPane {
                 let _ = v.set_visible(true);
                 self.visible = true;
             }
-            if focused != self.focused {
+            // Ask the view, not what was last set: a click in the page takes the keyboard
+            // without herdr's say (in a frame, or before herdr hears of it).
+            let holds = holds_keyboard(v, self.focused);
+            if focused != holds {
                 let _ = if focused { v.focus() } else { v.focus_parent() };
-                self.focused = focused;
             }
+            self.focused = focused;
         }
     }
+}
+
+/// Whether the page holds the keyboard now. On macOS the window's first responder says
+/// (the page takes it on any click inside it); elsewhere, what herdr last set (`set`).
+#[cfg(target_os = "macos")]
+fn holds_keyboard(view: &wry::WebView, _set: bool) -> bool {
+    use objc2::{class, msg_send, runtime::{AnyObject, Bool}};
+    use wry::WebViewExtMacOS;
+    let wk = view.webview();
+    // SAFETY: plain AppKit queries on live objects, on the main thread (paint and input run there).
+    unsafe {
+        let window: *mut AnyObject = msg_send![&*wk, window];
+        if window.is_null() {
+            return false;
+        }
+        let responder: *mut AnyObject = msg_send![window, firstResponder];
+        if responder.is_null() {
+            return false;
+        }
+        let is_view: Bool = msg_send![responder, isKindOfClass: class!(NSView)];
+        if !is_view.as_bool() {
+            return false;
+        }
+        let inside: Bool = msg_send![responder, isDescendantOf: &*wk];
+        inside.as_bool()
+    }
+}
+
+#[cfg(windows)]
+fn holds_keyboard(_view: &wry::WebView, set: bool) -> bool {
+    set
 }
 
 /// Asks WebKit for a picture of the page as it shows now; it lands in `slot` (as TIFF, which
@@ -369,8 +415,12 @@ fn build(id: &str, url: &str, origin: &Origin, bounds: Bounds<Pixels>, events: a
         .with_bounds(rect(bounds))
         .with_accept_first_mouse(true)
         .with_devtools(true)
-        // a click in the page tells herdr its pane is the focused one
-        .with_initialization_script("addEventListener('mousedown',()=>window.ipc.postMessage('focus'),true)")
+        // a click in the page tells herdr its pane is the focused one, in its frames too
+        // (where only WebKit's handler is defined, not `window.ipc`)
+        .with_initialization_script_for_main_only(
+            "addEventListener('mousedown',()=>{const i=window.ipc||window.webkit?.messageHandlers?.ipc||window.chrome?.webview;i?.postMessage('focus')},true)",
+            false,
+        )
         .with_ipc_handler(move |req| {
             if req.body() == "focus" {
                 let _ = events.try_send(Event::Focus(focus_id.clone()));
