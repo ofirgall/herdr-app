@@ -1040,3 +1040,145 @@ export default class extends View {
     cx.run_until_parked();
     window.update(cx, |_, window, _| window.remove_window()).unwrap();
 }
+
+gpui::actions!(herdr_test, [KeyProbe]);
+
+/// What `nextKeyPress` tests type into: a focused element with a bound shortcut, the mod beside it.
+struct KeyTarget {
+    mod_root: gpui::Entity<ShellRoot>,
+    focus: gpui::FocusHandle,
+    keys: Rc<RefCell<Vec<String>>>,
+    actions: Rc<Cell<usize>>,
+}
+impl Render for KeyTarget {
+    fn render(&mut self, _: &mut gpui::Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
+        use gpui::{InteractiveElement as _, ParentElement as _};
+        let keys = self.keys.clone();
+        let actions = self.actions.clone();
+        gpui::div().key_context("KeyTarget").track_focus(&self.focus)
+            .on_key_down(move |e, _, _| keys.borrow_mut().push(e.keystroke.key.clone()))
+            .on_action(move |_: &KeyProbe, _, _| actions.set(actions.get() + 1))
+            .child(self.mod_root.clone())
+    }
+}
+
+#[gpui::test]
+fn next_key_press_wakes_on_keys_and_shortcuts_and_leaves_them_alone(cx: &mut TestAppContext) {
+    cx.update(herdr_shell::init);
+    cx.update(watch_keys);
+    cx.update(|cx| cx.bind_keys([gpui::KeyBinding::new("ctrl-k", KeyProbe, Some("KeyTarget"))]));
+    let fixture = Fixture::new(r#"
+import { View, div } from "gpui-kit";
+import { nextCommand, nextKeyPress } from "herdr";
+import { note } from "fixture";
+export default class extends View {
+  init(_props, cx) {
+    cx.spawn(async (cx) => {
+      for (;;) {
+        await nextCommand();
+        const key = nextKeyPress();
+        note("armed");
+        await key;
+        note("woke");
+        cx.notify();
+      }
+    });
+  }
+  render() { note("render"); return div(); }
+}"#);
+    let notes = Rc::new(RefCell::new(Vec::<String>::new()));
+    let calls = notes.clone();
+    herdr_shell::policy::set_default(Policy::new()
+        .with_host_module(module(Instance { name: "key-test".into(), props: Value::Null }, 51)).unwrap()
+        .with_host_module(HostModule::new("fixture").function("note", move |a| {
+            calls.borrow_mut().push(a.string(0)?.to_owned());
+            Ok(HostValue::Null)
+        })).unwrap());
+    let runtime = ShellRuntime::new_isolated().unwrap();
+    let keys = Rc::new(RefCell::new(Vec::new()));
+    let actions = Rc::new(Cell::new(0));
+    let window = cx.add_window(|window, cx| KeyTarget {
+        mod_root: runtime.try_load(&fixture.0, window, cx).unwrap(),
+        focus: cx.focus_handle(),
+        keys: keys.clone(),
+        actions: actions.clone(),
+    });
+    let mut visual = VisualTestContext::from_window(*window.deref(), cx);
+    visual.update(|window, cx| {
+        window.draw(cx).clear(cx);
+        let focus = window.root::<KeyTarget>().flatten().unwrap().read(cx).focus.clone();
+        window.focus(&focus, cx);
+    });
+    visual.run_until_parked();
+    set_shown_copies([51].into());
+    let count = |what: &str| notes.borrow().iter().filter(|n| *n == what).count();
+    let arm = |visual: &mut VisualTestContext| {
+        assert!(send_command_to(51, "arm"));
+        visual.run_until_parked();
+    };
+
+    // No waiter: the key reaches its target and no mod renders or wakes.
+    let renders = count("render");
+    visual.simulate_keystrokes("a");
+    visual.run_until_parked();
+    assert_eq!((count("render"), count("woke")), (renders, 0));
+    assert_eq!(*keys.borrow(), vec!["a"]);
+
+    // A modifier tapped alone is ignored.
+    arm(&mut visual);
+    assert_eq!(count("armed"), 1);
+    visual.simulate_keystrokes("shift");
+    visual.run_until_parked();
+    assert_eq!(count("woke"), 0);
+
+    // A plain key resolves the wait and still arrives.
+    visual.simulate_keystrokes("b");
+    visual.run_until_parked();
+    assert_eq!(count("woke"), 1);
+    assert_eq!(keys.borrow().last().map(String::as_str), Some("b"));
+
+    // A bound shortcut resolves it too and still runs its action.
+    arm(&mut visual);
+    visual.simulate_keystrokes("ctrl-k");
+    visual.run_until_parked();
+    assert_eq!((count("woke"), actions.get()), (2, 1));
+
+    // Ten keys resolve one wait once, and all ten arrive in order.
+    arm(&mut visual);
+    let before = keys.borrow().len();
+    visual.simulate_keystrokes("c d e f g h i j k l");
+    visual.run_until_parked();
+    assert_eq!(count("woke"), 3);
+    assert_eq!(keys.borrow()[before..].join(""), "cdefghijkl");
+    set_shown_copies(Default::default());
+}
+
+#[gpui::test]
+fn closing_a_mod_copy_drops_its_key_waiter(cx: &mut TestAppContext) {
+    cx.update(herdr_shell::init);
+    cx.update(watch_keys);
+    let fixture = Fixture::new(r#"
+import { View, div } from "gpui-kit";
+import { nextKeyPress } from "herdr";
+export default class extends View {
+  init(_props, cx) { cx.spawn(async () => { await nextKeyPress(); }); }
+  render() { return div(); }
+}"#);
+    herdr_shell::policy::set_default(Policy::new()
+        .with_host_module(module(Instance { name: "key-close".into(), props: Value::Null }, 52)).unwrap());
+    let runtime = ShellRuntime::new_isolated().unwrap();
+    let window = cx.add_window(|_, _| Empty);
+    let root = window.update(cx, |_, window, cx| runtime.try_load(&fixture.0, window, cx).unwrap()).unwrap();
+    cx.run_until_parked();
+    let open = || KEY_WAITERS.with_borrow(|w| w.iter().filter(|t| !t.is_closed()).count());
+    assert_eq!(open(), 1);
+
+    std::fs::write(fixture.0.join("main.js"), r#"
+import { View, div } from "gpui-kit";
+export default class extends View { render() { return div(); } }
+"#).unwrap();
+    window.update(cx, |_, window, cx| runtime.reload_now(&root, window, cx).unwrap()).unwrap();
+    cx.run_until_parked();
+    assert_eq!(open(), 0, "the old copy's wait is gone");
+    assert!(KEY_WAITERS.with_borrow(|w| w.len()) <= 1, "and nothing piles up");
+}

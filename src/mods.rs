@@ -621,6 +621,8 @@ thread_local! {
     static SHARED: RefCell<Option<SharedStore>> = const { RefCell::new(None) };
     /// Where key commands for each loaded copy go: (copy, mod, sender).
     static COMMANDS: RefCell<Vec<(u64, String, async_channel::Sender<String>)>> = const { RefCell::new(Vec::new()) };
+    /// Mods waiting in `nextKeyPress()`. Empty almost always: the key interceptor looks only at this.
+    static KEY_WAITERS: RefCell<Vec<async_channel::Sender<()>>> = const { RefCell::new(Vec::new()) };
     /// The copies on screen: only they get commands (a hidden copy kept alive must
     /// not act on the person's keys).
     static SHOWN_COPIES: RefCell<std::collections::HashSet<u64>> = RefCell::new(std::collections::HashSet::new());
@@ -1475,6 +1477,15 @@ fn module(inst: Instance, copy: u64) -> HostModule {
             let path = a.string(0)?.to_owned();
             Ok(async move { crate::files::next_change(path).await.map(|v| to_host(&json!(v))).map_err(HostError::new) })
         })
+        .cancellable_async_function("nextKeyPress", HostValue::Null, |_| {
+            let (tx, rx) = async_channel::bounded::<()>(1);
+            // A cancelled call dropped its receiver: forget those, so waiters never pile up.
+            KEY_WAITERS.with_borrow_mut(|w| {
+                w.retain(|t| !t.is_closed());
+                w.push(tx);
+            });
+            Ok(async move { rx.recv().await.map(|_| HostValue::Null).map_err(|_| HostError::new("herdr-app is shutting down")) })
+        })
         .async_function("nextCommand", move |_| {
             let rx = commands.clone();
             Ok(async move { rx.recv().await.map(HostValue::Str).map_err(|_| HostError::new("herdr-app is shutting down")) })
@@ -1485,6 +1496,26 @@ fn module(inst: Instance, copy: u64) -> HostModule {
 pub fn init(cx: &mut App) {
     herdr_shell::init(cx);
     apply_theme(cx);
+    watch_keys(cx);
+}
+
+/// Wakes the mods waiting in `nextKeyPress()` on the next key press in any window. An interceptor
+/// runs before key bindings, so shortcuts count; it only hands out wake-ups (the mods run later,
+/// outside key dispatch) and never stops the key. Registered once per app.
+pub fn watch_keys(cx: &mut App) {
+    cx.intercept_keystrokes(|event, _, _| {
+        if KEY_WAITERS.with_borrow(Vec::is_empty) {
+            return;
+        }
+        // A modifier tapped alone is reported as a keystroke named after it.
+        if matches!(event.keystroke.key.as_str(), "shift" | "control" | "alt" | "platform" | "function") {
+            return;
+        }
+        for waiter in KEY_WAITERS.take() {
+            let _ = waiter.try_send(());
+        }
+    })
+    .detach();
 }
 
 /// Maps the theme onto the tokens mods read through `cx.theme().colors`.

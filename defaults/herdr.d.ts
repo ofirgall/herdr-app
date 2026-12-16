@@ -262,6 +262,12 @@ export function panes(): PaneInfo[];
  *  pages draw above everything the app draws. Call with false when it closes. */
 export function setWebCovered(on: boolean): null;
 
+/** Resolves on the next key press in the app (shortcuts included, a modifier tapped alone not),
+ *  whichever pane or field has the keyboard. The key is not passed and still does what it does.
+ *  One-shot: call it again for the next. It costs typing nothing while no mod waits.
+ *  `.cancel()` resolves it with null at once; closing a mod copy drops its wait. */
+export function nextKeyPress(): Promise<null> & { cancel(): void };
+
 /** A node of a tab's split tree (see tabLayout). `weight`: its share among its siblings. */
 export interface TabLayoutNode {
   id: string;

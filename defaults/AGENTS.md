@@ -1383,7 +1383,10 @@ All of it is in `herdr.d.ts`. In short:
 - `notify({ ..., action: { name, args } })`: the toast runs the command when clicked.
 - This copy: `props()`, `shared(key)` / `setShared(key, value)` (every mod
   sees it; setting re-renders all), `nextCommand()` (key commands for this
-  mod: `cx.spawn(async (cx) => { for (;;) { const c = await nextCommand(); …; cx.notify(); } })`).
+  mod: `cx.spawn(async (cx) => { for (;;) { const c = await nextCommand(); …; cx.notify(); } })`),
+  `nextKeyPress()` (resolves null on the next key press in the app, shortcuts included, a lone modifier
+  not; one-shot, the key isn't passed and still does its work; `.cancel()` drops the wait. Use it to
+  dismiss a card when the user types: `await nextKeyPress(); card.close(); cx.notify();`).
 
 Mods are trusted code: commands and network access (including `fetch`) are unrestricted.
 Other built-ins: `localStorage` (shared by mod and props), `console.log`, `fetch`,
