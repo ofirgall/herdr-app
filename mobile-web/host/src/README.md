@@ -21,7 +21,8 @@ demo `FakeCore`), `State({dir, fs})`. Tests use a temp `HERDR_MOBILE_HOME`
 (keep it short: unix socket paths are limited to about 100 characters).
 Never run `hc`, the app, `tailscale serve`, launchctl or systemctl in tests.
 
-Environment: `HERDR_MOBILE_HOME` (state folder), `HERDR_MOBILE_PORT`,
+Environment: `HERDR_MOBILE_HOME` (state folder), `HERDR_MOBILE_PORT`, `HERDR_MOBILE_WEB_PORT` (https port of the web
+origin, CLI side), `HERDR_MOBILE_WEB_LISTEN_PORT` (local web listener, default app port + 1),
 `HERDR_MOBILE_DIST` (app build), `HERDR_MOBILE_HC` (hc binary; set it to a
 nonexistent path in tests that start a real `run` so it never reaches a real core).
 
@@ -124,6 +125,16 @@ injected `io`, `state`, `runner`.
 - These do not run when a service manager stops the process. Anything that must happen then
   goes in `host.onStopping(...)` inside a module. `--service` is parsed into `ctx.flags.service`
   and currently only prints a note; the service agent replaces that.
+
+### Web (`web/`)
+
+`web/index.ts` is a module (`startWeb(host, opts)` in tests; `opts` injects `publicOrigin`, `listenPort`, `now`,
+`connectTimeoutMs`, `readLayout`, `listMachines`, `machineName`). It adds `GET /api/web`, `POST /api/web/open`, the
+control command `set-web {origin, reason?}` (what `start` tells the host after `tailscale serve`), the `web` status field and an
+`onDeviceRevoked` hook. `proxy.ts` is the web listener (tickets at `/__herdr/open`, streaming proxy, upgrades),
+`grants.ts` the in-memory tickets and grants, `bridge.ts` the route and bridge script for other machines
+(`host.spawn`, injectable), `layout.ts` finds `@web` blocks. The web origin is: the injected/`set-web` origin, else the url
+in `serve-web.json`, else the local listener when no URL is published, else unavailable (with a reason).
 
 ### CoreLink (`core-link.ts`)
 

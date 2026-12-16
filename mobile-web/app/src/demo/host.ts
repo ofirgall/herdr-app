@@ -4,7 +4,11 @@
  *
  * Codes: DEMO-CODE pairs after 2 s; NOPE-NOPE is declined; FA11-FA11 fails on the computer;
  * 0000-0000 is expired; 9999-9999 is locked; anything else is a wrong code.
- * URL switches: `nohost` (no host answers), `standalone=0`, `ios=1`, `secure=0`, `perm=denied`.
+ * URL switches: `nohost` (no host answers), `standalone=0`, `ios=1`, `secure=0`, `perm=denied`,
+ * `webdown` (the web origin is unavailable), `weberr=403|409|502` (web pane tickets fail so).
+ *
+ * Web panes: `/api/web/open` answers with a blob: page standing in for the proxied one. Its clock
+ * ticks with setInterval, not server-sent events: a real EventSource needs a server behind it.
  */
 import type { FetchLike, HostMachine } from "../host/api";
 import { formatCodeInput } from "../host/pairing";
@@ -21,6 +25,25 @@ export interface DemoHostOptions {
   noHost?: boolean;
   /** How long the computer takes to answer the confirm. */
   confirmMs?: number;
+  /** Web panes: `down` = the web origin is unavailable; `error` = tickets fail with this status. */
+  web?: { down?: boolean; error?: number };
+}
+
+const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
+
+/** The stand-in for a proxied page: which page it is, and a clock that ticks every second. */
+export function demoWebPage(machine: string, url: string): string {
+  const html = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>${esc(url)}</title><style>
+body{margin:0;font:16px/1.5 -apple-system,system-ui,sans-serif;color:#1f2328;background:#fff}
+main{padding:28px 22px}h1{font-size:22px;margin:0 0 4px}.u{font:13px ui-monospace,Menlo,monospace;color:#59636e;word-break:break-all}
+.clock{margin:28px 0 8px;font:600 44px ui-monospace,Menlo,monospace;letter-spacing:.02em}.live{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:#1a7f37}
+.live:before{content:"";width:8px;height:8px;border-radius:50%;background:#1a7f37}p{color:#59636e;font-size:14px}
+</style></head><body><main><h1>Live preview</h1><div class="u">${esc(machine)} · ${esc(url)}</div>
+<div class="clock" id="c">--:--:--</div><div class="live" id="n">live · 0 events</div>
+<p>Demo page. On a real host this is the page on the computer, through its web origin, with its live updates (server-sent events, WebSockets). Here a timer stands in for them.</p></main>
+<script>let n=0;const t=()=>{document.getElementById("c").textContent=new Date().toLocaleTimeString([], {hour12:false});document.getElementById("n").textContent="live · "+(n++)+" events"};t();setInterval(t,1000);</script></body></html>`;
+  return URL.createObjectURL(new Blob([html], { type: "text/html" }));
 }
 
 interface Req { state: "waiting" | "declined" | "failed" | "paired" | "paired-collected"; at: number; outcome: "paired" | "declined" | "failed"; name: string; fingerprint: string }
@@ -81,6 +104,22 @@ export function demoHostFetch(o: DemoHostOptions): FetchLike {
       return json(200, prefs);
     }
     if (p === "/api/push/badge") return json(200, { count: 1 });
+    if (p === "/api/web" && method === "GET") {
+      return json(200, o.web?.down
+        ? { available: false, origin: "", reason: "Web pages are off: port 8444 is already served by something else on studio." }
+        : { available: true, origin: "https://studio.tail0.ts.net:8444" });
+    }
+    if (p === "/api/web/open" && method === "POST") {
+      const machine = String(body.machine ?? "");
+      const target = String(body.url ?? "");
+      if (o.web?.down) return json(409, { error: "port 8444 is already served by something else" });
+      const err = o.web?.error;
+      if (err === 403) return json(403, { error: "that page isn't a localhost web pane in the layout" });
+      if (err === 409) return json(409, { error: "port 8444 is already served by something else" });
+      if (err === 502) return json(502, { error: `${machine} can't be reached` });
+      if (!/^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:|\/|$)/.test(target)) return json(403, { error: "not a localhost page" });
+      return json(200, { url: demoWebPage(machine, target) });
+    }
     return json(404, { error: "not found" });
   };
 }

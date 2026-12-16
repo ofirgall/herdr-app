@@ -20,7 +20,7 @@ export interface ServiceDeps {
   waitMs?: number;
 }
 
-const CARRIED = ["HERDR_MOBILE_HOME", "HERDR_MOBILE_PORT", "HERDR_MOBILE_HC", "HERDR_MOBILE_DIST", "PATH"];
+const CARRIED = ["HERDR_MOBILE_HOME", "HERDR_MOBILE_PORT", "HERDR_MOBILE_WEB_PORT", "HERDR_MOBILE_WEB_LISTEN_PORT", "HERDR_MOBILE_HC", "HERDR_MOBILE_DIST", "PATH"];
 
 const resolved = (d: ServiceDeps) => ({
   platform: d.platform ?? process.platform,
@@ -41,6 +41,7 @@ export function serviceSpec(ctx: CliContext, d: ServiceDeps = {}): ServiceSpec {
   const env: Record<string, string> = {};
   for (const k of CARRIED) if (ctx.env[k]) env[k] = ctx.env[k]!;
   if (ctx.flags.port !== undefined) env.HERDR_MOBILE_PORT = String(ctx.flags.port);
+  if (ctx.flags.webPort !== undefined) env.HERDR_MOBILE_WEB_PORT = String(ctx.flags.webPort);
   return {
     args: [d.execPath ?? process.execPath, ...(cliPath.endsWith(".ts") && tsxCli ? [tsxCli] : []), cliPath, "run"],
     env,

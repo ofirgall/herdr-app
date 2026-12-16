@@ -14,6 +14,9 @@ computer in one place:
   computer's herdr-core, not directly;
 - Web Push: it keeps one `hc connect` to the local core and sends a
   notification when an agent needs you.
+- Web panes: a second origin (the web origin, see below) that shows the pages
+  your spaces' web panes point at (`localhost` on this computer or on a machine
+  reached through it), with live updates.
 
 Run it with the `herdr-mobile` CLI. From the repository root,
 `just mobile-host <command>` runs it (`cd mobile-web/host && npx tsx src/cli.ts`).
@@ -40,9 +43,9 @@ build.
 | Command | What it does |
 | --- | --- |
 | `run` | Runs the host in the foreground (what the background process and the service run). Ctrl-C or SIGTERM stops it cleanly. |
-| `start [--service]` | Runs the checks, starts the host in the background (log in `host.log`), publishes it with `tailscale serve`, prints the URL and a QR code. Safe to run again: it reuses a running host and an entry that is already ours. `--service` installs it as a per-user service (macOS LaunchAgent `dev.herdr.mobile`, Linux systemd user unit `herdr-mobile`) that starts at login and restarts on failure. |
-| `stop [--service]` | Removes the `tailscale serve` entry that `start` added (only that one) and stops the host. With `--service` it also unloads and deletes the service file. |
-| `status [--json]` | Uptime, URL, core state and version, paired devices, push on/off (and subscriptions), last error. Exit 1 when the host is not running. |
+| `start [--service] [--web-port N]` | Runs the checks, starts the host in the background (log in `host.log`), publishes it with `tailscale serve` (the app on 443 and the web origin on `--web-port`, default 8444), prints the URL and a QR code. Safe to run again: it reuses a running host and an entry that is already ours. `--service` installs it as a per-user service (macOS LaunchAgent `dev.herdr.mobile`, Linux systemd user unit `herdr-mobile`) that starts at login and restarts on failure. |
+| `stop [--service]` | Removes the `tailscale serve` entries that `start` added (the app's and the web origin's, only those) and stops the host. With `--service` it also unloads and deletes the service file. |
+| `status [--json]` | Uptime, URL, web origin (or why it is off), core state and version, paired devices, push on/off (and subscriptions), last error. Exit 1 when the host is not running. |
 | `logs [-f] [-n N]` | The end of `host.log` (default 50 lines); `-f` follows. Only a host started with `start` writes the file; a `run` in a terminal prints to that terminal. |
 | `pair` | Opens a pairing window: prints a one-time code (8 characters, valid 10 minutes, five wrong tries cancel it). When the phone sends the code and its key, shows the key's fingerprint and asks `[y/N]`. On `y` it adds the key to this computer's `~/.ssh/authorized_keys`, hands the phone its token and the machine list (this computer only). Nothing is added on any other machine. Ctrl-C cancels. |
 | `devices` | Lists paired devices: name, key fingerprint, paired and last-seen time. Reads the file, so it works while the host is stopped. |
@@ -53,7 +56,7 @@ build.
 
 `status`, `pair`, `revoke`, `push-keys`, `push-test` and `machines` talk to the running host over its control socket and say so when it
 is not running. `stop` and `devices` work either way. `--port N` overrides the port for
-`start`, `run` and `--service`.
+`start`, `run` and `--service`; `--web-port N` sets the https port of the web origin on the tailnet.
 
 ## Environment
 
@@ -61,6 +64,8 @@ is not running. `stop` and `devices` work either way. `--port N` overrides the p
 | --- | --- |
 | `HERDR_MOBILE_HOME` | The state folder. Default `~/.config/herdr-mobile`. |
 | `HERDR_MOBILE_PORT` | The local HTTP port (127.0.0.1 only). Default `8077`. |
+| `HERDR_MOBILE_WEB_PORT` | The https port of the web origin on the tailnet (what `--web-port` sets). Default `8444`. |
+| `HERDR_MOBILE_WEB_LISTEN_PORT` | The local port of the web listener (127.0.0.1 only). Default: the app port + 1, `8078`. |
 | `HERDR_MOBILE_DIST` | The built app to serve. Default `../app/dist`. |
 | `HERDR_MOBILE_HC` | The `hc` binary. Default: `hc` on `PATH`, else `~/.local/bin/hc`. Point it at a path that does not exist to be sure nothing reaches a real core (tests do). |
 
@@ -79,7 +84,9 @@ host never overwrites one it cannot read: a corrupt file is reported in
 | `subscriptions.json` | Push subscriptions and each device's notification choices (Needs you, Finished, Hide agent text). |
 | `vapid.json` | The Web Push (VAPID) key pair and contact. Made on first start. |
 | `notifier.json` | What was already notified per terminal, so each blocked episode pushes once, even across a restart. |
-| `serve.json` | The `tailscale serve` entry `start` added, so `stop` removes only that. `null` when none. |
+| `serve.json` | The `tailscale serve` entry `start` added for the app, so `stop` removes only that. `null` when none. |
+| `serve-web.json` | The same for the web origin's entry (also holds its public origin, which a restarted host reads). `null` when none. |
+| `tunnels/` | ssh control sockets for reaching other machines' web panes (one ssh connection per machine, kept 2 minutes). |
 | `settings.json` | Optional. `graceMs` (wait before a push, default `10000`) and `pushSubject` (the push contact; wins over `vapid.json`). |
 | `host.log`, `host.log.1` | The background host's log, rotated at 5 MiB (checked at start and hourly). |
 | `control.sock` | The socket the CLI uses to talk to the running host. Removed on stop; a stale one from a crashed host is cleaned up. |
@@ -103,6 +110,62 @@ tailnet.
   at this host; if you changed it since, it is left alone. Everything else in your
   serve config is untouched.
 
+## Web origin (web panes on the phone)
+
+The host runs a second listener, `127.0.0.1:8078`, and `start` publishes it with
+`tailscale serve --https=8444` (`--web-port`) as `https://<this machine>.<tailnet>.ts.net:8444`.
+It is a different origin from the app on purpose: a proxied page is arbitrary
+code, and on its own origin it cannot read the app's device token from storage
+or call `/api/*`. The app origin never proxies a page.
+
+How a page opens:
+
+1. The app asks `POST /api/web/open {machine, url}` (device token). The host
+   reads that machine's `herdr-app` layout (`doc.get`, through its core) and
+   grants only a page that an `@web` block there names exactly, whose host is
+   `localhost`, `127.0.0.1` or `[::1]` and which is plain `http` (403 otherwise;
+   409 when the web origin is unavailable; 502 when the machine or core can't be
+   reached). `machine` is this computer's name or a name from `machine.list`.
+2. It answers `{url}`: `https://<name>:8444/__herdr/open?t=<ticket>&to=<path+query>`.
+   The ticket is single use and lives 60 s.
+3. Opening it on the web origin sets the cookie `herdr-web` (HttpOnly, Secure,
+   SameSite=Lax, Path=/, 12 h) and redirects to the page. The cookie holds a
+   random grant kept in the host's memory for `{device, machine, port}`; a
+   restart or `revoke` drops it at once. A request without a valid grant is 401.
+4. Every later request goes to that port only, path and query unchanged. The
+   proxy is plain Node `http`: no buffering, no compression. Headers go out as
+   they arrive and each chunk is flushed, so server-sent events and chunked
+   bodies stream, and WebSocket upgrades are piped both ways (dev servers' hot
+   reload). The `herdr-web` cookie, `Authorization` and hop-by-hop headers are
+   not forwarded; Host (and Origin, Referer when present) are set to what the
+   page's url names (`localhost:5174`), because dev servers guard them. On the
+   way back `X-Frame-Options` and CSP `frame-ancestors` are dropped (the page
+   is shown inside the app), a page's own `herdr-web` cookie is ignored and an
+   absolute `Location` to the page's own address is made relative. Nothing is
+   rewritten in bodies.
+
+`GET /api/web` answers `{available, origin, reason?}` so the app can disable the
+rows; `status` shows the same ("web origin: ..." or "off (reason)").
+
+Other machines: a page in a space on another machine is reached through this
+computer. For each connection the host runs that machine's route from
+`machine.list` (`ssh <target>`, or the `--via` command line) with the bridge of
+the desktop app (`src/tunnel.rs`: the first of python3, nc or bash on that
+machine joins stdin and stdout to the port). It uses your ssh config and keys.
+A machine that gives no byte within 10 s, or whose ssh fails, gets a 502 page
+that names it. It is one connection per request.
+
+When the web port is taken (`start` prints what serves it and leaves it
+alone), Tailscale Funnel is on for it, or the serve state can't be read, `start`
+changes nothing for the web origin, the app still works, and web panes show as
+unavailable until you run `start --web-port <another port>`. A host that started
+before this feature shows them unavailable until it restarts. Without any
+published URL (a plain `run`, tests) the web origin is the local listener.
+
+Limits: two pages open in two browser tabs share one cookie jar, so the older
+one follows the newer grant (the app shows one page at a time); `https`
+pages on `localhost` and pages on other addresses are not proxied.
+
 ## Security notes
 
 - A device token opens only the relay (`/ssh`) and the host's APIs (machine
@@ -123,8 +186,14 @@ tailnet.
 - Host keys come from your `known_hosts` and are pinned on the phone as a set;
   a key outside it is refused as changed. A machine with no entry in
   `known_hosts` makes the phone ask once (Trust on first connect).
-- The host listens on `127.0.0.1` only. Reachability beyond this computer is
-  what `tailscale serve` gives, to your tailnet.
+- The host listens on `127.0.0.1` only (the app on 8077, the web origin on 8078).
+  Reachability beyond this computer is what `tailscale serve` gives, to your
+  tailnet; `funnel` is never used, for either port.
+- Web pages: only ports a web pane in that machine's layout names, only after
+  the paired phone asked for them; the page's origin is separate from the app's,
+  tickets are single use (60 s), grants are pinned to one device, machine and
+  port, live in memory and die on `revoke`, and a request that names another
+  port (Host header or absolute URL) is refused. A page can't see the device token.
 - Notification text (the agent, its place and its last line) is encrypted to the
   phone's subscription (Web Push, RFC 8291) before it crosses Apple's or
   Google's push service. A device can switch on **Hide agent text** in the
@@ -150,6 +219,9 @@ must be added to the Home Screen first).
 ```sh
 cd mobile-web/host && npm test          # unit tests and test/e2e/host-walkthrough.test.ts
 ```
+
+`test/web/` covers the web origin (streaming, WebSocket, headers, tickets, revoke, remote machines through a fake
+`ssh` that runs the bridge locally); `test/e2e/web-walkthrough.test.ts` pairs a fake phone and opens a web pane.
 
 The end-to-end test runs the real host, the app's real pairing client and SSH
 layer, an in-process sshd and a fake push service, with fake `tailscale`, `ssh`,

@@ -5,8 +5,10 @@ export type SpawnFn = (cmd: string, args: string[]) => ChildProcess;
 /** Makes one new connection to the local core. Injectable: tests return a FakeCore's `connect()`. */
 export type TransportFactory = () => Transport;
 
+export const defaultSpawn: SpawnFn = (c, a) => nodeSpawn(c, a, { stdio: ["pipe", "pipe", "pipe"] });
+
 /** A child process as a Transport: stdout -> onData, stderr -> onStderr, exit -> onClose. */
-export function spawnTransport(cmd: string, args: string[], spawn: SpawnFn = (c, a) => nodeSpawn(c, a, { stdio: ["pipe", "pipe", "pipe"] })): Transport {
+export function spawnTransport(cmd: string, args: string[], spawn: SpawnFn = defaultSpawn): Transport {
   const data: ((b: Uint8Array) => void)[] = [];
   const err: ((b: Uint8Array) => void)[] = [];
   const closed: ((r: string) => void)[] = [];

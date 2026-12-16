@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import type { CommandRunner } from "../../src/runner.ts";
 import { State } from "../../src/state.ts";
-import { analyze, serveFile, setupServe, teardownServe } from "../../src/tailscale/serve.ts";
+import { analyze, serveFile, serveWebFile, setupServe, teardownServe } from "../../src/tailscale/serve.ts";
 import { tmpHome } from "../helpers.ts";
 
 const fixture = (n: string): any => JSON.parse(readFileSync(fileURLToPath(new URL(`./fixtures/${n}.json`, import.meta.url)), "utf8"));
@@ -178,5 +178,128 @@ describe("teardown", () => {
     expect(mutating(bad.calls)).toEqual([]);
     expect(serveFile(s.state).load()).not.toBeNull();
     expect(t.out).toContain("tailscale serve --https=443 off");
+  });
+});
+
+describe("web entry", () => {
+  const WT = "http://127.0.0.1:8078";
+  const web = (ts: ReturnType<typeof fakeTailscale>, state = new State({ dir: tmpHome() }), extra: { webPort?: number } = {}) => {
+    let out = "";
+    return { state, get out() { return out; }, go: () => setupServe({ run: ts.run, state, bin: BIN, dnsName: DNS, port: 8077, webListenPort: 8078, ...extra, out: (t) => { out += t; }, qr: () => {}, now: () => new Date("2026-01-02T03:04:05Z") }) };
+  };
+  const withEntry = (key: string, handler: unknown, base = fixture("empty")) => ({ ...base, TCP: { ...base.TCP, [key.split(":")[1]!]: { HTTPS: true } }, Web: { ...base.Web, [key]: { Handlers: handler } } });
+
+  it("adds a second entry on 8444 to the web listener next to the app's, records each, returns the web origin", async () => {
+    const ts = fakeTailscale(fixture("empty"));
+    const s = web(ts);
+    expect(await s.go()).toEqual({ url: `https://${DNS}`, web: { origin: `https://${DNS}:8444` } });
+    expect(mutating(ts.calls)).toEqual([`serve --bg --https=443 ${T}`, `serve --bg --https=8444 ${WT}`]);
+    expect(serveFile(s.state).load()).toEqual({ port: 443, path: "/", target: T, addedAt: "2026-01-02T03:04:05.000Z" });
+    expect(serveWebFile(s.state).load()).toEqual({ port: 8444, path: "/", target: WT, addedAt: "2026-01-02T03:04:05.000Z", url: `https://${DNS}:8444` });
+    expect(s.out).toContain(`https://${DNS}:8444`);
+    expect(ts.calls.some((a) => a[0] === "funnel" && a[1] !== "status")).toBe(false);
+  });
+
+  it("makes no web entry without a web listener port (the existing result is unchanged)", async () => {
+    const ts = fakeTailscale(fixture("empty"));
+    expect(await setup(ts).go()).toEqual({ url: `https://${DNS}` });
+    expect(mutating(ts.calls)).toEqual([`serve --bg --https=443 ${T}`]);
+  });
+
+  it("--web-port picks the https port", async () => {
+    const ts = fakeTailscale(fixture("empty"));
+    const s = web(ts, undefined, { webPort: 10000 });
+    expect((await s.go())!.web).toEqual({ origin: `https://${DNS}:10000` });
+    expect(mutating(ts.calls)).toEqual([`serve --bg --https=443 ${T}`, `serve --bg --https=10000 ${WT}`]);
+  });
+
+  it("a taken web port is left alone, the message says which port to set, and the app entry is still added", async () => {
+    const taken = withEntry(`${DNS}:8444`, { "/": { Proxy: "http://127.0.0.1:3000" } });
+    const ts = fakeTailscale(taken);
+    const s = web(ts);
+    const r = await s.go();
+    expect(r!.url).toBe(`https://${DNS}`);
+    expect(r!.web!.origin).toBeNull();
+    expect(r!.web!.reason).toContain("https port 8444 already serves a proxy to http://127.0.0.1:3000");
+    expect(r!.web!.reason).toContain("--web-port");
+    expect(mutating(ts.calls)).toEqual([`serve --bg --https=443 ${T}`]);
+    expect(ts.doc.Web[`${DNS}:8444`].Handlers["/"]).toEqual({ Proxy: "http://127.0.0.1:3000" });
+    expect(serveWebFile(s.state).load()).toBeNull();
+    expect(s.out).toContain("--web-port");
+  });
+
+  it("another path on the web port does not block it, and is left alone on stop", async () => {
+    const other = withEntry(`${DNS}:8444`, { "/docs": { Proxy: "http://127.0.0.1:4000" } });
+    const ts = fakeTailscale(other);
+    const s = web(ts);
+    expect((await s.go())!.web!.origin).toBe(`https://${DNS}:8444`);
+    expect(Object.keys(ts.doc.Web[`${DNS}:8444`].Handlers).sort()).toEqual(["/", "/docs"]);
+    await teardownServe({ run: ts.run, state: s.state, bin: BIN, out: () => {} });
+    expect(Object.keys(ts.doc.Web[`${DNS}:8444`].Handlers)).toEqual(["/docs"]);
+  });
+
+  it("funnel on the web port: refused, nothing changed, never funnel", async () => {
+    const f = { AllowFunnel: { [`${DNS}:8444`]: true } };
+    const ts = fakeTailscale(fixture("empty"), f);
+    const s = web(ts);
+    const r = await s.go();
+    expect(r!.web!.origin).toBeNull();
+    expect(r!.web!.reason).toContain("Funnel is on for port 8444");
+    expect(mutating(ts.calls)).toEqual([`serve --bg --https=443 ${T}`]);
+    expect(ts.calls.some((a) => a[0] === "funnel" && a[1] !== "status")).toBe(false);
+  });
+
+  it("our own web entry already there: reused, not added again", async () => {
+    const ours = withEntry(`${DNS}:8444`, { "/": { Proxy: WT } });
+    const ts = fakeTailscale(ours);
+    const s = web(ts);
+    expect((await s.go())!.web).toEqual({ origin: `https://${DNS}:8444` });
+    expect(mutating(ts.calls)).toEqual([`serve --bg --https=443 ${T}`]);
+    expect(s.out).toContain("reusing");
+  });
+
+  it("a failing web add records nothing and prints the command", async () => {
+    const ts = fakeTailscale(fixture("empty"));
+    const base = ts.run;
+    const run: typeof base = async (cmd, args, o) => (args.includes("--https=8444") && !args.includes("status") ? { code: 1, stdout: "", stderr: "denied", error: undefined } : base(cmd, args, o));
+    const s = web({ ...ts, run });
+    const r = await s.go();
+    expect(r!.web!.origin).toBeNull();
+    expect(serveWebFile(s.state).load()).toBeNull();
+    expect(serveFile(s.state).load()).not.toBeNull();
+    expect(s.out).toContain(`tailscale serve --bg --https=8444 ${WT}`);
+  });
+
+  it("stop removes both entries and leaves everything else as it was (before == after)", async () => {
+    const live = fixture("live-serve");
+    const ts = fakeTailscale(live);
+    const s = web(ts);
+    expect((await s.go())!.web!.origin).toBe(`https://${DNS}:8444`);
+    expect(ts.doc).not.toEqual(live);
+    await teardownServe({ run: ts.run, state: s.state, bin: BIN, out: () => {} });
+    expect(ts.doc).toEqual(live);
+    expect(serveFile(s.state).load()).toBeNull();
+    expect(serveWebFile(s.state).load()).toBeNull();
+    expect(mutating(ts.calls)).toEqual([`serve --bg --https=443 ${T}`, `serve --bg --https=8444 ${WT}`, "serve --https=443 off", "serve --https=8444 off"]);
+  });
+
+  it("a web entry changed by someone since start is not removed", async () => {
+    const ts = fakeTailscale(fixture("empty"));
+    const s = web(ts);
+    await s.go();
+    ts.doc.Web[`${DNS}:8444`].Handlers["/"] = { Proxy: "http://127.0.0.1:9999" };
+    ts.calls.length = 0;
+    await teardownServe({ run: ts.run, state: s.state, bin: BIN, out: () => {} });
+    expect(mutating(ts.calls)).toEqual(["serve --https=443 off"]);
+    expect(ts.doc.Web[`${DNS}:8444`].Handlers["/"]).toEqual({ Proxy: "http://127.0.0.1:9999" });
+    expect(serveWebFile(s.state).load()).toBeNull();
+  });
+
+  it("an old serve.json (written before the web entry existed) still loads", () => {
+    const state = new State({ dir: tmpHome() });
+    state.ensure();
+    serveFile(state).save({ port: 443, path: "/", target: T, addedAt: "2026-01-01T00:00:00.000Z" });
+    expect(serveFile(state).load()).toMatchObject({ port: 443 });
+    expect(serveWebFile(state).load()).toBeNull();
   });
 });

@@ -5,7 +5,14 @@ import { parseRoute, type Route } from "./route";
 /** Re-renders when `subscribe`'s source changes (the core's holders all have subscribe → unsubscribe). */
 export function useSubscription(source: { subscribe(cb: () => void): () => void } | undefined): void {
   const [, setN] = useState(0);
-  useEffect(() => (source ? source.subscribe(() => setN((n) => n + 1)) : undefined), [source]);
+  useEffect(() => {
+    if (!source) return undefined;
+    const off = source.subscribe(() => setN((n) => n + 1));
+    // A change between the first render and this subscription would otherwise be missed
+    // (e.g. a machine that connected before the screen started listening).
+    setN((n) => n + 1);
+    return off;
+  }, [source]);
 }
 
 /** The clock for "time in state": one tick a second while someone reads it. */

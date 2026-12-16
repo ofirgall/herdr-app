@@ -11,6 +11,7 @@ import { DEFAULT_PORT } from "./http.ts";
 import { hcPath } from "./bins.ts";
 import { lastLines, tailLog } from "./logs.ts";
 import { modules } from "./modules/index.ts";
+import { DEFAULT_WEB_PORT } from "./tailscale/serve.ts";
 import { installService, uninstallService, type ServiceDeps } from "./service/install.ts";
 import { defaultRunner, type CommandRunner } from "./runner.ts";
 import { spawnTransport, type TransportFactory } from "./spawn-transport.ts";
@@ -60,6 +61,8 @@ export function parseArgs(argv: string[]): { command: string | undefined; args: 
     const a = argv[i]!;
     if (a === "--port") flags.port = Number(argv[++i]);
     else if (a.startsWith("--port=")) flags.port = Number(a.slice(7));
+    else if (a === "--web-port") flags.webPort = Number(argv[++i]);
+    else if (a.startsWith("--web-port=")) flags.webPort = Number(a.slice(11));
     else if (a === "--service") flags.service = true;
     else if (a === "-f" || a === "--follow") flags.follow = true;
     else if (a === "-n" || a === "--lines") flags.lines = Number(argv[++i]) || 50;
@@ -78,7 +81,7 @@ export function formatDuration(ms: number): string {
   return h < 24 ? `${h}h ${m % 60}m` : `${Math.floor(h / 24)}d ${h % 24}h`;
 }
 
-const KNOWN = new Set(["version", "pid", "startedAt", "uptimeMs", "url", "port", "core", "devices", "push", "lastError", "providerErrors"]);
+const KNOWN = new Set(["version", "pid", "startedAt", "uptimeMs", "url", "port", "core", "devices", "push", "lastError", "providerErrors", "web"]);
 
 export function formatStatus(s: any): string {
   const core = s.core ?? {};
@@ -90,6 +93,7 @@ export function formatStatus(s: any): string {
     `push: ${s.push ? "on" : "off"}`,
     `last error: ${s.lastError ?? "none"}`,
   ];
+  if (s.web) lines.splice(2, 0, `web origin: ${s.web.origin ?? `off (${s.web.reason ?? "unavailable"})`}`);
   for (const [k, v] of Object.entries(s)) if (!KNOWN.has(k)) lines.push(`${k}: ${typeof v === "string" ? v : JSON.stringify(v)}`);
   if (s.providerErrors) lines.push(`status provider errors: ${JSON.stringify(s.providerErrors)}`);
   return lines.join("\n") + "\n";
@@ -262,6 +266,7 @@ export async function main(argv: string[] = process.argv.slice(2), deps: CliDeps
     dist: deps.dist ?? env.HERDR_MOBILE_DIST ?? DEFAULT_DIST,
     flags,
     port: flags.port ?? (Number(env.HERDR_MOBILE_PORT) || DEFAULT_PORT),
+    webPort: flags.webPort || Number(env.HERDR_MOBILE_WEB_PORT) || DEFAULT_WEB_PORT,
     running: () => controlAlive(socketPath),
     call: (name, a, opts: ControlCallOptions = {}) =>
       controlCall(socketPath, name, a, {

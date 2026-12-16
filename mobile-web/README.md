@@ -35,6 +35,8 @@ the same framed protocol the desktop app uses (`app/src/core/README.md`).
 - The relay sees only encrypted SSH bytes. It needs a shared token and only
   connects to the `host:port` pairs on its allow list (`relay/README.md`).
 - The app only reads the machine's layout document; it never writes it.
+- Web panes: pages are served from a separate origin (its own port), so they
+  can't read the device token or call the host API. See below.
 
 ## Requirements
 
@@ -73,6 +75,25 @@ and Node.js.
 `just mobile-host start --service` keeps it running across logins,
 `devices` and `revoke <name>` manage phones, `push-test` sends a test
 notification. Everything is in [host/README.md](host/README.md).
+
+## Web panes on the phone
+
+Spaces lists a tab's web panes (the pages `mdp` and your dev servers open in
+Herdr) next to its terminals. Tapping one opens the page full screen in the
+app (Back, Reload, Open in Safari), with live updates: server-sent events,
+chunked responses and WebSockets (hot reload) work. This needs the host
+service; its web origin is `https://<tailnet name>:8444` (`--web-port`),
+published by `start` next to the app. Pages on `localhost` of this computer and
+of machines reached through it (over ssh, as the desktop app does) work; the
+host only serves a port a web pane in that machine's layout names. Details and
+the security notes are in [host/README.md](host/README.md#web-origin-web-panes-on-the-phone).
+
+Limits: a `file://` page or a private non-localhost address shows "Open on
+your computer"; a public `https://` page opens directly; `https` pages on
+`localhost` aren't proxied; phones without the host (hand-added machines) show
+the row disabled; a restarted host or a taken web port shows web panes as
+unavailable until `start` runs again (with another `--web-port` if needed);
+two pages open at once in separate browser tabs share one cookie.
 
 ## Alternative: standalone relay
 

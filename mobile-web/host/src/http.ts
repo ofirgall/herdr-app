@@ -77,6 +77,9 @@ export class Http {
     return { port: (this.server.address() as AddressInfo).port };
   }
 
+  /** The port asked for (0 = any); `port` is the one it listens on. */
+  get configuredPort(): number { return this.opts.port ?? DEFAULT_PORT; }
+
   get port(): number { return (this.server.address() as AddressInfo | null)?.port ?? 0; }
 
   async close(): Promise<void> {

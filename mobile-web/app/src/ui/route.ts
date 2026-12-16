@@ -3,6 +3,7 @@
 export type Route =
   | { name: "agents" }
   | { name: "terminal"; machineId: string; address: string }
+  | { name: "web"; machineId: string; blockId: string }
   | { name: "spaces" }
   | { name: "new" }
   | { name: "machines" }
@@ -17,6 +18,7 @@ export function parseRoute(hash: string): Route {
   const parts = path.split("/").filter((p) => p !== "");
   const dec = (s: string) => { try { return decodeURIComponent(s); } catch { return s; } };
   if (parts[0] === "t" && parts.length === 3) return { name: "terminal", machineId: dec(parts[1]), address: dec(parts[2]) };
+  if (parts[0] === "w" && parts.length === 3) return { name: "web", machineId: dec(parts[1]), blockId: dec(parts[2]) };
   if (parts[0] === "spaces" && parts.length === 1) return { name: "spaces" };
   if (parts[0] === "new" && parts.length === 1) return { name: "new" };
   if (parts[0] === "machines" && parts.length === 1) return { name: "machines" };
@@ -32,6 +34,7 @@ export function hrefOf(r: Route): string {
   switch (r.name) {
     case "agents": return "#/";
     case "terminal": return `#/t/${encodeURIComponent(r.machineId)}/${encodeURIComponent(r.address)}`;
+    case "web": return `#/w/${encodeURIComponent(r.machineId)}/${encodeURIComponent(r.blockId)}`;
     case "spaces": return "#/spaces";
     case "new": return "#/new";
     case "machines": return "#/machines";
@@ -43,6 +46,8 @@ export function hrefOf(r: Route): string {
 }
 
 export const terminalHref = (machineId: string, address: string) => hrefOf({ name: "terminal", machineId, address });
+
+export const webHref = (machineId: string, blockId: string) => hrefOf({ name: "web", machineId, blockId });
 
 export function navigate(r: Route | string, replace = false): void {
   const h = typeof r === "string" ? r : hrefOf(r);

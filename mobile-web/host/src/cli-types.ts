@@ -22,6 +22,8 @@ export interface CliFlags {
   lines: number;
   /** `--json` */
   json: boolean;
+  /** `--web-port N`: the https port of the web origin on the tailnet (default 8444). */
+  webPort?: number;
 }
 
 export interface CliContext {
@@ -35,6 +37,8 @@ export interface CliContext {
   flags: CliFlags;
   /** The host process's port (flag, env or default). */
   port: number;
+  /** The https port of the web origin (flag, `HERDR_MOBILE_WEB_PORT` or 8444). */
+  webPort: number;
   /** Whether a host answers on the control socket. */
   running(): Promise<boolean>;
   /**

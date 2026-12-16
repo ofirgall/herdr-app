@@ -9,7 +9,7 @@ import { HostKeyChangedError, HostKeyRejectedError, KeyNotAuthorizedError, Relay
 import { createServices, type Services } from "../ui/services";
 import { demoHostFetch, demoPlatformAndPush, showDemoNotification } from "./host";
 import { HostApi } from "../host/api";
-import { FakeCore, agent, blockedTail, block, claudeScreen, plain, serverScreen, shellPrompt, ansi as C, type DemoMachine } from "./fake-core";
+import { FakeCore, agent, blockedTail, block, webBlock, claudeScreen, plain, serverScreen, shellPrompt, ansi as C, type DemoMachine } from "./fake-core";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -51,7 +51,7 @@ function vps(): DemoMachine {
         { id: "c2", name: "shell", root: block("p6", "t6") },
       ] },
       { id: "s-web", name: "web", folder: "/home/me/code/web", tabs: [
-        { id: "c3", name: "work", root: { id: "r3", type: "column", children: [block("p3", "t2"), block("p5", "t5")] } },
+        { id: "c3", name: "work", root: { id: "r3", type: "column", children: [block("p3", "t2"), block("p5", "t5"), webBlock("w1", "http://localhost:5173/")] } },
       ] },
       { id: "s-notes", name: "notes", folder: "/home/me/notes", tabs: [{ id: "c4", name: "", root: block("p4", "t4") }] },
     ],
@@ -99,12 +99,17 @@ function studio(): DemoMachine {
         screen: `${C.bold}>_ OpenAI Codex${C.reset}\r\n\r\n${C.purple}user${C.reset}\r\nbump the app to Swift 6 strict concurrency\r\n\r\n${C.purple}codex${C.reset}\r\nLooking at Package.swift…\r\n`,
       }),
     ],
-    spaces: [{ id: "s-site", name: "site", folder: "/Users/me/code/site", tabs: [{ id: "c1", name: "", root: block("p1", "t1") }] }],
+    spaces: [{ id: "s-site", name: "site", folder: "/Users/me/code/site", tabs: [
+      // The dev server's page and the docs beside the agent, a report file floating over them.
+      { id: "c1", name: "", root: { id: "r1", type: "row", children: [block("p1", "t1"), { id: "st", type: "stack", active: "w1", children: [webBlock("w1", "http://127.0.0.1:4321/"), webBlock("w2", "https://docs.astro.build/en/getting-started/")] }],
+        floating: [{ id: "w3", content: { mod: "@web", props: { url: "file:///Users/me/code/site/report.html" } }, edge: "right" }] } },
+      { id: "c2", name: "nas", root: webBlock("w4", "http://nas.local:8080/") },
+    ] }],
     remotes: [
       {
         name: "mb-air", state: "connected", host: "mb-air.tail0.ts.net", installed: ["claude", "codex", "pi"],
         spaces: [{ id: "s-ios", name: "ios", folder: "/Users/me/code/ios", tabs: [
-          { id: "c1", name: "agents", root: { id: "r1", type: "row", children: [block("p1", "t1"), block("p3", "t3")] } },
+          { id: "c1", name: "agents", root: { id: "r1", type: "row", children: [block("p1", "t1"), block("p3", "t3"), webBlock("w1", "http://localhost:5174/d/notes")] } },
         ] }],
       },
       { name: "nas", state: "unavailable", host: "nas.local", why: "nas: ssh: connect to host nas.local port 22: Operation timed out" },
@@ -214,6 +219,7 @@ export async function createDemoServices(): Promise<Services> {
       machines: () => hostMachines,
       excluded: () => [],
       noHost: q.has("nohost"),
+      web: { down: q.has("webdown"), error: Number(q.get("weberr")) || undefined },
     })),
     pairing: new PairingStore(localStorage, PAIR_KEY),
     relayUrl: () => "wss://studio.tail0.ts.net",

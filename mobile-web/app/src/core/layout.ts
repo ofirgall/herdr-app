@@ -10,6 +10,22 @@ export interface TabInfo {
   /** Terminal addresses in tree order (blocks, then floating blocks), no duplicates. */
   terminals: string[];
   focused?: string;
+  /** Web panes (`@web` blocks) in tree order, floating ones included. Absent when the tab has none. */
+  webs?: WebBlock[];
+}
+
+/** A web pane: an `@web` block (`content: {mod: "@web", props: {url}}`, `props.path` also read, as webview.rs). */
+export interface WebBlock {
+  /** The block's id (qualified `mb-air/<id>` for another machine's document). */
+  id: string;
+  url: string;
+}
+
+/** A web pane with where it sits: its tab, its space, and the machine of another machine's space. */
+export interface WebPane extends WebBlock {
+  tab: string;
+  space: string;
+  machine?: string;
 }
 
 export interface SpaceInfo {
@@ -50,6 +66,34 @@ export function nodeTerminals(node: any, out: string[] = []): string[] {
   return out;
 }
 
+export const WEB_MOD = "@web";
+
+/** The page an `@web` block's props name (`url`, else `path`), "" without one. */
+export function webUrlOf(content: any): string {
+  if (!content || typeof content !== "object" || content.mod !== WEB_MOD) return "";
+  const p = content.props;
+  return (typeof p?.url === "string" && p.url) || (typeof p?.path === "string" && p.path) || "";
+}
+
+/** The `@web` blocks under a node, in tree order (children, stacks, floating blocks); one per block id. */
+export function nodeWebs(node: any, out: WebBlock[] = []): WebBlock[] {
+  if (!node || typeof node !== "object") return out;
+  const add = (n: any) => {
+    const url = webUrlOf(n?.content);
+    const id = str(n?.id);
+    if (url && !out.some((w) => w.id === id && w.url === url)) out.push({ id, url });
+  };
+  if (node.type === "block") add(node);
+  if (Array.isArray(node.children)) for (const c of node.children) nodeWebs(c, out);
+  if (Array.isArray(node.floating)) {
+    for (const f of node.floating) {
+      if (f?.type !== "block") add(f); // a floating block may leave out its type
+      nodeWebs(f, out);
+    }
+  }
+  return out;
+}
+
 /** Parses a document value; unknown fields are ignored, `null`/garbage gives an empty layout. */
 export function parseLayout(value: unknown, version = 0): Layout {
   const spaces: SpaceInfo[] = [];
@@ -62,6 +106,8 @@ export function parseLayout(value: unknown, version = 0): Layout {
         if (!t || typeof t !== "object") continue;
         const tab: TabInfo = { id: str(t.id), name: str(t.name) || str(t.root?.title), terminals: nodeTerminals(t.root) };
         if (typeof t.focused === "string") tab.focused = t.focused;
+        const webs = nodeWebs(t.root);
+        if (webs.length) tab.webs = webs;
         tabs.push(tab);
       }
       spaces.push({ id: str(s.id), name: str(s.name), folder: str(s.folder), tabs });
@@ -91,7 +137,10 @@ export function qualifyLayout(layout: Layout, machine: string): Layout {
     version: layout.version,
     spaces: layout.spaces.map((s) => ({
       ...s, id: q(s.id), machine,
-      tabs: s.tabs.map((t) => ({ ...t, id: q(t.id), terminals: t.terminals.map(q), ...(t.focused ? { focused: q(t.focused) } : {}) })),
+      tabs: s.tabs.map((t) => ({
+        ...t, id: q(t.id), terminals: t.terminals.map(q), ...(t.focused ? { focused: q(t.focused) } : {}),
+        ...(t.webs ? { webs: t.webs.map((w) => ({ ...w, id: q(w.id) })) } : {}),
+      })),
     })),
   };
 }
@@ -102,4 +151,20 @@ export function locate(layout: Layout, address: string): { space: SpaceInfo; tab
     for (const tab of space.tabs) if (tab.terminals.includes(address)) return { space, tab };
   }
   return undefined;
+}
+
+/** Every web pane of the layout, with its tab, space and (for another machine's space) machine. */
+export function webPanes(layout: Layout): WebPane[] {
+  const out: WebPane[] = [];
+  for (const space of layout.spaces) {
+    for (const tab of space.tabs) {
+      for (const w of tab.webs ?? []) out.push({ ...w, tab: tab.id, space: space.id, ...(space.machine ? { machine: space.machine } : {}) });
+    }
+  }
+  return out;
+}
+
+/** The web pane with this (qualified) block id, if the layout has it. */
+export function findWeb(layout: Layout, id: string): WebPane | undefined {
+  return webPanes(layout).find((w) => w.id === id);
 }

@@ -11,19 +11,26 @@ export interface ServeRecord {
   path: string;
   target: string;
   addedAt: string;
+  /** The web entry's public origin, so a restarted host knows it (serve-web.json only). */
+  url?: string;
 }
 
+export const DEFAULT_WEB_PORT = 8444;
 const HTTPS_PORT = 443;
 const ALT_PORT = 8443;
 const PATH = "/";
 
-export const serveFile = (state: State) =>
-  state.file<ServeRecord | null>("serve.json", {
+export const serveFile = (state: State) => recordFile(state, "serve.json");
+/** The web origin's entry (`--web-port`), recorded apart from the app's so each is removed on its own. */
+export const serveWebFile = (state: State) => recordFile(state, "serve-web.json");
+
+const recordFile = (state: State, name: string) =>
+  state.file<ServeRecord | null>(name, {
     default: () => null,
     validate: (raw) => {
       if (raw === null) return null;
       const r = raw as Partial<ServeRecord>;
-      if (!r || typeof r.port !== "number" || typeof r.path !== "string" || typeof r.target !== "string" || typeof r.addedAt !== "string") throw new Error("expected {port, path, target, addedAt}");
+      if (!r || typeof r.port !== "number" || typeof r.path !== "string" || typeof r.target !== "string" || typeof r.addedAt !== "string" || (r.url !== undefined && typeof r.url !== "string")) throw new Error("expected {port, path, target, addedAt}");
       return r as ServeRecord;
     },
   });
@@ -102,6 +109,10 @@ export interface ServeDeps {
   dnsName: string;
   /** The host's local port. */
   port: number;
+  /** The web listener's local port (from the host's status). Without it no web entry is made. */
+  webListenPort?: number | null;
+  /** The https port for the web origin. Default 8444. */
+  webPort?: number;
   out: (text: string) => void;
   qr?: (url: string) => void;
   now?: () => Date;
@@ -114,8 +125,56 @@ export function printQr(url: string, out: (t: string) => void): void {
   qrcode.generate(url, { small: true }, (q: string) => out(q + "\n"));
 }
 
-/** Publishes `127.0.0.1:port` on the tailnet. Returns the URL it is reachable at, or null when nothing was published. */
-export async function setupServe(d: ServeDeps): Promise<{ url: string } | null> {
+export interface WebServeResult {
+  /** The web origin, or null when it is not published (then `reason` says why). */
+  origin: string | null;
+  reason?: string;
+}
+
+/**
+ * The second entry: `--https=<webPort>` to the web listener, with the same rules as the app's: a port that serves
+ * something else is left alone, funnel is never used, an unreadable state changes nothing.
+ */
+async function setupWebServe(d: ServeDeps, listenPort: number): Promise<WebServeResult> {
+  const webPort = d.webPort ?? DEFAULT_WEB_PORT;
+  const target = targetFor(listenPort);
+  const origin = publicUrl(d.dnsName, webPort);
+  const file = serveWebFile(d.state);
+  const status = await readStatus(d.run, d.bin);
+  const hint = `Set another HTTPS port with \`herdr-mobile start --web-port <port>\` (for example ${webPort === 8445 ? 8446 : 8445}).`;
+  const manual = (reason: string): WebServeResult => {
+    d.out(`tailscale serve: web pages for the phone: ${reason}. Nothing was changed. To publish them yourself, run:\n  ${shellCmd(d.bin, addArgs(webPort, target))}\n`);
+    return { origin: null, reason };
+  };
+  if ("error" in status) return manual(status.error);
+  const a = analyze(status.serve, status.funnel, webPort, PATH, target);
+  switch (a.kind) {
+    case "unknown":
+      return manual(`could not understand the Tailscale serve state (${a.reason})`);
+    case "funnel": {
+      const reason = `Tailscale Funnel is on for port ${webPort}`;
+      d.out(`tailscale serve: web pages for the phone are off: ${reason}, which would expose them to the internet. Turn it off (\`tailscale funnel ${webPort} off\`) or use another port. ${hint}\n`);
+      return { origin: null, reason };
+    }
+    case "taken": {
+      const reason = `https port ${webPort} already serves ${a.what}`;
+      d.out(`tailscale serve: web pages for the phone are off: ${reason}, so nothing was changed in Tailscale. ${hint}\n`);
+      return { origin: null, reason: `${reason}; start with --web-port <port> to use another` };
+    }
+    case "ours":
+      d.out(`tailscale serve: ${origin} already points at ${target}; reusing it.\n`);
+      return { origin };
+    case "free": {
+      const r = await d.run(d.bin, addArgs(webPort, target), { timeoutMs: 20000 });
+      if (r.code !== 0) return manual(`\`${shellCmd(d.bin, addArgs(webPort, target))}\` failed${(r.stderr || r.error) ? ` (${(r.stderr || r.error)!.trim()})` : ""}`);
+      file.save({ port: webPort, path: PATH, target, addedAt: (d.now?.() ?? new Date()).toISOString(), url: origin });
+      return { origin };
+    }
+  }
+}
+
+/** Publishes `127.0.0.1:port` on the tailnet. Returns the URL it is reachable at, or null when nothing was published. `web` is there when a web listener port was given. */
+export async function setupServe(d: ServeDeps): Promise<{ url: string; web?: WebServeResult } | null> {
   const target = targetFor(d.port);
   const file = serveFile(d.state);
   const status = await readStatus(d.run, d.bin);
@@ -152,16 +211,22 @@ export async function setupServe(d: ServeDeps): Promise<{ url: string } | null> 
   const url = publicUrl(d.dnsName, HTTPS_PORT);
   d.out(`Open on your phone (same tailnet): ${url}\n`);
   (d.qr ?? ((u) => printQr(u, d.out)))(url);
-  return { url };
+  if (!d.webListenPort) return { url };
+  const web = await setupWebServe(d, d.webListenPort);
+  if (web.origin) d.out(`Web pages for the phone (the web panes of your spaces): ${web.origin}\n`);
+  return { url, web };
 }
 
-/** Removes only what serve.json recorded, then clears it. Safe to call twice. */
+/** Removes only what serve.json and serve-web.json recorded, then clears them. Safe to call twice. */
 export async function teardownServe(d: { run: CommandRunner; state: State; bin: string; out: (t: string) => void }): Promise<void> {
-  const file = serveFile(d.state);
+  for (const file of [serveFile(d.state), serveWebFile(d.state)]) await teardownOne(d, file);
+}
+
+async function teardownOne(d: { run: CommandRunner; bin: string; out: (t: string) => void }, file: ReturnType<typeof recordFile>): Promise<void> {
   const rec = file.load();
   if (!rec) return;
   const status = await readStatus(d.run, d.bin);
-  const keep = (why: string) => d.out(`tailscale serve: ${why}; leaving it and keeping serve.json. Remove it yourself if you want:\n  ${shellCmd(d.bin, offArgs(rec.port, rec.path))}\n`);
+  const keep = (why: string) => d.out(`tailscale serve: ${why}; leaving it and keeping its record. Remove it yourself if you want:\n  ${shellCmd(d.bin, offArgs(rec.port, rec.path))}\n`);
   if ("error" in status) return keep(`could not read the serve state (${status.error})`);
   const a = analyze(status.serve, status.funnel, rec.port, rec.path, rec.target);
   if (a.kind === "unknown") return keep(`the serve state has an unknown shape (${a.reason})`);
@@ -182,8 +247,16 @@ export async function serveOnStarted(ctx: CliContext, info: StartInfo, over: Par
   if (!info.report.ok("tailscale") || !info.report.ok("https")) return;
   const details = info.report.results.find((r) => r.id === "tailscale")?.details as { binary?: string; dnsName?: string } | undefined;
   if (!details?.binary || !details.dnsName) return;
-  const r = await setupServe({ run: ctx.runner, state: ctx.state, bin: details.binary, dnsName: details.dnsName, port: ctx.port, out: ctx.io.out, ...over });
-  return r ?? undefined;
+  // The web listener's port comes from the running host; an older host has none, and then there is no web entry.
+  let webListenPort: number | null = null;
+  try { webListenPort = (await ctx.call<any>("status"))?.web?.listenPort ?? null; } catch { /* no host answer: no web entry */ }
+  const r = await setupServe({ run: ctx.runner, state: ctx.state, bin: details.binary, dnsName: details.dnsName, port: ctx.port, webListenPort, webPort: ctx.webPort, out: ctx.io.out, ...over });
+  if (!r) return undefined;
+  if (!webListenPort) ctx.io.out("Web panes on the phone are off: this host has no web listener (it was started by an older build, or the port was taken). Stop it and run start again.\n");
+  else if (r.web) {
+    try { await ctx.call("set-web", { origin: r.web.origin, ...(r.web.reason ? { reason: r.web.reason } : {}) }); } catch (e) { ctx.io.err(`could not tell the host about the web origin: ${(e as Error).message}\n`); }
+  }
+  return { url: r.url };
 }
 
 /** `stop` hook. */

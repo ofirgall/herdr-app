@@ -20,6 +20,11 @@ export class FakeHost {
   publicKey = "BPq3UuPMUXb7pr6R8B-4CrJW_c3jYEu9hCZ-5ZtaqsCULEJ8Qj9Nrj1vK8E-VmBMbKl4EzA4Ixt9EgzGdLGc1yk";
   badge = 0;
   down = false;
+  /** `GET /api/web`'s answer; null: the route is missing (a host from before web panes). */
+  web: { available: boolean; origin?: string; reason?: string } | null = { available: true, origin: "https://studio.ts.net:8444" };
+  /** `POST /api/web/open`: 200 hands out ticket URLs; other statuses refuse with `error`. */
+  webOpen: { status: number; error?: string } = { status: 200 };
+  tickets = 0;
   private polled = 0;
 
   readonly fetch = vi.fn<FetchLike>(async (input, init) => {
@@ -50,6 +55,11 @@ export class FakeHost {
       return json(200, this.prefs);
     }
     if (p === "/api/push/badge") return json(200, { count: this.badge });
+    if (p === "/api/web" && method === "GET") return this.web ? json(200, this.web) : json(404, { error: "not found" });
+    if (p === "/api/web/open" && method === "POST") {
+      if (this.webOpen.status !== 200) return json(this.webOpen.status, { error: this.webOpen.error ?? "refused" });
+      return json(200, { url: `https://studio.ts.net:8444/__herdr/open?t=ticket-${++this.tickets}&to=%2F` });
+    }
     return json(404, { error: "not found" });
   });
 

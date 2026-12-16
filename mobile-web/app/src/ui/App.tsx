@@ -14,6 +14,7 @@ import { SettingsScreen } from "./screens/Settings";
 import { WelcomeScreen } from "./screens/Welcome";
 import { SpacesScreen } from "./screens/Spaces";
 import { TerminalScreen, type ViewFactory } from "./screens/Terminal";
+import { WebScreen } from "./screens/Web";
 
 export function App({ services, createView }: { services: Services; createView: ViewFactory }) {
   return (
@@ -51,6 +52,9 @@ function Screens({ createView }: { createView: ViewFactory }) {
     case "welcome": screen = <WelcomeScreen />; break;
     case "pair": screen = <PairScreen />; break;
     case "settings": screen = <SettingsScreen />; break;
+    case "web":
+      screen = <WebScreen key={`${route.machineId}/${route.blockId}`} machineId={route.machineId} blockId={route.blockId} back={lastList.current} />;
+      break;
     case "terminal": {
       const machineId = term?.session.config.id ?? route.machineId;
       const address = term?.address ?? route.address;

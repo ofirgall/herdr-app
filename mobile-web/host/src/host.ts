@@ -5,7 +5,7 @@ import { Control } from "./control.ts";
 import { CoreLink } from "./core-link.ts";
 import { DEFAULT_PORT, Http } from "./http.ts";
 import { defaultRunner, type CommandRunner } from "./runner.ts";
-import { spawnTransport, type TransportFactory } from "./spawn-transport.ts";
+import { defaultSpawn, spawnTransport, type SpawnFn, type TransportFactory } from "./spawn-transport.ts";
 import { State } from "./state.ts";
 import type { Backoff } from "../../app/src/core";
 
@@ -41,6 +41,8 @@ export interface HostOptions {
   runner?: CommandRunner;
   /** A new connection to the local core. Default: spawn `hc connect`. */
   coreTransport?: TransportFactory;
+  /** Starts a long-lived child (the bridge to a machine's port). Default: `child_process.spawn` with piped stdio. */
+  spawn?: SpawnFn;
   coreBackoff?: Backoff;
   /** Default: timestamped line to stdout (which `start` points at host.log). */
   log?: (line: string) => void;
@@ -58,6 +60,7 @@ export class Host {
   readonly core: CoreLink;
   readonly status = new StatusRegistry();
   readonly coreTransport: TransportFactory;
+  readonly spawn: SpawnFn;
   readonly log: (line: string) => void;
   readonly startedAt = Date.now();
   private modules: HostModule[];
@@ -75,6 +78,7 @@ export class Host {
     this.runner = opts.runner ?? defaultRunner;
     this.dist = opts.dist ?? this.env.HERDR_MOBILE_DIST ?? DEFAULT_DIST;
     this.log = opts.log ?? ((line) => console.log(`${new Date().toISOString()} ${line}`));
+    this.spawn = opts.spawn ?? defaultSpawn;
     this.coreTransport = opts.coreTransport ?? (() => spawnTransport(this.env.HERDR_MOBILE_HC ?? hcPath({ env: this.env }) ?? "hc", ["connect"]));
     this.modules = opts.modules ?? [];
     this.http = new Http({ dist: this.dist, port: opts.port ?? (Number(this.env.HERDR_MOBILE_PORT) || DEFAULT_PORT), log: this.log });

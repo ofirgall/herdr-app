@@ -313,3 +313,26 @@ code { font-family: var(--mono); font-size: 0.9em; background: var(--surface-2);
 /* (i): which build this is (src/ui/info.tsx). Sits at the title's height, clear of the title-row buttons. */
 .info-btn { position: fixed; top: calc(var(--safe-top) + 16px); right: calc(var(--safe-right) + 10px); z-index: 55; width: 30px; height: 30px; border-radius: 50%; border: 1.5px solid var(--muted); background: var(--bg, #0e1116); color: var(--muted); font: italic 700 15px/1 Georgia, serif; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
 .info-btn::after { content: ""; position: absolute; inset: -7px; }
+
+/* ---------------------------------------------------------------- web panes */
+
+.web-row .web-icon { width: 20px; height: 20px; display: inline-flex; align-items: center; justify-content: center; color: var(--accent); flex: none; }
+.web-row .web-icon svg { width: 17px; height: 17px; }
+.web-row.off .web-icon { color: var(--muted); }
+.web-row .web-note { display: block; font-family: var(--ui); font-size: 12px; color: var(--muted); white-space: normal; }
+.web-row.off { color: var(--muted); cursor: default; padding: 4px 0; }
+.web-screen { position: fixed; inset: 0; height: var(--vvh); display: flex; flex-direction: column; background: var(--bg); padding: var(--safe-top) var(--safe-right) 0 var(--safe-left); }
+.web-head .icon-btn { min-width: 40px; height: 44px; border: 0; background: none; color: var(--text); cursor: pointer; display: flex; align-items: center; justify-content: center; }
+.web-head .icon-btn:disabled { color: var(--muted); opacity: 0.4; cursor: default; }
+.web-head .icon-btn svg { width: 20px; height: 20px; }
+.web-head .t2 span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.web-body { flex: 1; min-height: 0; position: relative; display: flex; flex-direction: column; padding-bottom: var(--safe-bottom); }
+.web-frame { flex: 1; width: 100%; border: 0; background: #fff; }
+.web-msg { flex: 1; justify-content: center; }
+.web-url { font-family: var(--mono); font-size: 13px; color: var(--text); background: var(--term-bg); border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; word-break: break-all; max-width: 100%; box-sizing: border-box; }
+.web-toast { white-space: normal; width: max-content; max-width: calc(100% - 32px); text-align: center; cursor: pointer; }
+.web-msg .btn svg { width: 16px; height: 16px; }
+
+/* Find in Spaces */
+.find { width: 100%; box-sizing: border-box; margin: 0 0 12px; padding: 10px 14px; border-radius: 12px; border: 1px solid var(--border); background: var(--surface); color: var(--text); font-size: 16px; }
+.find::placeholder { color: var(--muted); }

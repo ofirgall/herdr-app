@@ -124,6 +124,8 @@ export function plain(address: string, kind: "shell" | "server", folder: string,
 }
 
 export const block = (id: string, terminal: string) => ({ id, type: "block", content: { terminal } });
+/** A web pane (`@web` block) showing `url`. */
+export const webBlock = (id: string, url: string) => ({ id, type: "block", content: { mod: "@web", props: { url } } });
 
 /** One machine's core: state shared by every connection made to it. */
 export class FakeCore {

@@ -30,6 +30,9 @@ export type PairPoll =
   | { state: "failed"; error?: string }
   | ({ state: "paired" } & PairedResult);
 
+/** `GET /api/web`: whether the host's web origin is up (design D1). */
+export interface WebStatus { available: boolean; origin?: string; reason?: string }
+
 export interface PushPrefs { needsYou: boolean; finished: boolean; hideText: boolean }
 
 export interface PushSubscriptionBody { endpoint: string; keys: { p256dh: string; auth: string } }
@@ -108,6 +111,16 @@ export class HostApi {
 
   setPrefs(token: string, patch: Partial<PushPrefs>): Promise<PushPrefs> {
     return this.request("PUT", "/api/push/prefs", { token, body: patch });
+  }
+
+  /** Whether this host serves web panes (its web origin), and why not. */
+  web(token: string): Promise<WebStatus> {
+    return this.request("GET", "/api/web", { token });
+  }
+
+  /** A one-use ticket URL on the web origin for one web pane (`machine` as the host names it). */
+  webOpen(token: string, body: { machine: string; url: string }): Promise<{ url: string }> {
+    return this.request("POST", "/api/web/open", { token, body });
   }
 
   badge(token: string): Promise<{ count: number }> {
