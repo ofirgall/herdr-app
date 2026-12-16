@@ -64,3 +64,13 @@ install:
 [windows]
 install:
     powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/install-windows.ps1
+
+[unix]
+mobile-test:
+    cd mobile-web/relay && npm test
+    cd mobile-web/app && npm test
+    cd mobile-web/host && npm test
+
+[unix]
+mobile-host *args:
+    cd mobile-web/host && npx tsx src/cli.ts {{args}}

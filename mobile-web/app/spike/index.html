@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>herdr ssh spike</title>
+    <style>
+      body { font: 15px system-ui, sans-serif; margin: 12px; max-width: 640px; }
+      label { display: block; margin: 8px 0 2px; font-weight: 600; }
+      input { width: 100%; box-sizing: border-box; padding: 8px; font-size: 16px; }
+      button { margin: 10px 8px 0 0; padding: 10px 14px; font-size: 16px; }
+      pre { background: #111; color: #ddd; padding: 8px; white-space: pre-wrap; word-break: break-all; min-height: 4em; }
+    </style>
+  </head>
+  <body>
+    <h3>Herdr SSH spike (throwaway)</h3>
+    <label>Relay URL <input id="relay" placeholder="wss://relay.example.com" autocapitalize="off" /></label>
+    <label>Relay token <input id="token" autocapitalize="off" /></label>
+    <label>Host <input id="host" autocapitalize="off" /></label>
+    <label>Port <input id="port" value="22" inputmode="numeric" /></label>
+    <label>User <input id="user" autocapitalize="off" /></label>
+    <button id="key">Make / load key</button>
+    <button id="go">Connect and hello</button>
+    <h4>Public key (add to authorized_keys)</h4>
+    <pre id="pub"></pre>
+    <h4>Log</h4>
+    <pre id="log"></pre>
+    <script type="module" src="./spike.ts"></script>
+  </body>
+</html>

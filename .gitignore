@@ -2,3 +2,6 @@
 /dist
 /.brain
 /AGENTS.local.md
+mobile-web/**/node_modules
+mobile-web/**/dist
+mobile-web/**/dev-dist

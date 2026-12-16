@@ -1,0 +1,104 @@
+import type { IncomingHttpHeaders, IncomingMessage } from "node:http";
+
+/** A paired phone, as pairing's `authenticateDevice` returns it. Pairing may add fields. */
+export interface Device {
+  id: string;
+  name: string;
+  [k: string]: unknown;
+}
+
+export type Auth = "device" | "open";
+
+export interface ApiRequest {
+  method: string;
+  /** Pathname without the query. */
+  path: string;
+  /** `:name` segments of the pattern (or named groups of a RegExp). */
+  params: Record<string, string>;
+  query: URLSearchParams;
+  headers: IncomingHttpHeaders;
+  /** Parsed JSON body; undefined when the body was empty or the method has none. */
+  body: unknown;
+  /** Set on `auth: "device"` routes. */
+  device: Device | null;
+  remoteAddress: string | undefined;
+  raw: IncomingMessage;
+}
+
+/** Return a value (sent as JSON, 200), `reply(...)` for another status, or throw `HttpError`. */
+export type ApiHandler = (req: ApiRequest) => unknown | Promise<unknown>;
+
+export class HttpError extends Error {
+  constructor(readonly status: number, message: string, readonly headers: Record<string, string> = {}) {
+    super(message);
+    this.name = "HttpError";
+  }
+}
+
+/** A non-200 or no-content answer from a handler. */
+export class Reply {
+  constructor(readonly status: number, readonly body?: unknown, readonly headers: Record<string, string> = {}) {}
+}
+export const reply = (status: number, body?: unknown, headers?: Record<string, string>): Reply => new Reply(status, body, headers);
+
+interface Route {
+  method: string;
+  matcher: (path: string) => Record<string, string> | null;
+  handler: ApiHandler;
+  auth: Auth;
+}
+
+function compile(pattern: string | RegExp): Route["matcher"] {
+  if (pattern instanceof RegExp) {
+    return (path) => {
+      const m = pattern.exec(path);
+      return m ? { ...(m.groups ?? {}) } : null;
+    };
+  }
+  const want = pattern.split("/");
+  return (path) => {
+    const got = path.split("/");
+    if (got.length !== want.length) return null;
+    const params: Record<string, string> = {};
+    for (let i = 0; i < want.length; i++) {
+      const w = want[i]!;
+      if (w.startsWith(":")) {
+        let v: string;
+        try { v = decodeURIComponent(got[i]!); } catch { return null; }
+        if (!v) return null;
+        params[w.slice(1)] = v;
+      } else if (w !== got[i]) return null;
+    }
+    return params;
+  };
+}
+
+export type Match =
+  | { kind: "found"; route: Route; params: Record<string, string> }
+  | { kind: "method"; allow: string[] }
+  | { kind: "none" };
+
+/** Where modules register their `/api` routes. */
+export class Router {
+  private routes: Route[] = [];
+
+  /**
+   * `path` is exact (`/api/machines`), has `:params` (`/api/pair/:id`), or is a RegExp (named groups become params).
+   * `auth: "device"` requires a valid bearer token; `"open"` is for pairing and health only.
+   * The default is "device", so a forgotten option fails closed.
+   */
+  add(method: string, path: string | RegExp, handler: ApiHandler, opts: { auth?: Auth } = {}): void {
+    this.routes.push({ method: method.toUpperCase(), matcher: compile(path), handler, auth: opts.auth ?? "device" });
+  }
+
+  match(method: string, path: string): Match {
+    const allow: string[] = [];
+    for (const route of this.routes) {
+      const params = route.matcher(path);
+      if (!params) continue;
+      if (route.method === method) return { kind: "found", route, params };
+      allow.push(route.method);
+    }
+    return allow.length ? { kind: "method", allow } : { kind: "none" };
+  }
+}

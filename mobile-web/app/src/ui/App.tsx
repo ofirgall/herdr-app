@@ -1,0 +1,136 @@
+import { useEffect, useMemo, useRef } from "preact/hooks";
+import { OPEN_MESSAGE } from "../sw/handlers";
+import { Sheet, TabBar } from "./components";
+import { InfoButton } from "./info";
+import { useRoute, useSubscription } from "./hooks";
+import { isTopLevel, navigate, type Route } from "./route";
+import { ServicesContext, useServices, type Services } from "./services";
+import { AddMachineScreen } from "./screens/AddMachine";
+import { AgentsScreen } from "./screens/Agents";
+import { MachinesScreen } from "./screens/Machines";
+import { NewAgentScreen } from "./screens/NewAgent";
+import { PairScreen } from "./screens/Pair";
+import { SettingsScreen } from "./screens/Settings";
+import { WelcomeScreen } from "./screens/Welcome";
+import { SpacesScreen } from "./screens/Spaces";
+import { TerminalScreen, type ViewFactory } from "./screens/Terminal";
+
+export function App({ services, createView }: { services: Services; createView: ViewFactory }) {
+  return (
+    <ServicesContext.Provider value={services}>
+      <Screens createView={createView} />
+      <HostKeyPrompt />
+      <NotificationSync />
+      <StartRefresh />
+    </ServicesContext.Provider>
+  );
+}
+
+function Screens({ createView }: { createView: ViewFactory }) {
+  const route = useRoute();
+  const { demo, store, host, machines } = useServices();
+  useSubscription(store);
+  useSubscription(host.pairing);
+  // Back from a terminal goes to the list it was opened from.
+  const lastList = useRef<Route>({ name: "agents" });
+  if (route.name === "agents" || route.name === "spaces") lastList.current = route;
+  // First run: no machines and no pairing.
+  const fresh = !store.list().length && !host.pairing.paired;
+  const toWelcome = fresh && isTopLevel(route);
+  useEffect(() => { if (toWelcome) navigate({ name: "welcome" }, true); }, [toWelcome]);
+  // A terminal link (a tapped notification) names a machine by id, `host:<name>` or name; resolve it once per link.
+  const termKey = route.name === "terminal" ? `${route.machineId}\0${route.address}` : "";
+  const term = useMemo(() => (route.name === "terminal" ? machines.resolve(route.machineId, route.address) : undefined), [termKey]);
+  let screen;
+  switch (route.name) {
+    case "agents": screen = <AgentsScreen />; break;
+    case "spaces": screen = <SpacesScreen />; break;
+    case "new": screen = <NewAgentScreen />; break;
+    case "machines": screen = <MachinesScreen />; break;
+    case "add-machine": screen = <AddMachineScreen />; break;
+    case "welcome": screen = <WelcomeScreen />; break;
+    case "pair": screen = <PairScreen />; break;
+    case "settings": screen = <SettingsScreen />; break;
+    case "terminal": {
+      const machineId = term?.session.config.id ?? route.machineId;
+      const address = term?.address ?? route.address;
+      screen = <TerminalScreen key={`${machineId}/${address}`} machineId={machineId} address={address} back={lastList.current} createView={createView} />;
+      break;
+    }
+  }
+  if (toWelcome) screen = <WelcomeScreen />;
+  return (
+    <>
+      {screen}
+      {isTopLevel(route) && !toWelcome ? <TabBar route={route} /> : null}
+      {isTopLevel(route) || toWelcome || route.name === "welcome" || route.name === "settings" ? <InfoButton /> : null}
+      {demo && (isTopLevel(route) || route.name === "welcome" || route.name === "pair" || route.name === "settings") ? <div class="demo-ribbon">DEMO</div> : null}
+    </>
+  );
+}
+
+/**
+ * When the app opens or comes back to the front: once the machines have had a chance to connect,
+ * close notifications of agents that no longer wait and set the badge (design D9). Also routes a
+ * tapped notification's URL that the service worker passes to an open window.
+ */
+function NotificationSync() {
+  const { machines, push } = useServices();
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let off: (() => void) | undefined;
+    const stopWaiting = () => { off?.(); off = undefined; clearTimeout(timer); };
+    const run = () => {
+      stopWaiting();
+      const settled = () => machines.list().every((s) => s.state.status.kind !== "connecting");
+      const go = () => { stopWaiting(); void push.sync(machines).catch(() => undefined); };
+      if (settled()) return go();
+      off = machines.subscribe(() => { if (settled()) go(); });
+      timer = setTimeout(go, 8000);
+    };
+    run();
+    const onVisible = () => { if (document.visibilityState === "visible") run(); };
+    document.addEventListener("visibilitychange", onVisible);
+    const sw = typeof navigator !== "undefined" ? navigator.serviceWorker : undefined;
+    const onMessage = (e: MessageEvent) => {
+      const d = e.data as { type?: string; url?: unknown } | null;
+      if (d?.type !== OPEN_MESSAGE || typeof d.url !== "string") return;
+      try { navigate(new URL(d.url, location.href).hash || "#/"); } catch { /* not a URL */ }
+    };
+    sw?.addEventListener("message", onMessage);
+    return () => {
+      stopWaiting();
+      document.removeEventListener("visibilitychange", onVisible);
+      sw?.removeEventListener("message", onMessage);
+    };
+  }, [machines, push]);
+  return null;
+}
+
+/**
+ * Once per start, a paired phone asks its computer for the machines again: entries stored for its
+ * other machines by an earlier version (now reached through the computer's core) go.
+ */
+function StartRefresh() {
+  const { host } = useServices();
+  useEffect(() => { void host.refreshOnStart().catch(() => undefined); }, [host]);
+  return null;
+}
+
+/** A saved machine without a pinned host key met one: Trust / Cancel. */
+function HostKeyPrompt() {
+  const { hostKeyAsk } = useServices();
+  const ask = hostKeyAsk.value;
+  if (!ask) return null;
+  return (
+    <Sheet label="Trust host key">
+      <h2>Trust {ask.machineName}?</h2>
+      <p>First connection to this machine. Check that the fingerprint matches its host key.</p>
+      <div class="fp">{ask.fingerprint}</div>
+      <div class="actions">
+        <button class="btn" onClick={() => ask.answer(false)}>Cancel</button>
+        <button class="btn primary" onClick={() => ask.answer(true)}>Trust</button>
+      </div>
+    </Sheet>
+  );
+}

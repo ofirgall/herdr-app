@@ -1,0 +1,241 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { State } from "../../src/state.ts";
+import { Notifier } from "../../src/push/notifier.ts";
+import type { PushPayload, Urgency } from "../../src/push/send.ts";
+import { PushStore } from "../../src/push/store.ts";
+import { tmpDir } from "../helpers.ts";
+import { ScriptedCore, agentRecord } from "./push-helpers.ts";
+
+interface Sent { deviceId: string; payload: PushPayload; urgency: Urgency }
+
+let dir: string;
+let sent: Sent[];
+let notifiers: Notifier[];
+
+beforeEach(() => { vi.useFakeTimers(); dir = tmpDir(); sent = []; notifiers = []; });
+afterEach(() => { for (const n of notifiers) n.stop(); vi.useRealTimers(); });
+
+const SUB = { endpoint: "https://push.example/a", keys: { p256dh: "p", auth: "a" } };
+
+function setup(core: ScriptedCore, prefs: Record<string, object> = { phone: {} }) {
+  const state = new State({ dir });
+  const store = new PushStore(state);
+  for (const [id, p] of Object.entries(prefs)) {
+    store.subscribe(id, { ...SUB, endpoint: `${SUB.endpoint}/${id}` }, "UA");
+    store.setPrefs(id, p);
+  }
+  const sender = { async sendToDevice(deviceId: string, payload: PushPayload, urgency: Urgency) { sent.push({ deviceId, payload, urgency }); return []; } };
+  const n = new Notifier({ core, store, sender, state, graceMs: () => 10_000, machineName: () => "mac" });
+  notifiers.push(n);
+  n.start();
+  return { n, store, state };
+}
+const wait = (ms: number) => vi.advanceTimersByTimeAsync(ms);
+
+describe("needs you", () => {
+  it("pushes once after the grace period", async () => {
+    const core = new ScriptedCore([agentRecord("t1", "working")]);
+    setup(core);
+    core.status("t1", "blocked");
+    await wait(9_000);
+    expect(sent).toHaveLength(0);
+    await wait(1_500);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({ deviceId: "phone", urgency: "high", payload: { t: "claude · proj needs you", tag: "mac/t1", n: 1 } });
+    await wait(60_000);
+    expect(sent).toHaveLength(1);
+  });
+
+  it("sends nothing when it is answered within the grace period", async () => {
+    const core = new ScriptedCore([agentRecord("t1", "working")]);
+    setup(core);
+    core.status("t1", "blocked");
+    await wait(5_000);
+    core.status("t1", "working");
+    await wait(30_000);
+    expect(sent).toHaveLength(0);
+  });
+
+  it("an agent that goes blocked, working, blocked again pushes again with the same tag", async () => {
+    const core = new ScriptedCore([agentRecord("t1", "working", { turn: 1 })]);
+    setup(core);
+    core.status("t1", "blocked");
+    await wait(10_500);
+    core.status("t1", "working");
+    await wait(1_000);
+    core.status("t1", "blocked");
+    await wait(10_500);
+    expect(sent.map((s) => s.payload.tag)).toEqual(["mac/t1", "mac/t1"]);
+  });
+
+  it("a device with Needs you off gets nothing", async () => {
+    const core = new ScriptedCore([agentRecord("t1", "blocked")]);
+    setup(core, { phone: { needsYou: false }, tablet: {} });
+    await wait(10_500);
+    expect(sent.map((s) => s.deviceId)).toEqual(["tablet"]);
+  });
+
+  it("ignores plain terminals and finished ones", async () => {
+    const core = new ScriptedCore([{ address: "t9", state: "live", status: null, turn: 0 }, agentRecord("t2", "blocked", { state: "finished" })]);
+    setup(core);
+    await wait(30_000);
+    expect(sent).toHaveLength(0);
+  });
+
+  it("a blocked agent already there at start is pushed after the grace period (nothing saved yet)", async () => {
+    const core = new ScriptedCore([agentRecord("vps/t7", "error")]);
+    setup(core);
+    await wait(10_500);
+    expect(sent[0]!.payload.tag).toBe("vps/t7");
+  });
+});
+
+describe("finished", () => {
+  it("is off by default", async () => {
+    const core = new ScriptedCore([agentRecord("t1", "working")]);
+    setup(core);
+    core.status("t1", "idle");
+    core.turn("t1", 1);
+    await wait(30_000);
+    expect(sent).toHaveLength(0);
+  });
+
+  it("with Finished on pushes after the grace period, normal urgency", async () => {
+    const core = new ScriptedCore([agentRecord("t1", "working")]);
+    setup(core, { phone: { finished: true } });
+    core.status("t1", "idle");
+    core.turn("t1", 1);
+    await wait(9_000);
+    expect(sent).toHaveLength(0);
+    await wait(1_500);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({ urgency: "normal", payload: { t: "claude · proj finished", tag: "mac/t1", n: 1 } });
+  });
+
+  it("is skipped when the person saw it on the desktop within the grace period", async () => {
+    const core = new ScriptedCore([agentRecord("t1", "working", { turn: 4, labels: { "herdr.seen": "4" } })]);
+    setup(core, { phone: { finished: true } });
+    core.status("t1", "idle");
+    core.turn("t1", 5);
+    await wait(4_000);
+    core.labels("t1", { "herdr.seen": "5" });
+    await wait(20_000);
+    expect(sent).toHaveLength(0);
+  });
+
+  it("a turn that ended while blocked is not a finish", async () => {
+    const core = new ScriptedCore([agentRecord("t1", "blocked", { turn: 1 })]);
+    setup(core, { phone: { finished: true, needsYou: false } });
+    core.turn("t1", 2);
+    await wait(30_000);
+    expect(sent).toHaveLength(0);
+  });
+
+  it("pushes once per finished turn", async () => {
+    const core = new ScriptedCore([agentRecord("t1", "working")]);
+    setup(core, { phone: { finished: true } });
+    for (const turn of [1, 2]) {
+      core.status("t1", "working");
+      core.status("t1", "idle");
+      core.turn("t1", turn);
+      await wait(10_500);
+    }
+    expect(sent).toHaveLength(2);
+    await wait(60_000);
+    expect(sent).toHaveLength(2);
+  });
+});
+
+describe("core restart", () => {
+  it("a reconnect snapshot with the agent still blocked sends no second push", async () => {
+    const core = new ScriptedCore([agentRecord("t1", "blocked")]);
+    setup(core);
+    await wait(10_500);
+    expect(sent).toHaveLength(1);
+    core.snapshot([agentRecord("t1", "blocked")]);
+    await wait(60_000);
+    expect(sent).toHaveLength(1);
+  });
+
+  it("a reconnect during the grace period still sends exactly one push", async () => {
+    const core = new ScriptedCore([agentRecord("t1", "blocked")]);
+    setup(core);
+    await wait(4_000);
+    core.snapshot([agentRecord("t1", "blocked")]);
+    await wait(10_000);
+    expect(sent).toHaveLength(1);
+  });
+
+  it("a restarted notifier with the same state folder does not push again", async () => {
+    const first = new ScriptedCore([agentRecord("t1", "blocked")]);
+    const { n } = setup(first);
+    await wait(10_500);
+    expect(sent).toHaveLength(1);
+    n.stop();
+    const second = new ScriptedCore([agentRecord("t1", "blocked")]);
+    setup(second);
+    await wait(60_000);
+    expect(sent).toHaveLength(1);
+  });
+
+  it("after a restart, working and then blocked again is a new episode", async () => {
+    const first = new ScriptedCore([agentRecord("t1", "blocked")]);
+    const { n } = setup(first);
+    await wait(10_500);
+    n.stop();
+    const second = new ScriptedCore([agentRecord("t1", "blocked")]);
+    setup(second);
+    second.status("t1", "working");
+    second.status("t1", "blocked");
+    await wait(10_500);
+    expect(sent).toHaveLength(2);
+  });
+
+  it("finished is not pushed for a turn that was done before the snapshot", async () => {
+    const core = new ScriptedCore([agentRecord("t1", "idle", { turn: 3 })]);
+    setup(core, { phone: { finished: true } });
+    core.snapshot([agentRecord("t1", "idle", { turn: 3 })]);
+    await wait(30_000);
+    expect(sent).toHaveLength(0);
+  });
+
+  it("a removed terminal's timers stop", async () => {
+    const core = new ScriptedCore([agentRecord("t1", "blocked")]);
+    setup(core);
+    await wait(3_000);
+    core.remove("t1");
+    await wait(30_000);
+    expect(sent).toHaveLength(0);
+  });
+});
+
+describe("badge", () => {
+  it("counts needs-you agents, plus finished and unseen ones when the device has Finished on", () => {
+    const core = new ScriptedCore([
+      agentRecord("t1", "blocked"),
+      agentRecord("t2", "error"),
+      agentRecord("t3", "working"),
+      agentRecord("t4", "idle", { turn: 2, labels: { "herdr.seen": "1" } }),
+      agentRecord("t5", "idle", { turn: 2, labels: { "herdr.seen": "2" } }),
+      agentRecord("vps/t6", "idle", { turn: 1 }),
+      { address: "t8", state: "live", status: null },
+    ]);
+    const { n } = setup(core);
+    expect(n.badgeFor({ needsYou: true, finished: false, hideText: false })).toBe(2);
+    expect(n.badgeFor({ needsYou: true, finished: true, hideText: false })).toBe(4);
+  });
+
+  it("answering one of two agents lowers the count", () => {
+    const core = new ScriptedCore([agentRecord("t1", "blocked"), agentRecord("t2", "blocked")]);
+    const { n } = setup(core);
+    core.status("t1", "working");
+    expect(n.badgeFor({ needsYou: true, finished: false, hideText: false })).toBe(1);
+  });
+
+  it("each push carries that device's own count", async () => {
+    const core = new ScriptedCore([agentRecord("t1", "blocked"), agentRecord("t2", "idle", { turn: 1 })]);
+    setup(core, { a: {}, b: { finished: true } });
+    await wait(10_500);
+    expect(Object.fromEntries(sent.filter((s) => s.payload.tag === "mac/t1").map((s) => [s.deviceId, s.payload.n]))).toEqual({ a: 1, b: 2 });
+  });
+});

@@ -1,0 +1,1 @@
+{"name":"herdr-mobile-relay","private":true,"version":"0.0.0","type":"module","scripts":{"start":"tsx src/relay.ts","test":"vitest run","typecheck":"tsc --noEmit"},"dependencies":{"ws":"^8.23.3"},"devDependencies":{"@types/node":"^26.6.12","@types/ws":"^8.18.2","tsx":"^4.23.16","typescript":"^7.0.2","vitest":"^5.1.2"}}

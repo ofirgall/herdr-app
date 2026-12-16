@@ -1,0 +1,184 @@
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { documentVisibility, locate, originOf, programOf, statusWord, type VisibilitySource } from "../../core";
+import { Icon, StatusMark } from "../components";
+import { useSubscription } from "../hooks";
+import { QUICK_REPLIES, type BarKey } from "../keys";
+import type { Route } from "../route";
+import { hrefOf } from "../route";
+import { useServices } from "../services";
+import { TerminalController, type ControllerState, type TermView } from "../terminal-controller";
+
+/** Makes the drawing side; the app uses xterm.js, tests a fake. */
+export type ViewFactory = (parent: HTMLElement) => TermView & { dispose(): void; onData?(cb: (d: string) => void): void; onBinary?(cb: (d: string) => void): void; focus?(): void };
+
+export interface TerminalScreenProps {
+  machineId: string;
+  address: string;
+  back: Route;
+  createView: ViewFactory;
+  visibility?: VisibilitySource;
+}
+
+const BAR: { key: BarKey | "ctrl" | "paste"; label: string | (() => any); aria: string }[] = [
+  { key: "esc", label: "esc", aria: "Escape" },
+  { key: "tab", label: "tab", aria: "Tab" },
+  { key: "ctrl", label: "ctrl", aria: "Control (applies to the next key)" },
+  { key: "up", label: Icon.up, aria: "Up" },
+  { key: "down", label: Icon.down, aria: "Down" },
+  { key: "left", label: Icon.left, aria: "Left" },
+  { key: "right", label: Icon.right, aria: "Right" },
+  { key: "ctrl-c", label: "^C", aria: "Control C" },
+  { key: "paste", label: "paste", aria: "Paste" },
+];
+
+/** Keeps `--vvh` at the visual viewport's height, so the key bar sits above the phone keyboard. */
+function trackViewport(onChange: () => void): () => void {
+  const vv = window.visualViewport;
+  let frame = 0;
+  const update = () => {
+    cancelAnimationFrame(frame);
+    frame = requestAnimationFrame(() => {
+      document.documentElement.style.setProperty("--vvh", `${Math.round(vv?.height ?? window.innerHeight)}px`);
+      // Let the layout settle before measuring.
+      requestAnimationFrame(onChange);
+    });
+  };
+  update();
+  vv?.addEventListener("resize", update);
+  window.addEventListener("resize", update);
+  window.addEventListener("orientationchange", update);
+  return () => {
+    cancelAnimationFrame(frame);
+    vv?.removeEventListener("resize", update);
+    window.removeEventListener("resize", update);
+    window.removeEventListener("orientationchange", update);
+    document.documentElement.style.removeProperty("--vvh");
+  };
+}
+
+export function TerminalScreen({ machineId, address, back, createView, visibility }: TerminalScreenProps) {
+  const { machines, clipboard } = useServices();
+  useSubscription(machines);
+  const session = machines.get(machineId);
+  const host = useRef<HTMLDivElement>(null);
+  const ctl = useRef<TerminalController | null>(null);
+  const [cs, setCs] = useState<ControllerState>({ attached: false, ctrl: false });
+  const vis = useMemo(() => visibility ?? documentVisibility(), [visibility]);
+  // What it was called while live: the header keeps it after the program ends.
+  const known = useRef<{ program?: string; place?: string }>({});
+
+  useEffect(() => {
+    if (!session || !host.current) return;
+    const view = createView(host.current);
+    const c = new TerminalController({ session, address, view, visibility: vis, onChange: setCs });
+    ctl.current = c;
+    view.onData?.((d) => c.fromTerminal(d));
+    view.onBinary?.((d) => c.fromTerminalBinary(d));
+    // Typing on the terminal: what it emits now is the person's, not an engine reply.
+    const el = host.current;
+    const mark = () => c.userActivity();
+    const kinds = ["keydown", "beforeinput", "input", "compositionend", "paste", "pointerdown", "wheel"];
+    for (const k of kinds) el.addEventListener(k, mark, true);
+    c.start();
+    const stopVv = trackViewport(() => c.viewportChanged());
+    // The terminal's box changes with rotation, the keyboard, and the bars below it.
+    const ro = typeof ResizeObserver === "function" ? new ResizeObserver(() => c.viewportChanged()) : undefined;
+    ro?.observe(el);
+    return () => {
+      ro?.disconnect();
+      stopVv();
+      for (const k of kinds) el.removeEventListener(k, mark, true);
+      c.dispose();
+      ctl.current = null;
+      view.dispose();
+    };
+  }, [session, address, createView, vis]);
+
+  if (!session) {
+    return (
+      <div class="screen">
+        <div class="topbar"><a class="back" href={hrefOf(back)} aria-label="Back">{Icon.back()}</a><h1>Terminal</h1><span class="spacer" /></div>
+        <div class="empty"><div class="big">This machine is gone</div><div>It was removed from this phone.</div></div>
+      </div>
+    );
+  }
+
+  const st = session.state;
+  const record = st.terminals.find((t) => t.address === address);
+  const row = st.rows.find((r) => r.address === address);
+  const where = locate(st.layout, address);
+  const program = row?.program || (record ? programOf(record) : "") || record?.title || known.current.program || "terminal";
+  const place = where?.space.name || row?.place || known.current.place || "";
+  if (record) known.current = { program, place };
+  const word = record ? statusWord(record.status) ?? "" : "";
+  const connected = st.status.kind === "connected";
+  const closed = cs.closed;
+  const needsYou = row?.group === "needs-you" && !closed;
+  const inputOff = !!closed || !cs.attached;
+  const pinned = !!row?.pinned;
+  let note = "";
+  if (!closed) {
+    if (!connected) note = st.status.kind === "connecting" ? "Connecting…" : "Reconnecting…";
+    else if (cs.error) note = cs.error;
+    else if (!cs.attached) note = "Attaching…";
+  }
+
+  const press = (k: (typeof BAR)[number]["key"]) => {
+    const c = ctl.current;
+    if (!c) return;
+    if (k === "ctrl") c.ctrl.toggle();
+    else if (k === "paste") clipboard.readText().then((t) => c.paste(t), () => {});
+    else c.barKey(k);
+  };
+
+  return (
+    <div class="term-screen">
+      <header class="term-head">
+        <a class="back" href={hrefOf(back)} aria-label="Back">{Icon.back()}</a>
+        <div class="titles">
+          <div class="t1">{place ? `${place} · ${program}` : program}</div>
+          <div class="t2">
+            {row ? <StatusMark group={row.group} /> : null}
+            {/* A forwarded address already names its machine (`mb-air/t3`). */}
+            <span>{originOf(address) ? address : `${session.config.name}/${address}`}{word ? ` · ${word}` : ""}</span>
+          </div>
+        </div>
+        {row ? (
+          <button class={`pinbtn ${pinned ? "on" : ""}`} aria-label={pinned ? "Unpin" : "Pin"} aria-pressed={pinned} disabled={!connected}
+            onClick={() => void (pinned ? session.seen.unpin(address) : session.seen.pin(address)).catch((e) => console.warn(e))}>
+            {Icon.pin(pinned)}
+          </button>
+        ) : <span class="spacer" />}
+      </header>
+      <div class="term-body" ref={host}>
+        {note ? <div class="term-note" role="status">{note}</div> : null}
+      </div>
+      {closed ? <div class="term-closed" role="status"><span class="dot" />{closed}</div> : null}
+      {needsYou ? (
+        <div class="quick" aria-label="Quick replies">
+          {QUICK_REPLIES.map((q) => (
+            <button key={q} disabled={inputOff} onPointerDown={(e) => e.preventDefault()} onClick={() => ctl.current?.quickReply(q)}>{q}</button>
+          ))}
+        </div>
+      ) : null}
+      <div class="keybar" role="toolbar" aria-label="Extra keys">
+        {BAR.map((b) => (
+          <button
+            key={b.key}
+            aria-label={b.aria}
+            data-key={b.key}
+            class={b.key === "ctrl" && cs.ctrl ? "latched" : ""}
+            aria-pressed={b.key === "ctrl" ? cs.ctrl : undefined}
+            disabled={inputOff}
+            // Keep the phone keyboard up: don't take focus from the terminal.
+            onPointerDown={(e) => e.preventDefault()}
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => press(b.key)}
+          >
+            {typeof b.label === "string" ? b.label : b.label()}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
