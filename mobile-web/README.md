@@ -101,6 +101,60 @@ the row disabled; a restarted host or a taken web port shows web panes as
 unavailable until `start` runs again (with another `--web-port` if needed);
 two pages open at once in separate browser tabs share one cookie.
 
+## Data from the host
+
+Besides the relay and pairing, the host service reads what the phone cannot
+(transcripts, git, `ez`, `fr`) and starts things on your behalf. All routes need
+a paired device (`Authorization: Bearer <device token>`); an old host answers
+404, which the app treats as "feature not available".
+
+| Route | Answers |
+|---|---|
+| `GET /api/data/snapshot` | everything the host knows: tools, agents, places, jobs, creates, watches, PR poller, the actions it serves |
+| `GET /api/data/events` | the same as a server-sent event stream (`fetch` with Bearer): starts with `snapshot`, then `agent`, `agent-gone`, `place`, `jobs`, `job-done`, `job-failed`, `create`, `watches`, `tools`, `pr-poller`; each has a growing `seq`; reconnect to resync |
+| `GET /api/agents/:machine/:address/peek` | an agent's recent turns, subagents, shells and lineage (this computer) |
+| `GET /api/places` | git facts for a folder (`machine`, `folder`) |
+| `GET /api/projects` | `ez` repos and workspaces |
+| `GET /api/projects/branches` | a repo's branches (`repo`) |
+| `GET /api/worktrees` | every checkout of the repo holding a folder |
+| `GET /api/new-space/options` | tiles, cards, a suggested branch and `ez` state for a machine |
+| `GET /api/chats` | past chats of one machine (`machine`, `q`, `agent`, `account`, `offset`) |
+| `GET /api/chats/:machine/:id` | a chat's preview |
+| `POST /api/actions/new-space` | a terminal in a new space, focus of an existing one, or `{creating}` for a new branch |
+| `POST /api/actions/agent` | start an agent beside a terminal |
+| `POST /api/actions/fork` | fork a Claude chat into a new tab |
+| `POST /api/actions/resume` | resume a past chat on its own machine |
+| `POST /api/notify/watch` | watch a terminal's command and push when it ends |
+| `DELETE /api/notify/watch/:machine/:address` | stop watching |
+
+Actions take a `requestId` (a retry within 10 minutes returns the first answer)
+and only fixed fields. The terminals they start carry the adoption labels, so
+the desktop app places them in its layout; nothing here edits a layout. The
+snapshot's `actions` lists the actions this host serves; the app offers only
+those. Trackers (transcripts, git) run only while an event stream is open, plus
+a minute.
+
+`ez`, `fr` and `gh` are optional, each on its own: without `ez` there is no
+project list or new worktree (a new space from a folder still works); without
+`fr` on a machine, past chats there show an install hint; without `gh` the host
+never takes over pull-request polling from the desktop app. `git` shows
+branches and worktree facts. The snapshot's `tools` and `machineTools` say what
+is missing.
+
+### Push notifications
+
+Besides "needs you" and "finished", the host pushes:
+
+- **Command done** for a terminal you watch (`POST /api/notify/watch`, or the
+  desktop's watch): once per run, with the exit status. Tap opens the terminal.
+- **ez job ready / failed** for a worktree you started from the phone ("<name>
+  is ready", "Couldn't create <name>"). Tap opens its space, or the Inbox for a
+  failure. Jobs that ended before the host first looked make no push.
+
+Both honor "Hide agent text" and the quiet period while someone uses the
+computer. Preferences: `GET`/`PUT /api/push/prefs` with `needsYou`, `finished`,
+`hideText`, `commandDone` and `ezJobs` (the last two default to on).
+
 ## Alternative: standalone relay
 
 Without the host service (no Tailscale, or a relay on a server) you host the
