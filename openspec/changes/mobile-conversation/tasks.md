@@ -59,7 +59,7 @@
 
   Repeat once for an agent on a remote machine. Record the result in this change.
 
-- [ ] 5.3 Once the viewer's `mobile-viewer` is committed and pushed, switch the dependency from the `file:` link to the pinned git commit (design D6). Verify that `npm ci` and `npm run build` in `mobile-web/app` pass from a clean `node_modules`.
+- [x] 5.3 Once the viewer's `mobile-viewer` is committed and pushed, switch the dependency from the `file:` link to the pinned git commit (design D6). Verify that `npm ci` and `npm run build` in `mobile-web/app` pass from a clean `node_modules`.
 
 ## Workflow follow-up
 

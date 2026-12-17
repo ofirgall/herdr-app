@@ -113,7 +113,7 @@ The tag, the grace period, the "someone is at the computer" wait and Hide agent 
 
 ### D6. Packaging the embed
 - **While the viewer's `mobile-viewer` work is uncommitted**, the app depends on the working copy: `"claude-markdown-viewer": "file:../../../claude-markdown-viewer"` (relative to `mobile-web/app` in the worktree, so it reaches `~/workspace/personal/claude-markdown-viewer`). The viewer's `dist/embed/` must be rebuilt (`npm run build:embed` there) after any viewer change. Once the viewer is committed and pushed, the dependency switches to the pinned git commit below (task 5.3).
-- `mobile-web/app/package.json` then depends on `"claude-markdown-viewer": "github:ofirgall/claude-markdown-viewer#<commit>"`, and imports `claude-markdown-viewer/embed` (an `exports` entry pointing at the committed `dist/embed/index.js`).
+- `mobile-web/app/package.json` then pins a codeload tarball of a full commit, `"claude-markdown-viewer": "https://codeload.github.com/ofirgall/claude-markdown-viewer/tar.gz/<sha>"` (npm records an https URL with an integrity hash; a `github:` or `git+https` spec is stored as `git+ssh`, which needs an SSH key in CI), and imports `claude-markdown-viewer/embed` (an `exports` entry pointing at the committed `dist/embed/index.js`).
 - The app's Vite build picks up the embed's worker and lazy chunks as assets, and the workbox precache list includes them. For local development, `npm link` against the clone.
 - dots' `herdr-app` package `requires` `mdp`, so every machine that builds the app also has `mdp`. The commit pin is raised with the viewer's releases, as `min_rev` is today.
 
