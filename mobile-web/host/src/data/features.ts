@@ -31,4 +31,6 @@ export interface DataContext {
 
 export type DataFeature = (ctx: DataContext) => void | Promise<void>;
 
-export const features: DataFeature[] = [];
+import { agentsFeature } from "./agents.ts";
+
+export const features: DataFeature[] = [agentsFeature];
