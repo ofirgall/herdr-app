@@ -1418,6 +1418,34 @@ including a small herdr-core skill you can install with the user's permission.
   terminal there (`vps/t7`), `hc exec --on <machine> git status` runs one
   command there and prints exactly its output.
 
+## Tools Herdr's agent features use
+
+Agent features beyond the window itself (the project list, new spaces from a
+project or a worktree, past-chat search and resume) call two programs. Neither
+is required: without one, only the features that need it are hidden, with one
+short hint, and spaces, agents, pull requests and everything else keep working.
+
+| Tool | Minimum | What it enables | Install |
+|---|---|---|---|
+| `ez` ([ez-workspaces](https://github.com/KoalaVim/ez-workspaces)) | 1.0.0 | project list, new space from a project or branch, worktree spaces, background jobs | `cargo install --git https://github.com/KoalaVim/ez-workspaces` |
+| `fr` (fast-resume) | 2.17.0 | past chat search, resume a past chat | install fast-resume (fr) |
+
+A tool is found by running `<tool> --version` from the PATH, then
+`~/.cargo/bin/<tool>`, on each machine separately (`hc exec --on <machine>` for
+another one; its own home, never this computer's). It is `available`,
+`missing`, `too-old` or `broken`; a missing one is tried again at most every
+5 minutes, so installing it takes effect without restarting.
+The minimums are one table, `TOOLS` in `shared/agent-model/tools.js`.
+
+The logic that mods, the phone app and its host share (groups, nesting, PRs,
+links, fork lineage, ez and fr parsing, detection) is the package
+`@herdr/agent-model` in `shared/agent-model/` of the herdr-app repository; mods
+carry a vendored copy in `<mod>/agent-model/`. The data it reads is documented in
+`docs/documents.md` (the `herdr.space-meta` and `herdr.pull-requests` documents,
+and the fork and session state files) and `docs/labels.md` (terminal labels:
+`herdr.seen`, `herdr.pinned`, `herdr.link.<token>`, `herdr.watch`, `herdr.fresh`,
+adoption labels, and the labels agents' hooks write) of the same repository.
+
 ## Keep in mind
 
 - A task's `cx` belongs to the copy that started it: `cx.notify()` redraws

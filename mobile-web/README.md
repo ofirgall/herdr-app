@@ -45,6 +45,12 @@ the same framed protocol the desktop app uses (`app/src/core/README.md`).
   `~/.local/bin/hc` (where the core installer puts it).
 - `sshd` with public-key login for your user.
 - Node.js to build, and to run the host service or the relay.
+- Optional, on each machine whose agents you use from the phone (found on the
+  PATH, then `~/.cargo/bin`; a machine without one just loses that feature, with
+  an install hint): [`ez`](https://github.com/KoalaVim/ez-workspaces) 1.0.0 or
+  newer for the project list and new spaces from projects and worktrees, and `fr`
+  (fast-resume) 2.17.0 or newer for searching and resuming past chats. The
+  minimums live in `shared/agent-model/tools.js`.
 
 ## Fast setup: host service
 

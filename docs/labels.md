@@ -1,9 +1,11 @@
 # Shared state in labels
 
-Herdr clients (the desktop app, the phone app, a terminal UI) share two
+Herdr clients (the desktop app, the phone app, a terminal UI) share a few
 things through herdr-core terminal labels: which agents a person has seen,
-and which are pinned. Look at an agent on one client and it stops being
-"done" on all of them; pin it on one and it's pinned everywhere.
+which are pinned, which terminals have web links or are watched, and which
+spaces are new. Look at an agent on one client and it stops being "done" on
+all of them; pin it on one and it's pinned everywhere. Shared documents are in
+[documents.md](documents.md).
 
 Labels live on the terminal, so this state ends with it. Every client
 already gets them: `events.subscribe` snapshots carry `labels` and `turn`,
@@ -59,6 +61,90 @@ client's usual order.
 
 In the desktop app, mods pin with `terminal.pin {terminal, pinned}` and
 read `pinned` from `agents()`; they never write the label themselves.
+
+## `herdr.link.<token>=<url>`: web links
+
+A terminal's links to the web (its pull request, a ticket, a preview). The
+token is `[A-Za-z0-9_-]+` and names the link; the value is an `http` or
+`https` URL of at most 2048 characters. Readers show only those: any other
+value (`javascript:...`, a path, too long) is no link.
+
+- Readers also accept the legacy `ofir.link.<token>`; when both exist for the
+  same token, `herdr.link.<token>` wins (`links.js` `agentLinks`).
+- Writers write only `herdr.link.*`. An empty value removes the link
+  (`herdr.link.pr=`). `herdr-link` (`bin/herdr-link`) does it for an agent.
+- Links of a whole space are in the `links` field of `herdr.space-meta`; see
+  [documents.md](documents.md).
+
+## `herdr.watch=1`: watched terminal
+
+Present and non-empty: the person asked to be told when the terminal's
+command finishes. Unwatch by writing it empty. The completion arrives as
+`notify.done=<seq>:<exit>` with `notify.cmd=<command>` (see the agent labels
+below).
+
+Written only by the desktop notify mod and by the phone host's watch action,
+each together with the shell hook's sentinel file
+(`<state>/herdr-notify/hc-<terminal>.watch`, which the hook checks). The phone
+app never writes it directly: it asks its host. A client that sees the label
+shows the terminal as watched (`notify.js` `isWatched`).
+
+## `herdr.fresh=<who>`: new space nobody has viewed
+
+A space that a client other than the desktop app made (the phone's host, for
+example) carries `herdr.fresh=<who made it>` (`phone`) on the terminal(s) that
+created it, until the person looks at it on a desktop.
+
+- Non-empty: the space is new. Empty or missing: not new. A space is new while
+  any of its terminals carries it (`adoption.js` `freshSpaces`; the key of a
+  remote terminal's space is `<machine>/<id>`, as the app shows it).
+- Set only by the host's actions, on the terminals that **make** a new space; a
+  terminal added to an existing space (a fork into a new tab) never carries it.
+- Cleared (written empty) only by the desktop mod that shows the mark, when the
+  space becomes the active space in any desktop window
+  (`adoption.js` `seenFresh` gives the addresses; `hc label <address> herdr.fresh=`,
+  `<machine>/<t>` for a remote terminal). A failed clear is retried at the next
+  render; two windows clearing at once is harmless. The phone app never writes it.
+- Without a mod that clears it, the space is still adopted at once and the label
+  just stays.
+
+## Adoption labels: placing a terminal in a space
+
+A client that starts a terminal on its own can say where the desktop app should
+show it, with labels set at creation. The app adopts any live terminal that has
+no pane and a non-empty `herdr.space`, without changing what the person is
+looking at (the selected space, each space's selected tab and keyboard focus
+stay).
+
+| Label | Meaning |
+|---|---|
+| `herdr.space=<id>` | The space it belongs to. An id the app doesn't know makes a new space; a known one joins it. |
+| `herdr.tab=<id>` | The tab inside that space. A known tab id splits that tab; an unknown one makes a new tab; none, a new tab. |
+| `herdr.fresh=<who>` | Marks a new space, as above. |
+
+Ids are any unique string that doesn't start with `adopt:` (the app derives its
+own ids that way). `adoption.js` `newAdoptionId(now, random)` makes
+`m<base36 ms><4 random>`, and `adoptionLabels({ space, tab?, spaceName?, tabName?,
+parent?, fresh? })` builds the map: empty optional values are left out, and it
+never includes `herdr.placed` (the app's own marker for terminals it placed
+itself). The names of the optional labels for space and tab names and nesting
+(`herdr.space.name`, `herdr.tab.name`, `herdr.space.parent`) are in
+`adoption.js`; they are documented here when the app reads them.
+
+## Agent labels other clients read
+
+Reported by hooks and tools, not Herdr state, so their names stay as they are.
+All optional; a missing label means the fact isn't known.
+
+| Label | Written by | Value |
+|---|---|---|
+| `claude.transcript` | the Claude Code hook (`hooks/herdr-transcript.sh`) | Absolute path of the agent's session transcript (`.jsonl`). Where a client finds the last reply. Its file name is the session id. |
+| `claude.cwd` | the same hook | The folder the session works in. |
+| `claude.started` | the same hook, at session start, resume and `/clear` | Epoch milliseconds. |
+| `claude.forked_from` | the same hook, in a forked session | The parent session id. |
+| `notify.done` | the shell hook of a watched terminal | `<seq>:<exit code>` when the watched command ended (`notify.js` `parseDone`). |
+| `notify.cmd` | the same hook | The command that ended. |
+| `codediff.left`, `codediff.total` | the codediff review tool | Integers: files left to review and total, while a review is open (`status.js` `reviewProgress`). |
 
 ## Adding more
 
