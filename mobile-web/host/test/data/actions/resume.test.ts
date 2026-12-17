@@ -221,3 +221,85 @@ describe("POST /api/actions/resume: a remote machine", () => {
     expect(run()).toEqual([]);
   });
 });
+
+describe("a deleted worktree on devbox", () => {
+  const GONE = "/home/dev/code/.ez/api/sqlite-store";
+  const REFS = "refs/heads/main\nrefs/heads/sqlite-store\nrefs/remotes/origin/sqlite-store\nrefs/remotes/origin/main\n";
+  /** devbox with its repo /home/dev/code/api; `fail` makes the worktree command fail; `made` records what ran. */
+  async function devbox(o: { fail?: boolean; repo?: boolean } = {}) {
+    const created = new Set<string>();
+    const ran: any[] = [];
+    const fx = fixture();
+    const { h } = await actionHost({
+      fx, features: [resumeFeature],
+      scripts: {
+        "machine.exec": (p: any) => {
+          const k = p.argv.join(" ");
+          ran.push({ k, cwd: p.cwd, on: p.on });
+          if (p.argv[0] === "test") return { code: created.has(p.argv[2]) || p.argv[2] === "/home/dev/code/api" ? 0 : 1 };
+          if (p.argv[0] === "sh") return ENV;
+          if (k.includes("for-each-ref")) return REFS;
+          if (k.includes("--is-inside-work-tree")) return { code: o.repo === false ? 128 : 0, stdout: "true\n" };
+          if (p.argv[0] === "git" && p.argv[1] === "worktree") {
+            if (o.fail) return { code: 128, stderr: "fatal: 'sqlite-store' is already checked out\n" };
+            created.add(GONE);
+            return { code: 0 };
+          }
+          return { code: 127 };
+        },
+        "file.read": () => { throw new Error("none"); },
+      },
+    });
+    return { h, ran, run: () => h.core.callsOf("terminal.run") };
+  }
+  const gone = (h: any) => chatsCache.set(chat(ID, { machine: "devbox", directory: GONE }));
+
+  it("GET /api/chats/worktree lists the branch choices that exist", async () => {
+    const { h } = await devbox();
+    gone(h);
+    const r = await h.get(`/api/chats/worktree?machine=devbox&id=${ID}`);
+    expect(r.status).toBe(200);
+    expect(r.json).toMatchObject({ machine: "devbox", gone: true, folder: GONE });
+    expect(r.json.plan.choices.map((c: any) => c.label)).toEqual(["Local branch sqlite-store", "origin/sqlite-store", "New branch from main", "Another ref…"]);
+    expect(r.json.plan).toMatchObject({ root: GONE, repo: "/home/dev/code/api", name: "sqlite-store" });
+  });
+
+  it("a folder that exists, or one that was no worktree, has no plan", async () => {
+    const { h } = await devbox();
+    chatsCache.set(chat(ID, { machine: "devbox", directory: "/home/dev/code/api" }));
+    expect((await h.get(`/api/chats/worktree?machine=devbox&id=${ID}`)).json).toMatchObject({ gone: false, plan: null });
+    chatsCache.set(chat(ID, { machine: "devbox", directory: "/home/dev/vanished" }));
+    expect((await h.get(`/api/chats/worktree?machine=devbox&id=${ID}`)).json).toMatchObject({ gone: true, plan: null });
+  });
+
+  it("resuming with a choice recreates the worktree on devbox first, then runs the chat in it as a new space under the repo's space", async () => {
+    const { h, ran, run } = await devbox();
+    gone(h);
+    const r = await post(h, { machine: "devbox", id: ID, worktree: "local" });
+    expect(r.status).toBe(200);
+    const made = ran.find((x) => x.k.startsWith("git worktree add"));
+    expect(made).toMatchObject({ k: `git worktree add ${GONE} sqlite-store`, cwd: "/home/dev/code/api", on: "devbox" });
+    expect(run()).toHaveLength(1);
+    expect(run()[0]).toMatchObject({ cwd: GONE, on: "devbox" });
+    expect(ran.indexOf(made)).toBeLessThan(ran.findIndex((x) => x.k.startsWith("test") && x.k.endsWith(GONE) && ran.indexOf(x) > ran.indexOf(made)));
+  });
+
+  it("a failing git command is a 409 with git's words and nothing is resumed", async () => {
+    const { h, run } = await devbox({ fail: true });
+    gone(h);
+    const r = await post(h, { machine: "devbox", id: ID, worktree: "local" });
+    expect(r.status).toBe(409);
+    expect(r.json.error).toContain("already checked out");
+    expect(run()).toEqual([]);
+  });
+
+  it("an unusable typed ref is a 400, and a missing repository a 409; nothing runs", async () => {
+    const a = await devbox();
+    gone(a.h);
+    expect((await post(a.h, { machine: "devbox", id: ID, worktree: "ref", ref: "--bad" })).status).toBe(400);
+    const b = await devbox({ repo: false });
+    gone(b.h);
+    expect((await post(b.h, { machine: "devbox", id: ID, worktree: "local" })).status).toBe(409);
+    expect(a.run().concat(b.run())).toEqual([]);
+  });
+});

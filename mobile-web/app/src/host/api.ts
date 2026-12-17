@@ -206,7 +206,14 @@ export interface ChatPreview {
 export interface NewSpaceBody { requestId: string; machine?: string; folder: string; tile: string; task?: string; branch?: string; name?: string; tab?: string; parent?: string }
 export interface AgentBody { requestId: string; machine?: string; address: string; tile: string; task?: string }
 export interface ForkBody { requestId: string; machine?: string; address: string; message?: string }
-export interface ResumeBody { requestId: string; machine?: string; id: string; folder?: string }
+export interface ResumeBody { requestId: string; machine?: string; id: string; folder?: string; /** Recreate a deleted worktree first: the choice id of `chatWorktree`'s plan. */ worktree?: string; /** The typed ref of the "ref" choice. */ ref?: string }
+/** One way to recreate a deleted worktree (the shared `resume.worktreePlan`'s choices). */
+export interface WorktreeChoice { id: "local" | "remote" | "new" | "ref" | (string & {}); label: string; ref?: string; branch?: string; needsRef?: boolean }
+/** `GET /api/chats/worktree`: `plan` is null when the folder exists or was no known worktree. */
+export interface ChatWorktree {
+  machine: string; id: string; folder: string; gone: boolean;
+  plan: { root: string; repo: string; name: string; layout: "claude" | "ez"; ez: boolean; registered: boolean; choices: WorktreeChoice[] } | null;
+}
 
 /** New space (from the spec): a terminal, an existing space to focus, or an ez create in flight. */
 export type NewSpaceAnswer = { terminal: string; space: string } | { focus: string } | { creating: string; space?: string };
@@ -465,6 +472,11 @@ export class HostApi {
 
   chats(token: string, q: ChatQuery = {}): Promise<DataResult<Chats>> {
     return this.data("GET", `/api/chats${query({ machine: q.machine, q: q.q, agent: q.agent, account: q.account, offset: q.offset })}`, token);
+  }
+
+  /** Where a deleted worktree's branch can point (for Resume). */
+  chatWorktree(token: string, machine: string, id: string): Promise<DataResult<ChatWorktree>> {
+    return this.data("GET", `/api/chats/worktree${query({ machine, id })}`, token);
   }
 
   /** The Chats tab's feed for one machine (`machine` absent: the paired computer). */

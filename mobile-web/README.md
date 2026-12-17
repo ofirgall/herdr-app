@@ -178,11 +178,12 @@ a paired device (`Authorization: Bearer <device token>`); an old host answers
 | `GET /api/new-space/options` | tiles, cards, a suggested branch and `ez` state for a machine |
 | `GET /api/chats` | past chats of one machine (`machine`, `q`, `agent`, `account`, `offset`) |
 | `GET /api/chats/recent` | the Chats tab's feed for one machine (`machine`, `days`): every session of the last `days` days (default 14) with the fork lineage and the git repo of each folder |
+| `GET /api/chats/worktree` | where a deleted worktree's branch can point (`machine`, `id`): local branch, its remote, a new branch from the default, another ref |
 | `GET /api/chats/:machine/:id` | a chat's preview |
 | `POST /api/actions/new-space` | a terminal in a new space, focus of an existing one, or `{creating}` for a new branch |
 | `POST /api/actions/agent` | start an agent beside a terminal |
 | `POST /api/actions/fork` | fork a Claude chat into a new tab |
-| `POST /api/actions/resume` | resume a past chat on its own machine |
+| `POST /api/actions/resume` | resume a past chat on its own machine; with `worktree` (and `ref`) it recreates a deleted worktree first |
 | `POST /api/notify/watch` | watch a terminal's command and push when it ends |
 | `DELETE /api/notify/watch/:machine/:address` | stop watching |
 

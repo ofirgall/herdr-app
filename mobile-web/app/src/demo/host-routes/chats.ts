@@ -104,6 +104,22 @@ export const routes: DemoHandler[] = [
       return reply(200, { machine, days, sessions, total: sessions.length, lineage: machine === "vps" ? LINEAGE : "", repos, gone, at: Date.now() });
     })();
   },
+  // Where a deleted worktree's branch can point (the shared worktreePlan's choices).
+  (req) => {
+    if (req.method !== "GET" || req.path !== "/api/chats/worktree") return undefined;
+    const machine = req.url.searchParams.get("machine") ?? "studio";
+    const id = req.url.searchParams.get("id") ?? "";
+    const seed = (SEEDS[machine] ?? []).find((s) => s.id === id);
+    if (!seed) return reply(404, { error: "that chat is not in the recent results; search again" });
+    if (!seed.dir.includes("/.ez/")) return reply(200, { machine, id, folder: seed.dir, gone: false, plan: null });
+    const [, root, repoName, name] = /^(.*)\/\.ez\/([^/]+)\/([^/]+)$/.exec(seed.dir)!;
+    return reply(200, { machine, id, folder: seed.dir, gone: true, plan: { root: seed.dir, repo: `${root}/${repoName}`, name, layout: "ez", ez: true, registered: true, choices: [
+      { id: "local", label: `Local branch ${name}`, ref: name, branch: name },
+      { id: "remote", label: `origin/${name}`, ref: `origin/${name}`, branch: name },
+      { id: "new", label: "New branch from master", ref: "master", branch: `${name}-2` },
+      { id: "ref", label: "Another ref…", needsRef: true },
+    ] } });
+  },
   (req) => {
     const m = /^\/api\/chats\/([^/]+)\/([^/]+)$/.exec(req.path);
     if (!m || req.method !== "GET") return undefined;

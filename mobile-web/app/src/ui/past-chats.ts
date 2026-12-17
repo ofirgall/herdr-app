@@ -77,10 +77,10 @@ export type ResumeResult = { ok: true; href: string; started: boolean } | { ok: 
  * forgot the row: one search on that machine (by the last query, else the id) fills it again, then one retry
  * with the same `requestId`.
  */
-export async function resumeChat(d: ResumeDeps, o: { machine: string; id: string; requestId: string; folder?: string }): Promise<ResumeResult> {
+export async function resumeChat(d: ResumeDeps, o: { machine: string; id: string; requestId: string; folder?: string; worktree?: string; ref?: string }): Promise<ResumeResult> {
   const hit = cached(o.machine, o.id);
-  if (hit?.row.terminal && !o.folder) return { ok: true, href: terminalHref(o.machine, hit.row.terminal), started: false };
-  const send = () => d.api.resume(d.token, { requestId: o.requestId, machine: o.machine, id: o.id, ...(o.folder ? { folder: o.folder } : {}) });
+  if (hit?.row.terminal && !o.folder && !o.worktree) return { ok: true, href: terminalHref(o.machine, hit.row.terminal), started: false };
+  const send = () => d.api.resume(d.token, { requestId: o.requestId, machine: o.machine, id: o.id, ...(o.folder ? { folder: o.folder } : {}), ...(o.worktree ? { worktree: o.worktree } : {}), ...(o.ref ? { ref: o.ref } : {}) });
   let r = await send();
   if (!r.ok && r.status === 404) {
     const q = hit ? { q: hit.q, agent: hit.agent, account: hit.account } : { q: o.id, agent: null, account: null };
