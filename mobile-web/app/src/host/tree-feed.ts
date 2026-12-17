@@ -51,6 +51,11 @@ export function buildGitSource(
       }
       return null;
     },
+    top(id, folder) {
+      const at = spaces.get(id);
+      const p = at && folder ? facts.places[placeKey(at.machine, folder)] : undefined;
+      return p && "top" in p && p.top ? p.top : undefined;
+    },
   };
 }
 

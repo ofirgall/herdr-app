@@ -25,6 +25,14 @@ describe("host feeds", () => {
     expect(g.agent!("mb/t1")).toMatchObject({ branch: "b" });
   });
 
+  it("git: the checkout top of a folder on a space's machine, undefined when unknown", () => {
+    const places = { "mb|/x/sub": { machine: "mb", folder: "/x/sub", repo: "r", top: "/x", branch: "b", ahead: 0, behind: 0, linked: false } };
+    const g = buildGitSource({ agents: {}, places }, [studio]);
+    expect(g.top!("mb/s1", "/x/sub")).toBe("/x");
+    expect(g.top!("mb/s1", "/elsewhere")).toBeUndefined();
+    expect(g.top!("nope", "/x/sub")).toBeUndefined();
+  });
+
   it("activity: subagent and shell lines per session and address, reached machines qualified", () => {
     const feeds = buildActivity({ ...snap.agents, "mb/t5": snap.agents["vps/t1"]! }, [vps, studio]);
     const t1 = feeds.find((f) => f.machineId === "vps" && f.address === "t1")!;

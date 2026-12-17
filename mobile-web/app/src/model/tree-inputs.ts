@@ -47,6 +47,8 @@ export interface GitSource {
   space?(spaceId: string): GitInfoLike | null | undefined;
   /** An agent terminal's own checkout (its pane's folder). */
   agent?(address: string): GitInfoLike | null | undefined;
+  /** The checkout folder holding `folder` on the machine of space `spaceId`: git's top, or undefined when unknown. */
+  top?(spaceId: string, folder: string): string | undefined;
 }
 
 /** An ez create in flight (or just failed) that has no space yet: shown after its repo's worktrees. */

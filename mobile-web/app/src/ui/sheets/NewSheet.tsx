@@ -1,3 +1,4 @@
+import { spaceTitle } from "../../model/space-title";
 import { Sheet } from "../components";
 import { useSubscription } from "../hooks";
 import { hrefOf, navigate } from "../route";
@@ -31,7 +32,7 @@ function PickSpace({ title, open }: { title: string; open(ids: { machineId: stri
   const { machines } = useServices();
   useSubscription(machines);
   const spaces = machines.list().filter((s) => s.config.source === "host").flatMap((s) =>
-    s.state.layout.spaces.filter((sp) => !sp.machine).map((sp) => ({ machineId: s.config.id, id: sp.id, name: sp.name || "Untitled space", folder: sp.folder })));
+    s.state.layout.spaces.filter((sp) => !sp.machine).map((sp) => ({ machineId: s.config.id, id: sp.id, name: spaceTitle(sp), folder: sp.folder })));
   return (
     <Sheet label={title} onClose={closeSheet}>
       <h2>{title}</h2>

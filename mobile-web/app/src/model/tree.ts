@@ -20,6 +20,7 @@ import {
 } from "@herdr/agent-model/space-meta.js";
 import type { TerminalRecord } from "../core/events";
 import { agentRows, originOf, type AgentRow, type Group } from "../core/labels";
+import { spaceTitle } from "./space-title";
 import { localId, qualify, type SpaceInfo } from "../core/layout";
 import { targetKey } from "../core/machines";
 import { applyOverrides, opNeedsGroups, type BaseGroup, type BaseSpace } from "../layout-overrides/apply";
@@ -285,7 +286,7 @@ function buildSession(session: SessionLike, inputs: TreeInputs, usedCreates: Set
     const parents = parentsOf(meta) as Record<string, string | false>;
     const metaMinimized = minimizedSet(meta) as Set<string>;
     const items: Item[] = sec.spaces.map((space) => ({
-      id: space.id, name: space.name, folder: space.folder, space, extra: [], pendingTabs: [], pending: false,
+      id: space.id, name: spaceTitle(space, records, inputs.git), folder: space.folder, space, extra: [], pendingTabs: [], pending: false,
     }));
     const byId = new Map(items.map((i) => [i.id, i] as const));
     for (const p of pendings.filter((x: any) => (x.machine ?? null) === m)) {

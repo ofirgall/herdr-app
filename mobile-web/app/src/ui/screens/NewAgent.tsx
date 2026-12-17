@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { checkInstalled, localId, remoteStateText, startAgent, targetKey, type MachineSession } from "../../core";
+import { spaceTitle } from "../../model/space-title";
 import { estimateTermSize } from "../format";
 import { useSubscription } from "../hooks";
 import { hrefOf, navigate, terminalHref } from "../route";
@@ -214,7 +215,7 @@ function NewAgentForm({ check = checkInstalled, start = startAgent, pre }: NewAg
         <label class="field">
           <span>Space</span>
           <select value={space?.id ?? ""} disabled={!spaces.length} onChange={(e) => { setSpaceId((e.target as HTMLSelectElement).value); setFolder(null); }}>
-            {spaces.length ? spaces.map((s) => <option key={s.id} value={s.id}>{s.name || "Untitled space"}</option>) : <option value="">No spaces on this machine</option>}
+            {spaces.length ? spaces.map((s) => <option key={s.id} value={s.id}>{spaceTitle(s)}</option>) : <option value="">No spaces on this machine</option>}
           </select>
           {!spaces.length ? <span class="hint">Herdr puts it in a space when the desktop next opens.</span> : null}
         </label>

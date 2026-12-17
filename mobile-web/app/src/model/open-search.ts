@@ -7,6 +7,7 @@ import type { AgentRow, Group } from "../core/labels";
 import type { TerminalRecord } from "../core/events";
 import type { Layout, SpaceInfo, TabInfo } from "../core/layout";
 import { programOf } from "../core/labels";
+import { spaceTitle } from "./space-title";
 import { classifyWebUrl } from "../host/web";
 
 /** Every word appears somewhere in the text (case ignored; `words` already lowercase). */
@@ -79,13 +80,13 @@ export function searchOpen(machines: readonly SearchMachine[], query: string, op
     const machineOf = (s: SpaceInfo) => s.machine ?? m.name;
     for (const space of m.layout.spaces) {
       const machine = machineOf(space);
-      const spaceName = space.name || "Untitled space";
+      const spaceName = spaceTitle(space, recs);
       const base = { machineId: m.id, machine, space: space.id };
       const addrs = space.tabs.flatMap((t) => t.terminals);
       const groups = addrs.map((a) => rows.get(a)?.group).filter((g): g is Group => !!g);
       const group: Group | "plain" = URGENCY.find((g) => groups.includes(g)) ?? "plain";
       const branch = m.branches?.[space.id] ?? "";
-      if (matches(words, space.name, space.folder, branch, machine)) {
+      if (matches(words, spaceName, space.folder, branch, machine)) {
         const bits = [branch, space.folder ? tildePath(space.folder) : "", `@${machine}`, plural(space.tabs.length, "tab")].filter(Boolean);
         out.push({ ...base, key: `${m.id}|space|${space.id}`, kind: "space", name: spaceName, subtitle: bits.join(" "), group });
       }
