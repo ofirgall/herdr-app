@@ -424,3 +424,7 @@ code { font-family: var(--mono); font-size: 0.9em; background: var(--surface-2);
 .find { width: 100%; box-sizing: border-box; margin: 0 0 12px; padding: 10px 14px; border-radius: 12px; border: 1px solid var(--border); background: var(--surface); color: var(--text); font-size: 16px; }
 .find::placeholder { color: var(--muted); }
 .toast-region { display: contents; }
+
+/* ---------------------------------------------------------------- host banner */
+.host-banner { position: fixed; left: calc(var(--safe-left) + 10px); right: calc(var(--safe-right) + 10px); bottom: calc(var(--safe-bottom) + 68px); z-index: 9; display: flex; align-items: center; gap: 8px; padding: 6px 12px; border-radius: 8px; background: var(--surface); border: 1px solid var(--border); color: var(--muted); font-size: 12px; pointer-events: none; }
+.host-banner .dot { flex: none; }

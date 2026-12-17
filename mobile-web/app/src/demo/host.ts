@@ -4,7 +4,7 @@
  *
  * Codes: DEMO-CODE pairs after 2 s; NOPE-NOPE is declined; FA11-FA11 fails on the computer;
  * 0000-0000 is expired; 9999-9999 is locked; anything else is a wrong code.
- * URL switches: `nohost` (no host answers), `standalone=0`, `ios=1`, `secure=0`, `perm=denied`,
+ * URL switches: `nohost` (no host answers), `datadown` (every data route answers 404: host-data features off), `standalone=0`, `ios=1`, `secure=0`, `perm=denied`,
  * `webdown` (the web origin is unavailable), `weberr=403|409|502` (web pane tickets fail so).
  *
  * Web panes: `/api/web/open` answers with a blob: page standing in for the proxied one. Its clock
@@ -13,6 +13,8 @@
 import type { FetchLike, HostMachine } from "../host/api";
 import { formatCodeInput } from "../host/pairing";
 import type { Platform } from "../host/platform";
+import { demoEventStream, demoSnapshot } from "./host-data";
+import { handleDemoRoute } from "./host-routes";
 import type { NotificationLike, PushDeps, RegistrationLike, SubscriptionLike } from "../host/push";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -23,6 +25,8 @@ export interface DemoHostOptions {
   excluded: () => { name: string; reason: string }[];
   /** No host answers (the app is "not served by a Herdr host"). */
   noHost?: boolean;
+  /** An old host: the data routes (`/api/data/*`, peek, places, chats, actions...) answer 404. */
+  dataDown?: boolean;
   /** How long the computer takes to answer the confirm. */
   confirmMs?: number;
   /** Web panes: `down` = the web origin is unavailable; `error` = tickets fail with this status. */
@@ -120,9 +124,21 @@ export function demoHostFetch(o: DemoHostOptions): FetchLike {
       if (!/^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:|\/|$)/.test(target)) return json(403, { error: "not a localhost page" });
       return json(200, { url: demoWebPage(machine, target) });
     }
+    if (DATA_ROUTE.test(p)) {
+      if (o.dataDown) return json(404, { error: "not found" });
+      if (p === "/api/data/snapshot" && method === "GET") return json(200, demoSnapshot());
+      if (p === "/api/data/events" && method === "GET") {
+        return new Response(demoEventStream(), { status: 200, headers: { "content-type": "text/event-stream", "cache-control": "no-store" } });
+      }
+      const r = await handleDemoRoute({ method, path: p, url, body });
+      if (r) return r;
+    }
     return json(404, { error: "not found" });
   };
 }
+
+/** The routes `mobile-host-data` adds. */
+const DATA_ROUTE = /^\/api\/(data|agents|places|projects|worktrees|new-space|chats|actions|notify)(\/|$)/;
 
 /** The demo's browser: platform flags from the URL, and a push side that only pretends. */
 export function demoPlatformAndPush(q: URLSearchParams): { platform: Platform; pushDeps: Omit<PushDeps, "platform" | "link">; notifications: NotificationLike[] } {

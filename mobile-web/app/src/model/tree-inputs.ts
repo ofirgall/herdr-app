@@ -49,7 +49,25 @@ export interface GitSource {
   agent?(address: string): GitInfoLike | null | undefined;
 }
 
+/** An ez create in flight (or just failed) that has no space yet: shown after its repo's worktrees. */
+export interface CreatingInput {
+  id: string;
+  name: string;
+  /** The repo folder it is made from; the space with this folder gets the row. */
+  repo: string;
+  stage?: string | null;
+  failed?: boolean;
+}
+
+/** What the host knows that the tree draws (all optional: without a host the tree has fewer fields). */
+export interface HostTree {
+  creating?: readonly CreatingInput[];
+  /** Watched commands the host knows (by the phone's terminal address), besides the `herdr.watch` label. */
+  watched?: (address: string) => boolean;
+}
+
 export interface TreeInputs {
   sessions: readonly SessionLike[];
   git?: GitSource;
+  host?: HostTree;
 }

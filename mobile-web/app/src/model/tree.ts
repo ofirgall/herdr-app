@@ -11,6 +11,7 @@
 import { agentLinks } from "@herdr/agent-model/links.js";
 import { agentPrBranch, prsByBranch, prTokens } from "@herdr/agent-model/pull-requests.js";
 import { freshSpaces, LABELS, pendingSpaces } from "@herdr/agent-model/adoption.js";
+import { isWatched } from "@herdr/agent-model/notify.js";
 import { reviewProgress, statusSummary } from "@herdr/agent-model/status.js";
 import { nestSpaces } from "@herdr/agent-model/space-tree.js";
 import {
@@ -87,6 +88,9 @@ interface Ctx {
   meta: unknown;
   prs: Map<string, any>;
   git: TreeInputs["git"];
+  host: TreeInputs["host"];
+  /** Creating rows already placed (a repo folder matches one space). */
+  usedCreates: Set<string>;
   folds: Folds;
   records: Map<string, TerminalRecord>;
   rowsBy: Map<string, AgentRow>;
@@ -110,6 +114,7 @@ function agentNode(ctx: Ctx, row: AgentRow, tabName: string, tabId: string | und
   const detail = title && title.toLowerCase() !== name.toLowerCase() && title !== row.program ? title : row.program;
   const review = reviewProgress(rec?.labels);
   const links = agentLinks(rec?.labels);
+  const bell = isWatched(rec?.labels) || ctx.host?.watched?.(row.address) === true;
   const branch = agentPrBranch(gitOf(ctx.git?.agent?.(row.address)), spaceGit);
   const pr = branch ? prInfo(ctx.prs.get(branch)) : undefined;
   return {
@@ -120,6 +125,7 @@ function agentNode(ctx: Ctx, row: AgentRow, tabName: string, tabId: string | und
     ...(pr ? { pr } : {}),
     ...(Object.keys(links).length ? { links } : {}),
     pinned: row.pinned,
+    ...(bell ? { bell: true } : {}),
     ...(tabId ? { tab: tabId } : {}),
   };
 }
@@ -160,6 +166,14 @@ function buildSpace(ctx: Ctx, item: Item, depth: number, isRoot: boolean): Space
     children = listWithMore(`s:${item.id}`, built, ctx.minimized, ctx.phoneMin);
   }
 
+  // ez creates for this repo (host `creates`/`jobs`), after its worktrees; each is shown once.
+  for (const c of ctx.host?.creating ?? []) {
+    if (c.repo !== item.folder || ctx.usedCreates.has(c.id)) continue;
+    ctx.usedCreates.add(c.id);
+    children.push({ kind: "creating", key: `c:${c.id}`, name: c.name, ...(c.stage ? { stage: c.stage } : {}), ...(c.failed ? { failed: true } : {}) });
+  }
+
+  const bell = agents.some((a) => a.bell) || built.some((b) => b.bell);
   const branch = spaceGit?.branch || undefined;
   const pr = branch ? prInfo(ctx.prs.get(branch)) : undefined;
   const links = spaceLinks(ctx.meta, item.id) as Record<string, string>;
@@ -172,6 +186,7 @@ function buildSpace(ctx: Ctx, item: Item, depth: number, isRoot: boolean): Space
     ...(typeof spaceGit?.behind === "number" ? { behind: spaceGit.behind } : {}),
     ...(pr ? { pr } : {}),
     ...(fresh ? { fresh: true } : {}),
+    ...(bell ? { bell: true } : {}),
     ...(ctx.minimizedNow.has(item.id) ? { minimized: true as const } : {}),
     folded, rows: folded ? [] : rows, children: folded ? [] : children, pendingTabs: item.pendingTabs,
     summary, ...(Object.keys(links).length ? { links } : {}),
@@ -240,7 +255,7 @@ interface SessionResult {
   dropped: DroppedOps[];
 }
 
-function buildSession(session: SessionLike, inputs: TreeInputs, overrides: Overrides, folds: Folds, opts: BuildOptions): SessionResult {
+function buildSession(session: SessionLike, inputs: TreeInputs, usedCreates: Set<string>, overrides: Overrides, folds: Folds, opts: BuildOptions): SessionResult {
   const only = opts.root;
   const records = new Map(session.terminals.map((t) => [t.address, t] as const));
   const rowList = session.rows ?? agentRows({ id: session.id, name: session.name }, session.terminals, { layout: session.layout });
@@ -312,7 +327,7 @@ function buildSession(session: SessionLike, inputs: TreeInputs, overrides: Overr
     const applied = applyOverrides({ groups: baseGroups, spaces: baseSpaces }, ops);
     const ap = applied.tree;
     const ctx: Ctx = {
-      session, machine: m, meta, prs, git: inputs.git, folds, records, rowsBy, fresh: freshMap, minimized: opts.flat ? new Set() : ap.minimized, minimizedNow: ap.minimized, phoneMin: ap.phoneMinimized, kids, parents,
+      session, machine: m, meta, prs, git: inputs.git, host: inputs.host, usedCreates, folds, records, rowsBy, fresh: freshMap, minimized: opts.flat ? new Set() : ap.minimized, minimizedNow: ap.minimized, phoneMin: ap.phoneMinimized, kids, parents,
     };
 
     if (only !== undefined) {
@@ -401,8 +416,9 @@ export function buildTree(inputs: TreeInputs, overrides: Overrides = {}, folds: 
   const dropped: DroppedOps[] = [];
   let changes = 0;
   let rooted: SpaceNode | PendingNode | undefined;
+  const usedCreates = new Set<string>();
   for (const session of inputs.sessions) {
-    const r = buildSession(session, inputs, overrides, folds, opts);
+    const r = buildSession(session, inputs, usedCreates, overrides, folds, opts);
     machines.push(...r.machines);
     pinned.push(...r.pinned);
     dropped.push(...r.dropped);

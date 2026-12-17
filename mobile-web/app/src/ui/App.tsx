@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef } from "preact/hooks";
 import { OPEN_MESSAGE } from "../sw/handlers";
-import { MachineChip, Sheet, TabBar, Toasts } from "./components";
+import { HostBanner, MachineChip, Sheet, TabBar, Toasts } from "./components";
+import { HostWiring } from "./host-wiring";
 import { closeSheet, sheets } from "./sheets";
 import { InfoButton } from "./info";
 import { RecordOpened } from "./opened";
@@ -34,6 +35,7 @@ export function App({ services, createView }: { services: Services; createView: 
       <NotificationSync />
       <StartRefresh />
       <RecordOpened />
+      <HostWiring />
     </ServicesContext.Provider>
   );
 }
@@ -86,6 +88,7 @@ function Screens({ createView }: { createView: ViewFactory }) {
       {screen}
       {isTopLevel(route) && !toWelcome ? <TabBar route={route} /> : null}
       {isTopLevel(route) && !toWelcome ? <MachineChip /> : null}
+      {isTopLevel(route) && !toWelcome ? <HostBanner /> : null}
       {isTopLevel(route) || toWelcome || route.name === "welcome" || route.name === "settings" ? <InfoButton /> : null}
       {demo && (isTopLevel(route) || route.name === "welcome" || route.name === "pair" || route.name === "settings") ? <div class="demo-ribbon">DEMO</div> : null}
     </>

@@ -1,8 +1,9 @@
 import { useEffect, useRef } from "preact/hooks";
 import type { PhoneLayoutStore } from "../layout-overrides/store";
-import type { GitSource, SessionLike } from "../model/tree-inputs";
+import type { GitSource, HostTree, SessionLike } from "../model/tree-inputs";
 import { buildTree } from "../model/tree";
 import type { BuildOptions, Folds, Overrides, Tree } from "../model/tree-types";
+import { treeHost } from "./git";
 import { useSubscription } from "./hooks";
 
 /** What a `MachineSession` offers: its config and a state object that is replaced on every change. */
@@ -13,6 +14,8 @@ export interface SessionSource {
 
 export interface TreeOptions extends BuildOptions {
   git?: GitSource;
+  /** Host facts the tree draws; default: what the host wiring last set (`treeHost`). */
+  host?: HostTree;
   overrides?: Overrides;
   folds?: Folds;
   /** Space ids opened on this phone, by session (machine) id. */
@@ -42,10 +45,10 @@ export function createTreeMemo() {
 
   return (sessions: readonly SessionSource[], opts: TreeOptions = {}): Tree => {
     const likeList = sessions.map((s) => like(s, opts.openedOnPhone?.get(s.config.id)));
-    const key: unknown[] = [...likeList, opts.git, opts.overrides, opts.folds, opts.root, opts.flat];
+    const key: unknown[] = [...likeList, opts.git, opts.host, opts.overrides, opts.folds, opts.root, opts.flat];
     if (last && lastKey && key.length === lastKey.length && key.every((k, i) => k === lastKey![i])) return last;
     lastKey = key;
-    last = buildTree({ sessions: likeList, git: opts.git }, opts.overrides ?? NO_OVERRIDES, opts.folds ?? NO_FOLDS, { root: opts.root, flat: opts.flat });
+    last = buildTree({ sessions: likeList, git: opts.git, host: opts.host }, opts.overrides ?? NO_OVERRIDES, opts.folds ?? NO_FOLDS, { root: opts.root, flat: opts.flat });
     return last;
   };
 }
@@ -109,11 +112,11 @@ export function useTree(sessions: readonly SessionSource[], opts: TreeOptions & 
   memo.current ??= createTreeMemo();
   const snap = useRef<{ store: PhoneLayoutStore; take: () => LayoutSnapshot } | undefined>(undefined);
   useSubscription(opts.layout);
-  let merged: TreeOptions = opts;
+  let merged: TreeOptions = opts.host ? opts : { ...opts, host: treeHost.value };
   if (opts.layout) {
     if (snap.current?.store !== opts.layout) snap.current = { store: opts.layout, take: createSnapshotter(opts.layout) };
     const s = snap.current.take();
-    merged = { ...opts, overrides: opts.overrides ?? s.overrides, folds: opts.folds ?? s.folds, openedOnPhone: opts.openedOnPhone ?? s.openedOnPhone };
+    merged = { ...merged, overrides: opts.overrides ?? s.overrides, folds: opts.folds ?? s.folds, openedOnPhone: opts.openedOnPhone ?? s.openedOnPhone };
   }
   const tree = memo.current(sessions, merged);
   const layout = opts.layout;

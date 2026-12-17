@@ -9,6 +9,7 @@ import { useContext } from "preact/hooks";
 import { Core, MachineManager, MachineStore, UnreachableError, type VisibilitySource } from "../core";
 import { pinnedFingerprints, type MachineConfig } from "../transport";
 import { HostApi } from "../host/api";
+import { HostData } from "../host/data";
 import { HostLink, PairingStore } from "../host/pairing";
 import { NO_PUSH_PLATFORM, detectPlatform, type Platform } from "../host/platform";
 import { PushClient, type PushDeps } from "../host/push";
@@ -47,6 +48,8 @@ export interface Services {
   clipboard: ClipboardLike;
   /** The paired computer: pairing, its machine list (refresh), unpair. */
   host: HostLink;
+  /** The paired host's data stream store (design D5); undefined while not paired or when the app was built without it. */
+  readonly hostData?: HostData;
   /** What the browser can do (standalone, iOS tab, secure context, push). */
   platform: Platform;
   /** Notifications: on/off, prefs, closing stale ones and the badge. */
@@ -77,6 +80,10 @@ export interface CreateOptions {
   /** The service worker side of push (registration, permission prompt, badge). */
   pushDeps?: Omit<PushDeps, "platform" | "link">;
   deviceName?: string;
+  /** Follow the host's data stream when paired (default true; tests that need quiet turn it off). */
+  hostData?: boolean;
+  /** Passed to the host data store (tests). */
+  hostDataOptions?: Partial<import("../host/data").HostDataOptions>;
 }
 
 export function createServices(o: CreateOptions): Services {
@@ -140,6 +147,21 @@ export function createServices(o: CreateOptions): Services {
 
   const platform = o.platform ?? (typeof window === "undefined" ? NO_PUSH_PLATFORM : detectPlatform());
   const host = new HostLink(o.api ?? new HostApi(), o.pairing ?? new PairingStore(typeof window === "undefined" ? null : window.localStorage), store, o.relayUrl);
+  // One host data store per pairing: made when paired, closed when unpaired or re-paired with another token.
+  let hostData: HostData | undefined;
+  let hostToken: string | undefined;
+  const syncHostData = () => {
+    const token = host.pairing.get()?.token;
+    if (hostData && token !== hostToken) { hostData.dispose(); hostData = undefined; }
+    if (token && !hostData && o.hostData !== false) {
+      hostToken = token;
+      hostData = new HostData({ api: host.api, token: () => host.pairing.get()?.token ?? null, visibility: o.visibility, ...o.hostDataOptions });
+      hostData.start();
+    }
+    if (!token) hostToken = undefined;
+  };
+  host.pairing.subscribe(syncHostData);
+  syncHostData();
   const push = new PushClient({
     platform, link: host,
     ...(o.pushDeps ?? {
@@ -154,6 +176,7 @@ export function createServices(o: CreateOptions): Services {
   });
 
   return {
+    get hostData() { return hostData; },
     store, machines, deviceKey, problems, hostKeyAsk, host, push, platform, deviceName: o.deviceName ?? "phone", fakePush: o.fakePush,
     async testConnection(config, onHostKey) {
       const key = await deviceKey();

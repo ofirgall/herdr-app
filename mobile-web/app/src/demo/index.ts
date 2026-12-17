@@ -286,8 +286,14 @@ export async function createDemoServices(): Promise<Services> {
   const seedStore = new MachineStore(localStorage, KEY);
   if (fresh && !onboard) await seed(seedStore);
   const hostMachines = await demoHostMachines();
-  // Branches per space and agent; a paired computer's host `places` fill this in later.
-  gitSource.value = {
+  // The default demo is already paired with its computer (the host data stream fills the tree); `nohost` and
+  // `onboard` are not, so the tree gets its branches from here instead.
+  const prepaired = !onboard && !q.has("nohost");
+  const pairing = new PairingStore(localStorage, PAIR_KEY);
+  if (prepaired && !pairing.paired) {
+    pairing.set({ token: "demo-prepaired", device: { name: "iphone", fingerprint: "SHA256:demo" }, computer: "studio", pairedAt: new Date().toISOString(), excluded: [] });
+  }
+  if (!prepaired) gitSource.value = {
     space: (id) => (DEMO_BRANCH[id] ? { repo: "acme/app", branch: DEMO_BRANCH[id], linked: id.startsWith("s-web-") } : null),
     agent: (address) => (DEMO_BRANCH[address] ? { repo: "acme/app", branch: DEMO_BRANCH[address] } : null),
   };
@@ -302,12 +308,13 @@ export async function createDemoServices(): Promise<Services> {
     },
     demo: true,
     api: new HostApi(demoHostFetch({
-      machines: () => hostMachines,
+      machines: () => (prepaired && pairing.paired ? [] : hostMachines),
       excluded: () => [],
       noHost: q.has("nohost"),
+      dataDown: q.has("datadown"),
       web: { down: q.has("webdown"), error: Number(q.get("weberr")) || undefined },
     })),
-    pairing: new PairingStore(localStorage, PAIR_KEY),
+    pairing,
     relayUrl: () => "wss://studio.tail0.ts.net",
     platform,
     pushDeps,

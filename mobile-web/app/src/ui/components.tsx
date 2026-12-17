@@ -8,6 +8,7 @@ import { openNewSheet } from "./sheets/NewSheet";
 import { dismissToast, toast, toasts, type ToastItem } from "./toasts";
 import { machineLabel } from "./machine-status";
 import { useServices } from "./services";
+import { useHostData } from "./use-host";
 
 const svg = (d: ComponentChildren, extra = {}) => (
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" {...extra}>{d}</svg>
@@ -199,4 +200,16 @@ export function MachineBanners({ sessions }: { sessions: MachineSession[] }) {
       })}
     </>
   );
+}
+
+/**
+ * One quiet line above the tab bar while the paired host does not answer: the tree and everything
+ * read from the core keep working, and what needs the host says so itself (design D11).
+ */
+export function HostBanner() {
+  const data = useHostData();
+  const state = data?.state.value;
+  if (state !== "down" && state !== "unsupported") return null;
+  const text = state === "unsupported" ? "Your computer's Herdr host is too old for agent text, git state and new spaces." : "Your computer's Herdr host isn't answering: agent text, git state and new spaces are off.";
+  return <div class="host-banner" role="status" data-state={state}><span class="dot bad" />{text}</div>;
 }

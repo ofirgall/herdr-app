@@ -4,9 +4,12 @@
  * Terminal header shows no branch.
  */
 import { signal } from "@preact/signals";
-import type { GitSource } from "../model/tree-inputs";
+import type { GitSource, HostTree } from "../model/tree-inputs";
 
 export const gitSource = signal<GitSource | undefined>(undefined);
+
+/** Creating rows and watched commands from the host (set by `HostWiring`, read by `useTree`). */
+export const treeHost = signal<HostTree | undefined>(undefined);
 
 /** The branch of an agent's own checkout, if known. */
 export function agentBranch(address: string): string | undefined {
