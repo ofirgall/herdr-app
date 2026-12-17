@@ -1,0 +1,252 @@
+import { RECENT_DAYS } from "./fr.js";
+export { RECENT_DAYS };
+/** Closed conversations shown per group before "Show more". */
+export declare const PER_GROUP = 10;
+/** Running conversations that get a ctrl+N number. */
+export declare const MAX_NUMBER = 10;
+export type Repo = {
+    /**
+     * the repo's main folder (the same for all of its worktrees), the card's identity
+     */
+    key: string;
+    /**
+     * the repo's name
+     */
+    name: string;
+};
+export type MachineInput = {
+    /**
+     * the machine's name (as the app and the document placement know it)
+     */
+    name: string;
+    /**
+     * default true. Offline: pass the last data received; its rows are greyed and get no numbers
+     */
+    online?: boolean;
+    /**
+     * that machine's terminals: `{ address, status?, title?, labels?, session?: { agent, id }, folder?, program? }`;
+     *    an agent terminal is one with a `session`, or `program.agent`, or `agent` set
+     */
+    terminals?: any[];
+    /**
+     * that machine's fr sessions (`fr.parseSessions`): `{ id, agent, title, directory, timestamp, message_count, resume_command, account, ... }`
+     */
+    sessions?: any[];
+    /**
+     * `lineage.parseForks(tsv)` rows of that machine
+     */
+    lineage?: any[];
+    /**
+     * that machine's `herdr.conversations` value (null: nothing organised yet)
+     */
+    doc?: any;
+    /**
+     * the folder's git common dir or main checkout, for folders that exist (the clients run git and cache it);
+     * null or missing: `repoGroup`'s path rule decides
+     */
+    repoOf?: (folder: string) => string | null | undefined;
+};
+export type ChatRow = {
+    kind: "chat";
+    /**
+     * unique across machines (`<machine>\0<key>`); use it as the row's identity
+     */
+    id: string;
+    /**
+     * `<agent>:<session id>` (the document's key), or `terminal:<address>` for an agent with no session
+     */
+    key: string;
+    machine: string;
+    /**
+     * "claude", "codex", ...
+     */
+    agent: string;
+    /**
+     * null for a terminal-keyed row
+     */
+    sessionId: string | null;
+    /**
+     * the shown name: the document's title, else fr's, else the terminal's
+     */
+    title: string;
+    /**
+     * the document's title for it (what Rename edits), or null
+     */
+    custom: string | null;
+    /**
+     * where it ran ("" when unknown)
+     */
+    folder: string;
+    repo: Repo;
+    /**
+     * last turn (ms); a running chat fr does not know yet counts as `now`
+     */
+    at: number;
+    messages: number;
+    /**
+     * a terminal runs it now
+     */
+    running: boolean;
+    /**
+     * the running terminal's address (the first, by address)
+     */
+    terminal: string | null;
+    /**
+     * every terminal running it
+     */
+    terminals: string[];
+    /**
+     * the running agent's most urgent status ("blocked" | "working" | "done" | "idle" | ...)
+     */
+    status: string | null;
+    /**
+     * pin time (ms)
+     */
+    pinned: number | null;
+    /**
+     * archive mark (ms); an archived running chat still lists in its group
+     */
+    archived: number | null;
+    /**
+     * key of the chat it hangs under, null for a top-level row
+     */
+    parent: string | null;
+    /**
+     * key of the chat it was forked from (lineage), shown even when a manual parent overrides it
+     */
+    forkOf: string | null;
+    /**
+     * 0 for top-level, 1 under a parent, ...
+     */
+    depth: number;
+    /**
+     * rows nested directly under it in the list (hidden closed ones included)
+     */
+    children: number;
+    /**
+     * false for a terminal-keyed row: no pin, group, nesting, archive, title
+     */
+    organisable: boolean;
+    /**
+     * its machine is unreachable: greyed, no open or resume
+     */
+    offline: boolean;
+    /**
+     * the ctrl+N number (1..10), running chats of online machines only
+     */
+    number: number | null;
+    /**
+     * the card the row is in
+     */
+    cardId: string;
+    /**
+     * fr's session (for `resume.plan`: `resume_command`, `directory`, ...), null when fr does not list it
+     */
+    session: any | null;
+    /**
+     * fr's account label ("" without one)
+     */
+    account: string;
+};
+export type MoreRow = {
+    kind: "more";
+    id: string;
+    machine: string;
+    cardId: string;
+    /**
+     * closed conversations not shown yet
+     */
+    hidden: number;
+};
+export type Card = {
+    /**
+     * `<machine>\0<group id>`; `<machine>\0pinned` and `<machine>\0archived` for the two fixed cards
+     */
+    id: string;
+    machine: string;
+    /**
+     * repo: an automatic group; group: one of the person's
+     */
+    kind: "pinned" | "repo" | "group" | "archived";
+    /**
+     * the group id: `repo:<repo folder>` or `g-…`; null for pinned and archived
+     */
+    group: string | null;
+    title: string;
+    /**
+     * the repo's folder for a repo card (to tell two repos of one name apart), else null
+     */
+    sub: string | null;
+    /**
+     * top to bottom, children right after their parent (`depth`), "Show more" last
+     */
+    rows: (ChatRow | MoreRow)[];
+    /**
+     * minimized (or Archived) and not opened: draw the header only
+     */
+    folded: boolean;
+    /**
+     * the document's flag of the group
+     */
+    minimized: boolean;
+    offline: boolean;
+    /**
+     * over every chat of the card, folded or paged out too
+     */
+    counts: {
+        running: number;
+        closed: number;
+        total: number;
+        status: {
+            status: string;
+            count: number;
+        }[];
+    };
+};
+export type BuildResult = {
+    /**
+     * per machine in input order: Pinned, groups, Archived (empty cards left out, except the person's groups)
+     */
+    cards: Card[];
+    /**
+     * ctrl+N number -> row
+     */
+    index: Map<number, ChatRow>;
+    machines: {
+        name: string;
+        online: boolean;
+    }[];
+};
+/**
+ * The repo a folder belongs to, for the automatic groups. `repoOf(folder)` (git: the common dir of a
+ * folder that exists) decides when it answers; otherwise, for folders git cannot answer for, the path
+ * rule: `<p>/.ez/<repo>/<branch>` is `<p>/<repo>`, `<repo>/.claude/worktrees/<x>` is `<repo>`, and any
+ * other folder is its own repo (a folder that is not in a git repo is its own group). No folder: "".
+ * @param {string | null | undefined} folder
+ * @param {((folder: string) => string | null | undefined) | undefined} [repoOf]
+ * @returns {Repo}
+ */
+export declare function repoGroup(folder: string | null | undefined, repoOf?: ((folder: string) => string | null | undefined) | undefined): Repo;
+/**
+ * Builds the Chats list.
+ *
+ * `machines` in the order to show them (usually the local machine first). `now`: ms, the caller's
+ * clock. `days`: how far back closed conversations are listed (RECENT_DAYS; pass the same value
+ * the sessions were fetched with, widened by "Show more" steps). `expanded`: ids of the cards the
+ * person opened (a minimized group, Archived). `more`: card id -> how many closed conversations
+ * beyond the first 10 are revealed (the "Show more" state). The caller keeps both and passes them in.
+ *
+ * Per machine (a group never mixes machines) the cards are: Pinned, the groups in the document's
+ * order, the other automatic groups by most recent activity, then Archived (folded, with its
+ * count). Running conversations are numbered 1..10 in that order across machines, folded cards
+ * included; offline machines and closed conversations get no number.
+ * @param {{ machines: MachineInput[], now: number, days?: number, expanded?: Iterable<string>, more?: Record<string, number> | Map<string, number> }} input
+ * @returns {BuildResult}
+ */
+export declare function build({ machines, now, days, expanded, more }: {
+    machines: MachineInput[];
+    now: number;
+    days?: number;
+    expanded?: Iterable<string>;
+    more?: Record<string, number> | Map<string, number>;
+}): BuildResult;
