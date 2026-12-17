@@ -193,15 +193,49 @@ function LineageLink({ link, hide, onTap }: LinkProps) {
 }
 
 const ACTIVITY_CAP = 10;
+/** Levels drawn indented; deeper subagents fold into a count under their last drawn ancestor. */
+export const TREE_LEVELS = 6;
 
-function Activity({ lines, now }: { lines: readonly ActivityLine[]; now: number }) {
+export interface TreeRow { line: ActivityLine; depth: number; /** Descendants folded below this row (deeper than TREE_LEVELS). */ folded: number }
+
+/**
+ * Orders lines as a tree: a subagent follows its parent (`parentOf`: subagent id -> parent id),
+ * indented by depth. A line whose parent is not among `lines` (gone, or hidden) is top-level; shells
+ * and parentless lines keep their order. Subagents deeper than TREE_LEVELS fold into `folded`.
+ */
+export function activityTree(lines: readonly ActivityLine[], parentOf: ReadonlyMap<string, string>): TreeRow[] {
+  const ids = new Set(lines.map((l) => l.id));
+  const kids = new Map<string, ActivityLine[]>();
+  const roots: ActivityLine[] = [];
+  for (const l of lines) {
+    const p = l.kind === "subagent" ? parentOf.get(l.id) : undefined;
+    if (p && p !== l.id && ids.has(p)) kids.set(p, [...(kids.get(p) ?? []), l]);
+    else roots.push(l);
+  }
+  const out: TreeRow[] = [];
+  const seen = new Set<string>();
+  const fold = (id: string): number => (kids.get(id) ?? []).reduce((n, k) => { if (seen.has(k.id)) return n; seen.add(k.id); return n + 1 + fold(k.id); }, 0);
+  const walk = (l: ActivityLine, depth: number): void => {
+    if (seen.has(l.id)) return;
+    seen.add(l.id);
+    if (depth === TREE_LEVELS - 1) { out.push({ line: l, depth, folded: fold(l.id) }); return; }
+    out.push({ line: l, depth, folded: 0 });
+    for (const k of kids.get(l.id) ?? []) walk(k, depth + 1);
+  };
+  for (const r of roots) walk(r, 0);
+  for (const l of lines) walk(l, 0); // a parent cycle has no root: still shown
+  return out;
+}
+
+function Activity({ lines, now, parentOf }: { lines: readonly ActivityLine[]; now: number; parentOf: ReadonlyMap<string, string> }) {
   const [tab, setTab] = useState<"current" | "history">("current");
   const [all, setAll] = useState(false);
   const [full, setFull] = useState<Record<string, true>>({});
   const runSub = lines.filter((l) => l.kind === "subagent" && l.state === "running").length;
   const runSh = lines.filter((l) => l.kind === "shell" && l.state === "running").length;
   const shown = tab === "current" ? visibleLines(lines, now) : lines.filter((l) => l.state !== "running");
-  const list = all ? shown : shown.slice(0, ACTIVITY_CAP);
+  const tree = activityTree(shown, parentOf);
+  const list = all ? tree : tree.slice(0, ACTIVITY_CAP);
   return (
     <div class="as-activity">
       <div class="as-act-head">
@@ -211,19 +245,19 @@ function Activity({ lines, now }: { lines: readonly ActivityLine[]; now: number 
           <button role="tab" aria-selected={tab === "history"} class={tab === "history" ? "on" : ""} onClick={() => setTab("history")}>History</button>
         </span>
       </div>
-      {list.map((l) => {
+      {list.map(({ line: l, depth, folded }) => {
         const t = rowTiming(l.state, l.startedMs ?? null, l.endedMs ?? null, now);
         return (
-          <button key={l.id} class={`as-act ${l.kind}`} onClick={() => l.kind === "shell" && setFull({ ...full, [l.id]: true })}>
+          <button key={l.id} class={`as-act ${l.kind}`} data-depth={depth} style={depth ? { "padding-left": `${depth * 14}px` } : undefined} onClick={() => l.kind === "shell" && setFull({ ...full, [l.id]: true })}>
             <span class="as-act-mark">{l.kind === "shell" ? (l.monitor ? "~" : "$") : "◇"}</span>
             {l.agentKind ? <span class="as-act-kind">{l.agentKind}</span> : null}
             <span class={`as-act-text ${full[l.id] ? "open" : ""}`}>{l.description}</span>
-            <span class="as-act-state">{l.state === "running" ? "" : `${l.state} `}{t ?? ""}</span>
+            <span class="as-act-state">{l.state === "running" ? "" : `${l.state} `}{t ?? ""}{folded ? ` · +${folded} deeper` : ""}</span>
           </button>
         );
       })}
       {!shown.length ? <div class="muted as-act-empty">{tab === "current" ? "Nothing running." : "Nothing finished yet."}</div> : null}
-      {shown.length > ACTIVITY_CAP ? <button class="link-btn" onClick={() => setAll(!all)}>{all ? "show fewer" : `+${shown.length - ACTIVITY_CAP} more`}</button> : null}
+      {tree.length > ACTIVITY_CAP ? <button class="link-btn" onClick={() => setAll(!all)}>{all ? "show fewer" : `+${tree.length - ACTIVITY_CAP} more`}</button> : null}
     </div>
   );
 }
@@ -365,7 +399,7 @@ export function AgentSheet({ machineId, address, from }: AgentSheetIds) {
         </button>
       ) : null}
       {review ? <div class="as-line">{review.left} of {review.total} files left to review</div> : null}
-      {lines?.length ? <Activity lines={lines} now={now} /> : null}
+      {lines?.length ? <Activity lines={lines} now={now} parentOf={new Map((summary?.subagents ?? []).flatMap((x) => (x.parent ? [[x.id, x.parent] as [string, string]] : [])))} /> : null}
       {links.length ? <div class="as-links">{links.map(([t, u]) => <a key={t} class="chip" href={u} target="_blank" rel="noopener noreferrer">{t}</a>)}</div> : null}
       {watch.watching ? <div class="as-line">Watching a command: you'll be notified when it finishes</div> : null}
 

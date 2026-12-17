@@ -38,7 +38,8 @@ export interface Summary {
   contextText: string | null;
   branch: string | null;
   folder: string | null;
-  subagents: { id: string; kind: string; description: string; state: string; startedAt: number | null; endedAt: number | null }[];
+  /** `parent` is the parent subagent's id; absent for top-level (and for an orphan whose parent is gone). */
+  subagents: { id: string; kind: string; description: string; state: string; startedAt: number | null; endedAt: number | null; parent?: string }[];
   shells: { id: string; kind: string; description: string; state: string; startedAt: number | null; endedAt: number | null }[];
   running: { subagents: number; shells: number };
   lineage: { parent: number; forks: number };
@@ -191,7 +192,7 @@ export class AgentTracker {
     const dir = subModel.subagentDir(path) as string | null;
     const records = dir ? await this.metas(dir) : [];
     t.subagents = subModel.prune(
-      subModel.reconcile({ previous: t.subagents, records, parentLive: true, sessionObservedAt: null, parents: new Map(), now }),
+      subModel.reconcile({ previous: t.subagents, records, parentLive: true, sessionObservedAt: null, parents: await this.parents(dir, records), now }),
       now,
     );
     this.watchDir(t, dir);
@@ -208,12 +209,32 @@ export class AgentTracker {
       contextText: facts?.contextText ?? null,
       branch: facts?.branch ?? null,
       folder: facts?.cwd ?? null,
-      subagents: t.subagents.map((s) => ({ id: s.id, kind: s.kind, description: s.description, state: s.state, startedAt: s.startedAt ?? null, endedAt: s.endedAt ?? null })),
+      subagents: t.subagents.map((s) => ({ id: s.id, kind: s.kind, description: s.description, state: s.state, startedAt: s.startedAt ?? null, endedAt: s.endedAt ?? null, ...(s.parent ? { parent: s.parent as string } : {}) })),
       shells: t.shells.map((s) => ({ id: s.id, kind: s.kind, description: s.description || s.command || "", state: s.state, startedAt: s.startedAt ?? null, endedAt: s.endedAt ?? null })),
       running: { subagents: t.subagents.filter((s) => s.state === "running").length, shells: t.shells.filter((s) => s.state === "running").length },
       lineage: counts,
     };
     if (this.tracked.get(t.address) === t) this.ctx.hub.publish("agent", t.key, summary);
+  }
+
+  /**
+   * Parent of each nested record (spawnDepth > 1): the sibling transcript that mentions its
+   * tool-use id, found with `fs` like the shared model's grep, then `parentsFromGrep`.
+   */
+  private async parents(dir: string | null, records: any[]): Promise<Map<string, string | null>> {
+    const need = records.filter((r) => subModel.needsAttribution(r));
+    if (!dir || need.length === 0) return new Map();
+    let names: string[];
+    try { names = (await this.fs.readdir(dir)) as string[]; } catch { return new Map(); }
+    const ids = [...new Set(need.map((r) => r.toolUseId as string))];
+    let out = "";
+    for (const name of names.sort()) {
+      if (!/^agent-.+\.jsonl$/.test(name)) continue;
+      let text: string;
+      try { text = await this.fs.readFile(join(dir, name), "utf8"); } catch { continue; }
+      for (const id of ids) if (text.includes(id)) out += `${name}:${id}\n`;
+    }
+    return subModel.parentsFromGrep(out, records) as Map<string, string | null>;
   }
 
   /** Every parseable `agent-<id>.meta.json` of `dir`, with times from the files' stats. */

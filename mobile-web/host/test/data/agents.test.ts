@@ -63,6 +63,29 @@ describe("AgentTracker", () => {
     expect(summary()!.running.subagents).toBe(0);
   });
 
+  it("keeps the parent of nested subagents, and shows an orphan top-level", async () => {
+    const { summary, subDir } = await setup();
+    await waitFor(() => summary());
+    mkdirSync(subDir, { recursive: true });
+    const meta = (id: string, toolUseId: string, spawnDepth: number) =>
+      writeFileSync(join(subDir, `agent-${id}.meta.json`), JSON.stringify({ agentType: "Explore", description: id, toolUseId, spawnDepth }));
+    meta("a1", "toolu_1", 1);
+    meta("a2", "toolu_2", 2);
+    meta("a3", "toolu_3", 3);
+    meta("a9", "toolu_9", 2); // nobody mentions toolu_9: its parent is gone
+    const line = (tu: string) => JSON.stringify({ type: "assistant", message: { content: [{ type: "tool_use", id: tu, name: "Task", input: {} }] } }) + "\n";
+    writeFileSync(join(subDir, "agent-a1.jsonl"), line("toolu_2"));
+    writeFileSync(join(subDir, "agent-a2.jsonl"), line("toolu_3"));
+    writeFileSync(join(subDir, "agent-a3.jsonl"), "");
+    await waitFor(() => summary()!.subagents.length === 4);
+    const by = (id: string) => summary()!.subagents.find((s) => s.id === id)!;
+    expect(by("a1").parent).toBeUndefined();
+    expect(by("a2").parent).toBe("a1");
+    expect(by("a3").parent).toBe("a2");
+    expect("parent" in by("a9")).toBe(false);
+    expect(by("a2")).toMatchObject({ kind: "Explore", description: "a2", state: "running" });
+  });
+
   it("follows a background shell from its start to its notification", async () => {
     const { summary, path } = await setup();
     await waitFor(() => summary());

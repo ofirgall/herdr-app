@@ -59,7 +59,7 @@ export interface ToolFact { ok: boolean; state: ToolState; reason?: string; vers
 export interface Tools { ez: ToolFact; fr: ToolFact; gh: ToolFact; git: ToolFact }
 export interface MachineTool { reachable: boolean; fr: ToolFact | null }
 
-export interface SubagentOrShell { id: string; kind: string; description: string; state: string; startedAt: number | null; endedAt: number | null }
+export interface SubagentOrShell { id: string; kind: string; description: string; state: string; startedAt: number | null; endedAt: number | null; /** Parent subagent id; absent for top-level. */ parent?: string }
 
 /** One agent's facts in the snapshot, keyed `<machine>/<address>`. Never prompt or reply text. */
 export interface AgentSummary {
