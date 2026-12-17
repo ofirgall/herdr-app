@@ -4,7 +4,7 @@ import { prsByBranch } from "@herdr/agent-model/pull-requests.js";
 import { findPr } from "../../model/prs";
 import { Icon, StatusMark } from "../components";
 import { agentBranch } from "../git";
-import { openAgentSheet } from "../sheets/AgentSheet";
+import { openAgentSheet, useWatching } from "../sheets/AgentSheet";
 import { openPrSheet } from "../sheets/PrSheet";
 import { useSubscription } from "../hooks";
 import { QUICK_REPLIES, type BarKey } from "../keys";
@@ -65,6 +65,7 @@ export function TerminalScreen({ machineId, address, back, createView, visibilit
   const { machines, clipboard } = useServices();
   useSubscription(machines);
   const session = machines.get(machineId);
+  const watch = useWatching(machineId, address);
   const host = useRef<HTMLDivElement>(null);
   const ctl = useRef<TerminalController | null>(null);
   const [cs, setCs] = useState<ControllerState>({ attached: false, ctrl: false });
@@ -155,6 +156,12 @@ export function TerminalScreen({ machineId, address, back, createView, visibilit
             ) : null}
           </div>
         </div>
+        {watch.watching || watch.can ? (
+          <button class={`watchbtn ${watch.watching ? "on" : ""}`} aria-label={watch.watching ? "Stop watching" : "Notify when its command finishes"} aria-pressed={watch.watching}
+            disabled={!watch.can} onClick={() => void watch.toggle()}>
+            {Icon.bell()}
+          </button>
+        ) : null}
         {record ? (
           <button class="morebtn" aria-label="Agent actions" onClick={() => openAgentSheet({ machineId, address, from: "terminal" })}>{Icon.more()}</button>
         ) : null}

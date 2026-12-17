@@ -37,11 +37,11 @@ const labelCall = (peer: { calls: { method: string; params: unknown }[] }, key: 
   peer.calls.some((c) => c.method === "terminal.label" && (c.params as any).labels[key] === value);
 
 describe("agent sheet (reduced)", () => {
-  it("shows title, status, folder, where, review, links and watching, with the reason for no transcript", async () => {
+  it("shows title, status, folder, where, review, links and watching, with the reason there is no host", async () => {
     gitSource.value = { agent: () => ({ branch: "mobile-tree" }) };
     const { root } = await open("working");
     expect($(root, ".as-title")?.textContent).toContain("claude · api");
-    expect($(root, ".as-why")?.textContent).toContain("only read for Claude chats");
+    expect($(root, ".as-why")?.textContent).toContain("needs your computer's Herdr host");
     expect($(root, ".as-pill")?.textContent).toMatch(/^working/);
     const text = root.textContent ?? "";
     expect(text).toContain("mobile-tree");
