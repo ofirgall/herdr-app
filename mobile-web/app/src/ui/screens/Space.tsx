@@ -11,6 +11,7 @@ import { WebRow } from "../rows/WebRow";
 import { hrefOf, terminalHref, webHref } from "../route";
 import { useServices } from "../services";
 import { useWebStatus } from "../web";
+import { newAgentHref } from "./NewAgent";
 import { openAgentSheet } from "../sheets/AgentSheet";
 import { openSpaceSheet } from "../sheets/SpaceSheet";
 import { openTabSheet } from "../sheets/TabSheet";
@@ -54,6 +55,7 @@ export function SpaceScreen({ machineId, spaceId }: { machineId: string; spaceId
       <div class="topbar">
         {back}
         <h1 class="sp-title"><span class="sp-name">{node.name || "Untitled space"}</span><span class="sp-sub">{sub}</span></h1>
+        <a class="icon-btn" aria-label="New agent in this space" href={newAgentHref(targetKey(machineId, node.machine), spaceId)}>{Icon.plus()}</a>
         <button class="icon-btn" aria-label="Space options" onClick={() => openSpaceSheet({ machineId, spaceId })}>{Icon.more()}</button>
       </div>
       <MachineBanners sessions={[session]} />

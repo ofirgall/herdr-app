@@ -221,7 +221,7 @@ function MachineSection({ m, ctx, seen, now, open, onOpen }: { m: MachineNode; c
         <span class="grow" />
         {!showRows ? <StatusCounts counts={m.summary.counts} /> : null}
         {down ? <button class="btn retry" onClick={(e) => { e.stopPropagation(); session?.retry(); }}>Retry</button> : null}
-        <button class="plus-btn" aria-label={`New space on ${m.name}`} disabled={!writable} onClick={(e) => { e.stopPropagation(); navigate({ name: "new-space" }); }}>{Icon.plus()}</button>
+        <button class="plus-btn" aria-label={`New space on ${m.name}`} disabled={!writable} onClick={(e) => { e.stopPropagation(); navigate({ name: "new-space", machineId: m.machineId, ...(m.machine ? { on: m.machine } : {}) }); }}>{Icon.plus()}</button>
         <span class={`gchev ${showRows ? "open" : ""}`}>{Icon.chevron()}</span>
       </div>
       {reconnecting ? (
@@ -235,7 +235,7 @@ function MachineSection({ m, ctx, seen, now, open, onOpen }: { m: MachineNode; c
           {m.empty ? (
             <div class="no-spaces">
               <div>No spaces on this machine yet</div>
-              <button class="btn" disabled={!writable} onClick={() => navigate({ name: "new-space" })}>New space there</button>
+              <button class="btn" disabled={!writable} onClick={() => navigate({ name: "new-space", machineId: m.machineId, ...(m.machine ? { on: m.machine } : {}) })}>New space there</button>
             </div>
           ) : m.children.map((c) => <MachineChild key={c.key} node={c} machineId={m.machineId} on={m.machine} ctx={ctx} />)}
         </div>

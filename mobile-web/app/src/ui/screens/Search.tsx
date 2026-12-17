@@ -4,7 +4,7 @@ import type { ChatRow } from "../../host/api";
 import { searchOpen, type OpenResult, type SearchMachine } from "../../model/open-search";
 import { Icon, StatusMark } from "../components";
 import { useSubscription } from "../hooks";
-import { hrefOf, terminalHref, webHref } from "../route";
+import { hrefOf, parseRoute, terminalHref, webHref } from "../route";
 import { useServices } from "../services";
 import { AGENT_COLORS } from "../theme";
 import { featureOf, factsOf, useFeature, useHostData } from "../use-host";
@@ -27,7 +27,14 @@ export function SearchScreen() {
   useSubscription(machines);
   useSubscription(host.pairing);
   const [query, setQuery] = useState("");
-  const [side, setSide] = useState<"open" | "past">("open");
+  const wantsPast = () => { const r = parseRoute(location.hash); return r.name === "search" && !!r.chats; };
+  const [side, setSide] = useState<"open" | "past">(() => (wantsPast() ? "past" : "open"));
+  // `#/search?chats=1` (the New sheet's "Resume a past chat") opens on Past chats, also when already on Search.
+  useEffect(() => {
+    const on = () => { if (wantsPast()) setSide("past"); };
+    window.addEventListener("hashchange", on);
+    return () => window.removeEventListener("hashchange", on);
+  }, []);
   const fr = useFeature("fr");
   const pastOn = fr.available;
   const showing = pastOn ? side : "open";

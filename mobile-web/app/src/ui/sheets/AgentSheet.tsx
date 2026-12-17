@@ -23,7 +23,8 @@ import { agentBranch } from "../git";
 import { useNow, useSubscription } from "../hooks";
 import { activity, activityKey, visibleLines, type ActivityLine } from "../rows/activity";
 import { AGENT_TEXT_NEEDS_HOST, useFeature, useHostData, usePrivacy } from "../use-host";
-import { openForkSheet } from "./ForkSheet";
+import { openForkSheet, useForkOffer } from "./ForkSheet";
+import { openResumeSheet } from "./ResumeSheet";
 import { QUICK_REPLIES } from "../keys";
 import { hrefOf, navigate } from "../route";
 import { useServices } from "../services";
@@ -191,31 +192,6 @@ function LineageLink({ link, hide, onTap }: LinkProps) {
   );
 }
 
-/** "Open this chat again?": resumes a stopped chat in a new space in its folder (the desktop's fork.open). */
-function ResumeConfirm({ machineId, machineName, link }: { machineId: string; machineName: string; link: { id: string; label: string } }) {
-  const { host } = useServices();
-  const [busy, setBusy] = useState(false);
-  const go = async () => {
-    const token = host.pairing.get()?.token;
-    if (!token) return;
-    setBusy(true);
-    const r = await host.api.resume(token, { requestId: newRequestId(), machine: machineName, id: link.id });
-    setBusy(false);
-    if (!r.ok) { toast(r.error || "The computer didn't answer", { error: true }); return; }
-    closeAllSheets();
-    if ("terminal" in r.data) navigate(hrefOf({ name: "terminal", machineId, address: r.data.terminal }));
-    else navigate(hrefOf({ name: "spaces", focus: { machineId, address: r.data.focus } }));
-  };
-  return (
-    <Sheet label="Open this chat again" onClose={closeSheet}>
-      <h2>Open this chat again?</h2>
-      <p class="muted">It resumes in a new space in that chat's folder on {machineName}.</p>
-      <button class="btn primary block" disabled={busy} onClick={() => void go()}>{busy ? "Opening…" : "Resume"}</button>
-      <button class="btn block" onClick={closeSheet}>Cancel</button>
-    </Sheet>
-  );
-}
-
 const ACTIVITY_CAP = 10;
 
 function Activity({ lines, now }: { lines: readonly ActivityLine[]; now: number }) {
@@ -259,7 +235,7 @@ export function AgentSheet({ machineId, address, from }: AgentSheetIds) {
   const data = useHostData();
   const { hideText } = usePrivacy();
   const peekFeature = useFeature("peek");
-  const forkFeature = useFeature("actions.fork");
+  const forkOffer = useForkOffer(machineId, address);
   const watch = useWatching(machineId, address);
   const turnKey = `${machineId}/${address}`;
   const [turnOpen, setTurnOpen] = useState(() => openTurns.has(turnKey));
@@ -344,7 +320,7 @@ export function AgentSheet({ machineId, address, from }: AgentSheetIds) {
   const nForks = peek?.forks?.length ?? 0;
   const tapLink = (l: { id: string; label: string; terminal: string | null }) => () => {
     if (l.terminal) { closeAllSheets(); navigate(hrefOf({ name: "terminal", machineId, address: l.terminal })); return; }
-    openSheet(<ResumeConfirm machineId={machineId} machineName={target?.machine ?? session.config.name} link={l} />);
+    openResumeSheet({ machine: target?.machine ?? session.config.name, id: l.id, confirm: true });
   };
   const lastReply = reply;
 
@@ -395,7 +371,7 @@ export function AgentSheet({ machineId, address, from }: AgentSheetIds) {
 
       <div class="as-actions">
         <button class="btn primary" onClick={() => { closeAllSheets(); navigate(hrefOf({ name: "terminal", machineId, address })); }}>Open</button>
-        {peek && forkFeature.available ? <button class="btn" onClick={() => openForkSheet({ machineId, address })}>Fork chat</button> : null}
+        {forkOffer ? <button class="btn" onClick={() => openForkSheet({ machineId, address })}>Fork chat</button> : null}
         {group === "needs-you" ? QUICK_REPLIES.map((q) => <button key={q} class="btn" disabled={!connected} onClick={sendReply(q)}>{q}</button>) : null}
         {row ? (
           <button class="btn" disabled={!connected} onClick={act(() => (row.pinned ? session.seen.unpin(address) : session.seen.pin(address)))}>

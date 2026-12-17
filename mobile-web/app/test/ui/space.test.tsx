@@ -162,6 +162,12 @@ describe("tabs and panes", () => {
     expect(rows[0]!.getAttribute("href")).toBe("#/t/vps/t1");
   });
 
+  it("the header + opens New agent prefilled with this machine and space", async () => {
+    const e = await env({ configs: [config("vps")], machines: scripted() });
+    const m = await open(e, "vps", "s-api");
+    expect($(m.root, '[aria-label="New agent in this space"]')!.getAttribute("href")).toBe("#/new?machine=vps&space=s-api");
+  });
+
   it("the ⋯ buttons open the space sheet and the tab sheet", async () => {
     const e = await env({ configs: [config("vps")], machines: scripted() });
     const m = await open(e, "vps", "s-api");

@@ -64,7 +64,7 @@ describe("phone layout marks", () => {
     expect($(m.root, ".more-row .phone-mark")).not.toBeNull();
     await click($(m.root, ".more-row"));
     await click(byText(m.root, "button", "Restore"));
-    expect(m.store.layout.ops("vps")).toEqual([{ kind: "restore", target: "c", of: "space" }]);
+    expect(m.store.layout.ops("vps")).toEqual([]);
     await until(() => !$(m.root, ".more-row"), "restored");
   });
 

@@ -34,14 +34,39 @@ describe("PhoneLayoutStore", () => {
     s.add("m", pin);
     s.add("m", { kind: "move", space: "a", after: null });
     expect(s.ops("m")).toEqual([pin, { kind: "move", space: "a", after: null }]);
-    // pin and unpin replace each other, minimize and restore too
+    // pin and unpin replace each other
     s.add("m", { kind: "unpin", space: "s1" });
-    s.add("m", { kind: "minimize", target: "x", of: "space" });
-    s.add("m", { kind: "restore", target: "x", of: "space" });
-    expect(s.ops("m").map((o) => o.kind)).toEqual(["move", "unpin", "restore"]);
+    expect(s.ops("m").map((o) => o.kind)).toEqual(["move", "unpin"]);
     // a space and a group with the same id are different targets
+    s.add("m", { kind: "minimize", target: "x", of: "space" });
     s.add("m", { kind: "minimize", target: "x", of: "group" });
     expect(s.count("m")).toBe(4);
+  });
+
+  it("a restore of a phone minimize removes both changes", () => {
+    const mem = new Mem();
+    const s = new PhoneLayoutStore(mem);
+    s.add("m", pin);
+    s.add("m", { kind: "minimize", target: "x", of: "space" });
+    s.add("m", { kind: "minimize", target: "x", of: "group" });
+    s.add("m", { kind: "restore", target: "x", of: "space" });
+    // only the space's pair is gone; the group of the same id and the pin stay
+    expect(s.ops("m")).toEqual([pin, { kind: "minimize", target: "x", of: "group" }]);
+    s.add("m", { kind: "restore", target: "x", of: "group" });
+    s.add("m", { kind: "unpin", space: "s1" });
+    s.remove("m", 0);
+    expect(s.count("m")).toBe(0);
+    expect(s.total()).toBe(0);
+    expect(mem.data.has(OVERRIDES_KEY)).toBe(false);
+  });
+
+  it("a restore of a computer-minimized item stays a change", () => {
+    const s = new PhoneLayoutStore(new Mem());
+    s.add("m", { kind: "restore", target: "x", of: "space" });
+    expect(s.ops("m")).toEqual([{ kind: "restore", target: "x", of: "space" }]);
+    // minimizing it again replaces the restore (it is a change again)
+    s.add("m", { kind: "minimize", target: "x", of: "space" });
+    expect(s.ops("m")).toEqual([{ kind: "minimize", target: "x", of: "space" }]);
   });
 
   it("keeps the same array until the scope changes", () => {

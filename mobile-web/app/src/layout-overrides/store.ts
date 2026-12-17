@@ -59,7 +59,7 @@ export class PhoneLayoutStore {
 
   /**
    * Adds a change. One change per (kind, target) is kept: a later one replaces the earlier and goes last
-   * (minimize/restore and pin/unpin replace each other). Deleting a group made on the phone removes
+   * (minimize/restore and pin/unpin replace each other, except that a restore of a phone minimize removes both). Deleting a group made on the phone removes
    * the group and what refers to it instead of storing a delete; spaces put in it go to Ungrouped.
    */
   add(scope: string, op: Op): void {
@@ -73,6 +73,9 @@ export class PhoneLayoutStore {
         // a group placed after the deleted one is placed at its start instead
         .map((o) => (o.kind === "moveGroup" || o.kind === "newGroup") && o.after === op.group ? { ...o, after: null } : o)
         .map((o) => (o.kind === "setGroup" && o.group === op.group ? { ...o, group: null } : o));
+    } else if (op.kind === "restore" && cur.some((o) => o.kind === "minimize" && o.of === op.of && o.target === op.target)) {
+      // Restoring what only the phone minimized undoes that change: nothing is left to reset.
+      next = cur.filter((o) => !(o.kind === "minimize" && o.of === op.of && o.target === op.target));
     } else {
       const k = opKey(op);
       next = [...cur.filter((o) => opKey(o) !== k), op];

@@ -13,7 +13,7 @@ import { closeAllSheets, sheets } from "../../src/ui/sheets";
 import { clearPeekCache, clearWatchOverrides, openAgentSheet } from "../../src/ui/sheets/AgentSheet";
 import { toasts } from "../../src/ui/toasts";
 import { $, $$, byText, click, mount } from "./render";
-import { agentRecord, makeServices, MemoryStorage, until } from "./setup";
+import { agentRecord, config, makeServices, MemoryStorage, until } from "./setup";
 
 beforeAll(() => {
   (globalThis as any).requestAnimationFrame ??= (cb: () => void) => setTimeout(cb, 0);
@@ -49,11 +49,11 @@ async function setup(o: { hideText?: boolean; records?: any[]; slowPeek?: boolea
   pairing.set({ token: "demo-x", device: { name: "p", fingerprint: "f" }, computer: "studio", pairedAt: "", excluded: [],
     prefs: { needsYou: true, finished: false, hideText: !!o.hideText, commandDone: true, ezJobs: true } });
   const records = o.records ?? [
-    agentRecord("t1", "working", { turn: 2 }), agentRecord("t7", "working", { turn: 1 }),
+    { ...agentRecord("t1", "working", { turn: 2 }), labels: { "claude.transcript": "/home/me/.claude/projects/api/t1.jsonl" } }, agentRecord("t7", "working", { turn: 1 }),
     agentRecord("t11", "working", { turn: 1 }), agentRecord("t12", "working", { turn: 1 }),
     agentRecord("t20", "working", { app: "codex" }),
   ];
-  const env = makeServices({ vps: { terminals: records } }, { extra: { hostData: true, api: new HostApi(fetchImpl), pairing, hostDataOptions: { stream: { idleMs: 0 } } } });
+  const env = makeServices({ vps: { terminals: records } }, { configs: [config("vps", { source: "host" as const, hostComputer: "studio" })], extra: { hostData: true, api: new HostApi(fetchImpl), pairing, hostDataOptions: { stream: { idleMs: 0 } } } });
   await until(() => env.services.machines.get("vps")!.state.status.kind === "connected", "connected");
   const m = await mount(env.services, <><HostWiring /><Top /></>);
   cleanup.push(m.unmount, () => env.services.hostData?.dispose(), () => env.services.machines.dispose());
@@ -140,7 +140,8 @@ describe("agent sheet transcript blocks", () => {
     await open("t1");
     await until(() => !!$(env.root, ".as-fork"), "peek", 4000);
     await click(byText(env.root, "button", /token bucket/));
-    expect(shown(env.root, ".sheet")).toContain("resumes in a new space in that chat's folder on vps");
+    expect(shown(env.root, ".sheet")).toContain("Open this chat again?");
+    await click(byText(env.root, "button", "Open"));
     await click(byText(env.root, "button", "Resume"));
     await until(() => location.hash === "#/t/vps/t99", "resumed", 4000);
     expect(env.calls.find((c) => c.path === "/api/actions/resume")?.body).toMatchObject({ machine: "vps", id: "b21d44e0-0000" });

@@ -115,6 +115,15 @@ describe("Past chats: machines answer one by one", () => {
     expect(byText(m.root, ".seg-item", /Past chats/)!.textContent).toBe("Past chats · 2");
   });
 
+  it("#/search?chats=1 opens on Past chats; plain #/search on Open now", async () => {
+    const e = setup({ tools: { mbp: { reachable: true, fr: ok } } }, { mbp: [row("mbp", "a1")] });
+    location.hash = "#/search?chats=1";
+    const m = await mount(e.services, <SearchScreen />);
+    cleanup.push(m.unmount, () => e.services.machines.dispose());
+    await wait(() => byText(m.root, ".seg-item", /Past chats/)!.getAttribute("aria-selected") === "true", "past chats tab");
+    expect(byText(m.root, ".seg-item", /Open now/)!.getAttribute("aria-selected")).toBe("false");
+  });
+
   it("a machine without fr gets a hint line and no request; the others' results show", async () => {
     const e = setup({ tools: { mbp: { reachable: true, fr: ok }, nas: { reachable: true, fr: noFr } } }, { mbp: [row("mbp", "a1")] });
     const m = await search(e);
