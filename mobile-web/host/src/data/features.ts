@@ -5,6 +5,11 @@
  *
  *   import { agentsFeature } from "./agents.ts";   ...   features = [agentsFeature, ...]
  */
+import { ezFeature } from "./ez.ts";
+import { ezJobsFeature } from "./ez-jobs.ts";
+import { gitFeature } from "./git.ts";
+import { newSpaceOptionsFeature } from "./new-space-options.ts";
+import { worktreesFeature } from "./worktrees.ts";
 import type { Host } from "../host.ts";
 import type { ApiHandler } from "../router.ts";
 import type { Activation } from "./activation.ts";
@@ -33,4 +38,11 @@ export type DataFeature = (ctx: DataContext) => void | Promise<void>;
 
 import { agentsFeature } from "./agents.ts";
 
-export const features: DataFeature[] = [agentsFeature];
+export const features: DataFeature[] = [
+  agentsFeature,
+  gitFeature,
+  ezFeature,
+  ezJobsFeature,
+  newSpaceOptionsFeature,
+  worktreesFeature,
+];
