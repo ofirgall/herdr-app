@@ -25,6 +25,7 @@ import { MachineStore, startAgent } from "../../src/core";
 import type { VisibilitySource } from "../../src/core";
 import { loadOrCreateDeviceKey } from "../../src/ssh/keys";
 import { HC_CONNECT_COMMAND, HostKeyChangedError, openHerdrTransport } from "../../src/ssh/ssh";
+import { buildPrSheet, buildPrsModel, findPr, reviewerThreads } from "../../src/model/prs";
 import { createServices } from "../../src/ui/services";
 import type { Services } from "../../src/ui/services";
 import type { Transport } from "../../src/transport";
@@ -46,6 +47,25 @@ function newHostKey(): { private: string; public: string } {
   throw new Error("could not generate a host key");
 }
 
+/** The computer's pull-requests document: a failing PR with threads, and a merged one. */
+function prDoc() {
+  const base = { author: "me", draft: false, conflict: false, queued: null, review: null, ci: "none", ci_counts: { pass: 0, fail: 0, pending: 0, skipped: 0 }, checks: [], threads: { human: 0, bot: 0 }, merged_at: null };
+  return {
+    v: 1, polled_at: Date.now() - 30_000, error: null,
+    repos: {
+      "acme/app": {
+        error: null,
+        open: [{
+          ...base, number: 412, title: "DR-1234 add mobile tree", branch: "mobile-tree", url: "https://github.com/acme/app/pull/412", ci: "fail",
+          ci_counts: { pass: 14, fail: 1, pending: 0, skipped: 0 }, checks: [{ name: "lint", state: "failure", url: "https://github.com/acme/app/actions/runs/1" }],
+          threads: { human: 1, bot: 0 }, unresolved: [{ author: "sam", bot: false, at: new Date().toISOString(), body: "Rename this.", path: "src/a.ts", url: "https://github.com/acme/app/pull/412#r1", replies: 0 }],
+        }],
+        merged: [{ ...base, number: 38, title: "Add retry", branch: "retry", url: "https://github.com/acme/app/pull/38", merged_at: new Date(Date.now() - 3600_000).toISOString() }],
+      },
+    },
+  };
+}
+
 function machineFixture(): DemoMachine {
   return {
     version: "0.1.14",
@@ -56,6 +76,7 @@ function machineFixture(): DemoMachine {
       agent("t3", "claude-code", "/home/me/api", "idle", { turn: 2, labels: { "herdr.seen": "2" } }),
       plain("t4", "shell", "/home/me/api", "bash", "$ "),
     ],
+    docs: { "herdr.pull-requests": prDoc() },
     spaces: [
       { id: "s-api", name: "api", folder: "/home/me/api", tabs: [{ id: "c1", name: "agents", root: { id: "r1", type: "row", children: [block("p1", "t1"), block("p3", "t3")] } }] },
       { id: "s-web", name: "web", folder: "/home/me/web", tabs: [{ id: "c2", name: "work", root: block("p2", "t2") }] },
@@ -272,6 +293,21 @@ describe("walkthrough: phone to herdr-core through the real relay and ssh", () =
     expect(layout.spaces[0].tabs[0]).toMatchObject({ id: "c1", name: "agents", terminals: ["t1", "t3"] });
     expect(layout.spaces[1].tabs[0].terminals).toEqual(["t2"]);
     expect(rpcLog.some((r) => r.method === "doc.get")).toBe(true);
+    expect(rpcLog.some((r) => r.method === "doc.set")).toBe(false);
+  });
+
+  it("4b. pull requests: the document is read from the core, and the PR and threads sheets come from it", async () => {
+    await until("prs doc", () => session().state.prs !== undefined, services);
+    const model = buildPrsModel(session().state.prs, { now: Date.now() });
+    if (model.kind !== "ok") throw new Error("expected a readable document");
+    expect(model.subtitle).toMatch(/^1 open · checked \d+s ago$/);
+    expect(model.repos[0]!.rows.map((r) => r.label)).toEqual(["#412", "#38"]);
+    const found = findPr(session().state.prs, 412, "acme/app")!;
+    const sheet = buildPrSheet(found.pr, { now: Date.now(), slug: found.slug });
+    expect(sheet.checks?.items.map((c) => c.name)).toEqual(["lint"]);
+    expect(sheet.chips).toEqual([{ who: "sam", bot: false, count: 1 }]);
+    expect(reviewerThreads(found.pr, "sam", Date.now())).toMatchObject({ header: "sam · 1 unresolved", more: 0 });
+    expect(rpcLog.some((r) => r.method === "doc.get" && r.params.name === "herdr.pull-requests")).toBe(true);
     expect(rpcLog.some((r) => r.method === "doc.set")).toBe(false);
   });
 

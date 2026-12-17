@@ -1,6 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { documentVisibility, locate, originOf, programOf, statusWord, type VisibilitySource } from "../../core";
+import { prsByBranch } from "@herdr/agent-model/pull-requests.js";
+import { findPr } from "../../model/prs";
 import { Icon, StatusMark } from "../components";
+import { agentBranch } from "../git";
+import { openAgentSheet } from "../sheets/AgentSheet";
+import { openPrSheet } from "../sheets/PrSheet";
 import { useSubscription } from "../hooks";
 import { QUICK_REPLIES, type BarKey } from "../keys";
 import type { Route } from "../route";
@@ -116,6 +121,9 @@ export function TerminalScreen({ machineId, address, back, createView, visibilit
   const needsYou = row?.group === "needs-you" && !closed;
   const inputOff = !!closed || !cs.attached;
   const pinned = !!row?.pinned;
+  const branch = agentBranch(address);
+  const pr = branch ? prsByBranch(st.prs).get(branch) : undefined;
+  const prSlug = pr ? findPr(st.prs, pr.number)?.slug : undefined;
   let note = "";
   if (!closed) {
     if (!connected) note = st.status.kind === "connecting" ? "Connecting…" : "Reconnecting…";
@@ -141,8 +149,15 @@ export function TerminalScreen({ machineId, address, back, createView, visibilit
             {row ? <StatusMark group={row.group} /> : null}
             {/* A forwarded address already names its machine (`mb-air/t3`). */}
             <span>{originOf(address) ? address : `${session.config.name}/${address}`}{word ? ` · ${word}` : ""}</span>
+            {branch ? <span class="t2-branch">· {branch}</span> : null}
+            {pr && prSlug ? (
+              <button class="t2-pr" aria-label={`Pull request ${pr.number}`} onClick={() => openPrSheet({ machineId, repo: prSlug, number: pr.number })}>#{pr.number}</button>
+            ) : null}
           </div>
         </div>
+        {record ? (
+          <button class="morebtn" aria-label="Agent actions" onClick={() => openAgentSheet({ machineId, address, from: "terminal" })}>{Icon.more()}</button>
+        ) : null}
         {row ? (
           <button class={`pinbtn ${pinned ? "on" : ""}`} aria-label={pinned ? "Unpin" : "Pin"} aria-pressed={pinned} disabled={!connected}
             onClick={() => void (pinned ? session.seen.unpin(address) : session.seen.pin(address)).catch((e) => console.warn(e))}>

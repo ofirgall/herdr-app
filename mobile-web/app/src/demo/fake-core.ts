@@ -55,6 +55,8 @@ export interface DemoMachine {
   remotes?: DemoRemote[];
   terminals: DemoTerminal[];
   spaces: DemoSpace[];
+  /** Other documents `doc.get` serves by name (`herdr.space-meta`, `herdr.pull-requests`, ...). */
+  docs?: Record<string, unknown>;
   /** Agents installed there (the check's answer). */
   installed: string[];
   /** Timed changes after the first connection, ms → change. */
@@ -166,6 +168,17 @@ export class FakeCore {
   doc(on?: string | null): unknown {
     const spaces = on ? this.remote(on).spaces ?? [] : this.m.spaces;
     return { spaces: spaces.map((s) => ({ id: s.id, name: s.name, folder: s.folder, tabs: s.tabs })) };
+  }
+
+  /**
+   * A document other than the layout: its `docs` value, or "never written" for the space-meta and
+   * pull-requests names (so the legacy `ofir.*` read finds nothing too). Undefined: the layout.
+   */
+  namedDoc(name: unknown, on?: string | null): { value: unknown; version: number } | undefined {
+    if (typeof name !== "string" || name === "herdr-app") return undefined;
+    const kept = !on && this.m.docs && name in this.m.docs;
+    if (kept) return { value: this.m.docs![name], version: this.docVersion };
+    return /^(herdr|ofir)\.(space-meta|pull-requests)$/.test(name) ? { value: null, version: 0 } : undefined;
   }
 
   /** A reached machine by name; throws the core's error when it is unknown or down. */
@@ -336,8 +349,11 @@ class Conn implements Transport {
         this.subs.add(ch);
         return [{ channel: ch, seq: core.seq, terminals: core.listed() }];
       }
-      case "doc.get":
+      case "doc.get": {
+        const named = core.namedDoc(p.name, p.on);
+        if (named) return [named];
         return [{ value: core.doc(p.on), version: core.docVersion }];
+      }
       case "machine.list":
         return [core.machineList()];
       case "server.status":

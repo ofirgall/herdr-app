@@ -3,7 +3,9 @@ import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import { CLOSE, DATA } from "../../src/core/frames";
 import { TerminalScreen, type ViewFactory } from "../../src/ui/screens/Terminal";
 import { $, $$, byText, click, mount } from "./render";
-import { agentRecord, makeServices, tick, until } from "./setup";
+import { agentRecord, layoutDoc, makeServices, tick, until } from "./setup";
+import { gitSource } from "../../src/ui/git";
+import { closeAllSheets, sheets } from "../../src/ui/sheets";
 
 const dec = new TextDecoder();
 
@@ -97,5 +99,29 @@ describe("terminal screen", () => {
     const { root } = await open("working", "t2");
     expect($(root, ".t1")?.textContent).toBe("bash");
     expect(byText(root, "button", "Unpin")).toBeNull();
+  });
+
+  it("shows branch and PR #N on the second line; #N opens the PR sheet and ⋯ the agent sheet", async () => {
+    gitSource.value = { agent: (a) => (a === "t1" ? { branch: "mobile-tree" } : null) };
+    const prs = { polled_at: Date.now(), repos: { "acme/app": { error: null, merged: [], open: [{ number: 412, title: "Tree", branch: "mobile-tree", url: "u", ci: "none" }] } } };
+    const env = makeServices({
+      vps: {
+        terminals: [agentRecord("t1", "working", { turn: 1, seen: 1 })],
+        setup: (peer) => {
+          peer.on("terminal.attach", () => ({ channel: 5, terminal: {}, automatic_input: true }));
+          peer.on("doc.get", (p) => ((p as any).name === "herdr.pull-requests" ? { value: prs, version: 1 } : (p as any).name === "herdr-app" ? { value: layoutDoc, version: 1 } : { value: null, version: 0 }));
+        },
+      },
+    });
+    await until(() => env.services.machines.get("vps")!.state.prs !== undefined, "prs");
+    const m = await mount(env.services, <TerminalScreen machineId="vps" address="t1" back={{ name: "agents" }} createView={view} visibility={env.visibility} />);
+    cleanup.push(m.unmount, () => env.services.machines.dispose(), () => { gitSource.value = undefined; closeAllSheets(); });
+    expect($(m.root, ".t2")?.textContent).toContain("mobile-tree");
+    expect($(m.root, ".t2-pr")?.textContent).toBe("#412");
+    await click($(m.root, ".t2-pr"));
+    expect(sheets.value).toHaveLength(1);
+    closeAllSheets();
+    await click($(m.root, '[aria-label="Agent actions"]'));
+    expect(sheets.value).toHaveLength(1);
   });
 });
