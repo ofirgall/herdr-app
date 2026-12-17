@@ -9316,6 +9316,95 @@ export default class Probe extends View { render() { return div().child("probe")
         }
     }
 
+    /// A model with one shown space `s1` of two tabs (the second selected) and a focused pane.
+    fn adopt_model() -> crate::model::Model {
+        use crate::model::{Model, Tab};
+        let mut model = Model::default();
+        model.add_space("s1", "", "/work", Tab::new("one", "", "p1", "t1"));
+        model.add_tab_unselected("s1", Tab::new("two", "", "p2", "t2"));
+        assert!(model.select_tab("two"));
+        model
+    }
+
+    /// What adoption must leave alone: the shown space, each space's selected tab, the focused pane.
+    fn adopt_state(model: &crate::model::Model) -> (Option<String>, Vec<(String, Option<String>)>, Vec<Option<String>>, Option<String>) {
+        (
+            model.active.clone(),
+            model.spaces.iter().map(|s| (s.id.clone(), s.active.clone())).collect(),
+            model.tabs().map(|t| t.focused.clone()).collect(),
+            model.focused_pane(),
+        )
+    }
+
+    #[test]
+    fn adopt_two_orphans_of_one_new_space_make_one_space_with_two_tabs() {
+        let mut model = adopt_model();
+        // Reconcile adopts in sorted order; the second finds the space the first made.
+        super::adopt_layout(&mut model, "t3", "phone-1", Some("a"), || "/new".into());
+        super::adopt_layout(&mut model, "t4", "phone-1", Some("b"), || "/new".into());
+        assert_eq!(model.spaces.iter().filter(|s| s.id == "phone-1").count(), 1);
+        let space = model.space("phone-1").unwrap();
+        assert_eq!(space.tabs.iter().map(|t| t.id.as_str()).collect::<Vec<_>>(), ["a", "b"]);
+        assert_eq!(space.folder, "/new");
+        assert_eq!(space.active.as_deref(), Some("a"));
+    }
+
+    #[test]
+    fn adopt_unknown_tab_is_a_new_unselected_tab_not_a_split() {
+        let mut model = adopt_model();
+        let before = adopt_state(&model);
+        super::adopt_layout(&mut model, "t3", "s1", Some("fork"), || "/work".into());
+        let space = model.space("s1").unwrap();
+        assert_eq!(space.tabs.iter().map(|t| t.id.as_str()).collect::<Vec<_>>(), ["one", "two", "fork"]);
+        assert_eq!(space.active.as_deref(), Some("two"), "selected tab unchanged");
+        assert_eq!(model.tab("fork").unwrap().root.terminals().len(), 1);
+        assert_eq!(model.tab("one").unwrap().root.terminals().len(), 1, "no split");
+        assert_eq!(model.tab("two").unwrap().root.terminals().len(), 1, "no split");
+        let after = adopt_state(&model);
+        assert_eq!((&after.0, &after.1, &after.3), (&before.0, &before.1, &before.3));
+        assert_eq!(after.2[..before.2.len()], before.2[..], "existing tabs keep their focus");
+    }
+
+    #[test]
+    fn adopt_known_tab_is_a_split_beside_its_last_pane() {
+        let mut model = adopt_model();
+        super::adopt_layout(&mut model, "t3", "s1", Some("one"), || "/work".into());
+        let tab = model.tab("one").unwrap();
+        let panes = tab.root.panes();
+        assert_eq!(panes.len(), 2);
+        assert_eq!(panes[1].terminal(), Some("t3"));
+        assert_eq!(model.space("s1").unwrap().tabs.len(), 2, "no new tab");
+    }
+
+    #[test]
+    fn adopt_keeps_the_shown_space_selected_tabs_and_focus() {
+        for (space, tab) in [("phone-9", Some("x")), ("phone-9", None), ("s1", Some("fork")), ("s1", None), ("s1", Some("one"))] {
+            let mut model = adopt_model();
+            let before = adopt_state(&model);
+            super::adopt_layout(&mut model, "t3", space, tab, || "/new".into());
+            let after = adopt_state(&model);
+            assert_eq!(after.0, before.0, "shown space for {space} {tab:?}");
+            // A created space adds its own selected tab and focus; everything that existed is as it was.
+            assert_eq!(after.1[..before.1.len()], before.1[..], "selected tabs for {space} {tab:?}");
+            assert_eq!(after.2[..before.2.len()], before.2[..], "focused panes for {space} {tab:?}");
+            assert_eq!(after.3, before.3, "keyboard focus for {space} {tab:?}");
+        }
+    }
+
+    #[test]
+    fn adopt_into_a_new_space_leaves_one_terminal_and_runs_no_on_new_space() {
+        // adopt_layout is pure: it cannot spawn. The on_new_space line is read only in Win::new_space.
+        let mut model = adopt_model();
+        super::adopt_layout(&mut model, "t3", "phone-2", None, || "/new".into());
+        let space = model.space("phone-2").unwrap();
+        let terminals = space.tabs.iter().flat_map(|t| t.root.terminals()).collect::<Vec<_>>();
+        assert_eq!(terminals.len(), 1);
+        assert_eq!(terminals[0].terminal(), Some("t3"));
+        let source = include_str!("window.rs");
+        let body = source.split("fn adopt(&mut self").nth(1).unwrap().split("/// Reads each terminal").next().unwrap();
+        assert!(!body.contains("on_new_space") && !body.contains("new_space("), "adoption never reaches the on_new_space path");
+    }
+
     #[test]
     fn a_finished_terminal_is_not_put_back_in_its_tab() {
         let record = |state: &str| serde_json::json!({ "state": state, "labels": { "herdr.space": "sp1", "herdr.tab": "tb1" } });
