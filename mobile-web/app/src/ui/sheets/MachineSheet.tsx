@@ -1,14 +1,49 @@
+import { targetKey } from "../../core";
 import { Sheet } from "../components";
-import { closeSheet, openSheet } from "../sheets";
+import { navigate } from "../route";
+import { closeAllSheets, closeSheet, openSheet } from "../sheets";
+import { machineLabel } from "../machine-status";
+import { useServices } from "../services";
+import { usePhoneLayout } from "../phone-layout";
+import { Pills } from "./parts";
+import { useTreeOf } from "./space-data";
 
-export interface MachineSheetIds { machineId: string }
+/** `on`: a machine this one's core reaches, when the sheet is for that machine and not the stored one. */
+export interface MachineSheetIds { machineId: string; on?: string | null }
 
-/** Placeholder until the Machine sheet lands; the signature of `openMachineSheet` is fixed. */
-export function MachineSheet(_ids: MachineSheetIds) {
+/** The machine header's sheet: what it is, how it is connected, and what can be done there. */
+export function MachineSheet({ machineId, on }: MachineSheetIds) {
+  const { problems } = useServices();
+  const layout = usePhoneLayout();
+  const { session, tree } = useTreeOf(machineId);
+  const node = tree.machines.find((m) => m.machineId === machineId && (m.machine ?? null) === (on ?? null));
+  if (!session || !node) {
+    return (
+      <Sheet label="Machine" onClose={closeSheet}>
+        <h2>Machine</h2>
+        <p>This machine is gone.</p>
+      </Sheet>
+    );
+  }
+  const scope = targetKey(machineId, on);
+  const cfg = session.config;
+  const label = machineLabel(session.state.status, session.state.version, problems.value[machineId]);
+  const where = on ? `through ${session.config.name}` : cfg.source === "host" ? "This computer" : "Added by hand";
+  const state = on ? `${node.connected ? "Connected" : node.reason ?? "Not connected"}` : label.text;
+  const { spaces, agents, blocked, counts } = node.summary;
   return (
     <Sheet label="Machine" onClose={closeSheet}>
-      <h2>Machine</h2>
-      <p>Coming soon</p>
+      <h2>{node.name}</h2>
+      <p>{where}</p>
+      <div class="sp-facts"><div>{state}</div></div>
+      <div class="sp-facts">{spaces} {spaces === 1 ? "space" : "spaces"} · {agents} {agents === 1 ? "agent" : "agents"} · {blocked} blocked</div>
+      <Pills counts={counts} />
+      <div class="sp-actions">
+        {/* New space there: after the New space flow exists (phase 4). */}
+        <button class="menu-item" onClick={() => { layout.setFolded(scope, node.key, !node.folded); closeSheet(); }}>{node.folded ? "Unfold" : "Fold"}</button>
+        {!node.connected && !on ? <button class="menu-item" onClick={() => { session.retry(); closeSheet(); }}>Retry</button> : null}
+        <button class="menu-item" onClick={() => { closeAllSheets(); navigate("#/machines"); }}>Open in Machines</button>
+      </div>
     </Sheet>
   );
 }

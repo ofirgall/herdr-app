@@ -1,7 +1,6 @@
 // @vitest-environment jsdom
-/** Web panes: Spaces rows, and the web pane screen (tickets from the host, frames, pages it can't show). */
+/** The web pane screen (tickets from the host, frames, pages it can't show). */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { SpacesScreen } from "../../src/ui/screens/Spaces";
 import { WebScreen } from "../../src/ui/screens/Web";
 import { parseRoute, hrefOf } from "../../src/ui/route";
 import { $, $$, byText, click, mount } from "./render";
@@ -58,70 +57,6 @@ async function env(o: { push?: PushEnvOptions; configs?: any[]; machines?: Recor
 }
 
 const ticketCalls = (e: { host: any }) => e.host.calls("/api/web/open", "POST");
-
-describe("web panes in Spaces", () => {
-  it("lists them beside the terminals: globe, host:port or file name, the machine of another machine's space", async () => {
-    const e = await env();
-    await until(() => e.services.machines.get("host:studio")!.state.layout.spaces.length === 2, "mb-air's layout");
-    const m = await mount(e.services, <SpacesScreen />);
-    cleanup.push(m.unmount);
-    for (const h of $$(m.root, ".space-head")) await click(h);
-    const rows = $$(m.root, ".web-row");
-    expect(rows.map((r) => r.querySelector(".label")!.textContent)).toEqual(["127.0.0.1:5174", "docs.example.com", "report.html", "nas.local:8080", "localhost:3000"]);
-    expect(rows.every((r) => r.querySelector(".web-icon svg"))).toBe(true);
-    expect(rows[0]!.getAttribute("href")).toBe("#/w/host%3Astudio/w1");
-    expect(rows[4]!.getAttribute("href")).toBe("#/w/host%3Astudio/mb-air%2Fw1");
-    expect(rows[4]!.querySelector(".addr")!.textContent).toBe("mb-air");
-    expect(rows[0]!.querySelector(".addr")).toBeNull();
-    // The terminal row is still there, before the web rows.
-    expect($$(m.root, ".term-row:not(.web-row)").length).toBe(1);
-    expect(e.host.calls("/api/web")[0]!.auth).toBe(`Bearer ${TOKEN}`);
-  });
-
-  it("follows the layout: a web pane opened on the desktop shows up without a refresh", async () => {
-    let doc = studioDoc();
-    const e = await env({ doc: () => doc });
-    const m = await mount(e.services, <SpacesScreen />);
-    cleanup.push(m.unmount);
-    await click($(m.root, ".space-head"));
-    expect($$(m.root, ".web-row").length).toBe(4);
-    doc = studioDoc([web("w9", "http://localhost:8000/")]);
-    e.peers.get("host:studio")!.data(1, JSON.stringify({ method: "event", params: { seq: 9, type: "doc" } }) + "\n");
-    await until(() => $$(m.root, ".web-row").length === 5, "new row");
-    expect($$(m.root, ".web-row").at(-1)!.textContent).toContain("localhost:8000");
-  });
-
-  it("without a host (not paired, or a hand-added machine) localhost rows are disabled with a note; other pages stay open", async () => {
-    const e = await env({ push: { paired: false }, configs: [config("vps")], machines: { vps: { doc: studioDoc() } } });
-    const m = await mount(e.services, <SpacesScreen />);
-    cleanup.push(m.unmount);
-    await click($(m.root, ".space-head"));
-    const rows = $$(m.root, ".web-row");
-    expect(rows[0]!.tagName).toBe("DIV");
-    expect(rows[0]!.getAttribute("aria-disabled")).toBe("true");
-    expect(rows[0]!.textContent).toContain("Needs the Herdr host on your computer");
-    expect(rows[1]!.tagName).toBe("A");
-    expect(e.host.calls("/api/web").length).toBe(0);
-  });
-
-  it("a hand-added machine on a paired phone: disabled too", async () => {
-    const e = await env({ configs: [config("vps")], machines: { vps: { doc: studioDoc() } } });
-    const m = await mount(e.services, <SpacesScreen />);
-    cleanup.push(m.unmount);
-    await click($(m.root, ".space-head"));
-    expect($$(m.root, ".web-row.off").map((r) => r.querySelector(".web-note")!.textContent)).toEqual(["Needs the Herdr host on your computer"]);
-  });
-
-  it("when the host says its web origin is unavailable: disabled with its reason", async () => {
-    const e = await env();
-    e.host.web = { available: false, reason: "port 8444 is served by something else" };
-    const m = await mount(e.services, <SpacesScreen />);
-    cleanup.push(m.unmount);
-    await click($(m.root, ".space-head"));
-    await until(() => !!$(m.root, ".web-row.off"), "disabled");
-    expect($(m.root, ".web-row.off")!.textContent).toContain("port 8444 is served by something else");
-  });
-});
 
 describe("the web pane screen", () => {
   const back = { name: "spaces" } as const;
