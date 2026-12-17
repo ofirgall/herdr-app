@@ -1,0 +1,21 @@
+{
+  "name": "@herdr/agent-model",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Pure model logic for Herdr agents, shared by the desktop mods, the mobile app and the host",
+  "exports": {
+    "./*.js": {
+      "types": "./types/*.d.ts",
+      "default": "./*.js"
+    }
+  },
+  "scripts": {
+    "types": "tsc -p tsconfig.json",
+    "types:check": "node scripts/types-check.mjs",
+    "check": "tsc -p tsconfig.json --noEmit --emitDeclarationOnly false"
+  },
+  "devDependencies": {
+    "typescript": "^7.0.2"
+  }
+}

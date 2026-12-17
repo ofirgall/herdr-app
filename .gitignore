@@ -5,3 +5,4 @@
 mobile-web/**/node_modules
 mobile-web/**/dist
 mobile-web/**/dev-dist
+shared/**/node_modules

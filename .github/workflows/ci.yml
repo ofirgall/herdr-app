@@ -146,6 +146,13 @@ jobs:
       - name: Install Bun
         if: matrix.platform == 'linux-x86_64'
         run: curl -fsSL https://bun.sh/install | bash -s "bun-v1.4.4"
+      - name: Check the agent-model package
+        if: matrix.platform == 'linux-x86_64'
+        run: |
+          npm ci --prefix shared/agent-model
+          ~/.bun/bin/bun test shared/agent-model
+          npm --prefix shared/agent-model run types:check
+          npm --prefix shared/agent-model run check
       - name: Check documentation
         if: matrix.platform == 'linux-x86_64'
         run: |
