@@ -29,8 +29,10 @@ describe("demo host data", () => {
 
   it("the route registry answers what a handler claims and leaves the rest", async () => {
     expect(Array.isArray(demoRoutes)).toBe(true);
-    expect(await handleDemoRoute({ method: "GET", path: "/api/chats", url: new URL("http://x/api/chats"), body: {} })).toBeUndefined();
+    expect(await handleDemoRoute({ method: "GET", path: "/api/nothing", url: new URL("http://x/api/nothing"), body: {} })).toBeUndefined();
     expect(reply(200, { ok: true }).status).toBe(200);
-    expect((await host()("/api/chats", { headers: auth })).status).toBe(404);
+    expect(demoRoutes.length).toBeGreaterThan(0);
+    expect((await host()("/api/nothing", { headers: auth })).status).toBe(404);
   });
+
 });
