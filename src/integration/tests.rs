@@ -330,7 +330,7 @@ mod scripts {
         }
         let log = home.path("hc-args");
         if with_hc {
-            home.write("bin/hc", &format!("#!/bin/sh\nfor a in \"$@\"; do printf '%s\\n' \"$a\"; done > '{}'\necho noise\necho noise >&2\n", log.display()));
+            home.write("bin/hc", &format!("#!/bin/sh\ncase \" $* \" in *\" --session \"*) [ -n \"$HC_REJECT_SESSION\" ] && exit 2;; esac\nfor a in \"$@\"; do printf '%s\\n' \"$a\"; done > '{}'\necho noise\necho noise >&2\n", log.display()));
             fs::set_permissions(
                 bin.join("hc"),
                 std::os::unix::fs::PermissionsExt::from_mode(0o755),
@@ -399,6 +399,8 @@ mod scripts {
                 strs(&[
                     "resume",
                     "report",
+                    "--session",
+                    "claude:abc-123",
                     "--owner",
                     "claude",
                     "--owner",
@@ -428,6 +430,8 @@ mod scripts {
                 strs(&[
                     "resume",
                     "report",
+                    "--session",
+                    "codex:abc-123",
                     "--owner",
                     "codex",
                     "--cwd",
@@ -439,6 +443,22 @@ mod scripts {
                 ]),
                 "{parser}"
             );
+        }
+    }
+
+    #[test]
+    fn an_older_hc_that_rejects_session_still_gets_the_plain_report() {
+        for (agent, name, tail) in [
+            (claude(), "claude", ["claude", "--resume"]),
+            (codex(), "codex", ["codex", "resume"]),
+        ] {
+            let r = run_with(agent, &format!("old-{name}"), true, true, "jq", INPUT, &[("HC_REJECT_SESSION", "1")]).unwrap();
+            silent(&r);
+            let args = r.hc_args.unwrap();
+            assert!(!args.contains(&"--session".to_string()), "{name}: {args:?}");
+            assert_eq!(&args[..2], ["resume", "report"]);
+            assert_eq!(&args[args.len() - 3..], [tail[0], tail[1], "abc-123"], "{name}");
+            assert!(args.contains(&"--cwd".to_string()));
         }
     }
 
@@ -460,6 +480,8 @@ mod scripts {
             strs(&[
                 "resume",
                 "report",
+                "--session",
+                "claude:abc-123",
                 "--owner",
                 "claude",
                 "--owner",
@@ -490,6 +512,8 @@ mod scripts {
             strs(&[
                 "resume",
                 "report",
+                "--session",
+                "codex:abc-123",
                 "--owner",
                 "codex",
                 "--cwd",
@@ -514,7 +538,7 @@ mod scripts {
         )
         .unwrap();
         assert_eq!(
-            r.hc_args.unwrap()[9..],
+            r.hc_args.unwrap()[11..],
             strs(&["claude", "--resume", "abc-123"]).unwrap()
         );
     }
@@ -530,7 +554,7 @@ mod scripts {
             assert_eq!(
                 r.hc_args,
                 strs(&[
-                    "resume", "report", "--owner", "codex", "--", "codex", "resume", "s1"
+                    "resume", "report", "--session", "codex:s1", "--owner", "codex", "--", "codex", "resume", "s1"
                 ]),
                 "{tag}"
             );
@@ -552,7 +576,7 @@ mod scripts {
             )
             .unwrap();
             silent(&r);
-            assert_eq!(r.hc_args.unwrap()[..3], strs(&["resume", "report", "--owner"]).unwrap());
+            assert_eq!(r.hc_args.unwrap()[..3], strs(&["resume", "report", "--session"]).unwrap());
         }
     }
 

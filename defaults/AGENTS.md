@@ -158,7 +158,11 @@ the highlighted line shows where it will land.
   `herdr-app integration status [--json]` shows which are installed: rerun
   `install` when it says `outdated`; `uninstall` removes only Herdr's hook).
   Otherwise it gets a shell in its last folder. `hc resume report -- <argv>`
-  lets any other program register itself. In `~/.config/herdr-core/config.toml`,
+  lets any other program register itself; `--session <agent>:<id>` also
+  names the conversation, which is public as `session: {agent, id}` on the
+  terminal record (`terminals()`, `hc get`; no `session` key when unknown, and
+  changes arrive as a `session` event). Known resume commands (`claude
+  --resume`, `codex resume`, `pi --session`) get one without the flag. In `~/.config/herdr-core/config.toml`,
   `resume_prefix` (words put before every resume command),
   `resume_executable` (per program: `claude = ["cswap", "run", "--"]` runs
   that in place of `claude`) and `resume_spacing` (seconds between resumes

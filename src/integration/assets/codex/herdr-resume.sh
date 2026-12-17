@@ -30,11 +30,15 @@ run() {
 }
 
 # The report names the nearest Codex process above this hook as the owner.
-set -- resume report --owner codex
+set -- resume report --session "codex:$session" --owner codex
 case "$cwd" in /*) set -- "$@" --cwd "$cwd" ;; esac
 # The session id only means something in the config folder it lives in: keep that
 # folder for the resumed Codex, which starts with the core's environment, not this one.
 set -- "$@" --
 case "${CODEX_HOME:-}" in /*) set -- "$@" env "CODEX_HOME=$CODEX_HOME" ;; esac
-run "$hc" "$@" codex resume "$session"
+run "$hc" "$@" codex resume "$session" && exit 0
+# A core that predates --session rejects the flag: report again without it, so resume
+# keeps working (the four words dropped are: resume report --session <agent:id>).
+shift 4
+run "$hc" resume report "$@" codex resume "$session"
 exit 0

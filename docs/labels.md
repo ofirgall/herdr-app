@@ -181,6 +181,20 @@ the labels, else the folder), so the guess matches what the app will write.
 the map: empty optional values are left out, and it never includes
 `herdr.placed`.
 
+## The terminal's `session`
+
+Not a label: herdr-core puts `session: {"agent": "claude", "id": "<session id>"}`
+on the terminal record (`terminal.list`, `hc get`, snapshots) while it knows which
+agent conversation the terminal runs, and no `session` key otherwise. It follows
+the terminal's current resume record: a newer report (Claude `/clear`) replaces
+it, and `hc resume clear` or the agent exiting removes it; a recovered terminal
+keeps it until the resumed agent reports again. Changes arrive as a `session`
+event, `{"session": {agent, id} | null}`. Hooks pass it with
+`hc resume report --session <agent>:<id>`; the core also derives it from known
+resume commands (`claude --resume <id>`, `codex resume <id>`, `pi --session <id>`).
+The resume command itself stays private. Needs a core with this field; older
+cores simply have no `session`.
+
 ## Agent labels other clients read
 
 Reported by hooks and tools, not Herdr state, so their names stay as they are.

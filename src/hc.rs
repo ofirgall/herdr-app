@@ -216,6 +216,11 @@ impl EventLines {
             "keep" => set(&["keep"]),
             "size" => set(&["cols", "rows"]),
             "foreground" => t["foreground"] = data.clone(),
+            // No session is an absent key, as in the core's records.
+            "session" => match data["session"].clone() {
+                Value::Null => { t.as_object_mut().map(|r| r.remove("session")); }
+                session => t["session"] = session,
+            },
             _ => return false,
         }
         true
@@ -693,6 +698,19 @@ mod tests {
             "record": {"address": "t1", "state": "live", "status": {"state": "idle"}, "status_ms": 455, "labels": {"herdr.seen": "1"}}
         }})));
         assert_eq!(agent_since(&lines.terminals[0]), Some(456));
+    }
+
+    #[test]
+    fn session_events_set_and_remove_the_public_session() {
+        let mut lines = EventLines::new(&json!({"terminals": [{"address": "t1", "state": "live"}]}));
+        let session = |data: Value| json!({"terminal": "t1", "type": "session", "data": data});
+        assert!(lines.apply(&session(json!({"session": {"agent": "claude", "id": "abc"}}))));
+        assert_eq!(lines.live()["terminals"][0]["session"], json!({"agent": "claude", "id": "abc"}));
+        assert!(lines.apply(&session(json!({"session": {"agent": "claude", "id": "def"}}))));
+        assert_eq!(lines.live()["terminals"][0]["session"]["id"], "def");
+        assert!(lines.apply(&session(json!({"session": null}))));
+        assert!(lines.live()["terminals"][0].get("session").is_none(), "gone: no key");
+        assert!(!lines.apply(&json!({"terminal": "t9", "type": "session", "data": {"session": null}})));
     }
 
     #[test]

@@ -9,6 +9,16 @@ const rec = (a: string) => ({ address: a, state: "live", title: "", labels: {}, 
 const addresses = (l: EventLines) => l.live().map((t) => t.address);
 
 describe("the event stream", () => {
+  it("applies session events: set, replace, remove", () => {
+    const lines = new EventLines({ seq: 1, terminals: [rec("t1")] });
+    expect(lines.push(bytes(event(2, "session", "t1", { session: { agent: "claude", id: "a" } }))).terminals).toBe(true);
+    expect(lines.live()[0].session).toEqual({ agent: "claude", id: "a" });
+    lines.push(bytes(event(3, "session", "t1", { session: { agent: "claude", id: "b" } })));
+    expect(lines.live()[0].session?.id).toBe("b");
+    lines.push(bytes(event(4, "session", "t1", { session: null })));
+    expect("session" in lines.live()[0]).toBe(false);
+  });
+
   it("keeps the terminals as the core has them", () => {
     const lines = new EventLines({ seq: 5, terminals: [rec("t1")] });
     expect(addresses(lines)).toEqual(["t1"]);

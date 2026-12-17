@@ -19,6 +19,8 @@ export interface TerminalRecord {
   parent?: string | null;
   cwd?: string;
   argv?: string[];
+  /** The agent conversation this terminal runs; absent when unknown. */
+  session?: { agent: string; id: string };
   foreground?: { pid?: number; name?: string; argv?: string[]; cwd?: string };
   [k: string]: any;
 }
@@ -219,6 +221,10 @@ export class EventLines {
       case "keep": set(["keep"]); break;
       case "size": set(["cols", "rows"]); break;
       case "foreground": t.foreground = data; break;
+      case "session":
+        if (data?.session) t.session = data.session;
+        else delete t.session;
+        break;
       default: return false;
     }
     next[at] = t;

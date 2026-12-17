@@ -258,7 +258,8 @@ It runs from a shell, opens no window and installs nothing unless asked.
 environment. Codex resumes only when run as `codex --disable daemon_auto_start`:
 hooks run by its shared daemon can't tell which pane they came from.
 `hc resume report -- <argv>` lets any other
-program register itself (`hc --skill`). The core's
+program register itself (`hc --skill`); `--session <agent>:<id>` also names its
+conversation, shown as `session: {agent, id}` on the terminal record. The core's
 `~/.config/herdr-core/config.toml` has `resume_prefix` and `resume_executable`
 (wrap resume commands, e.g. `claude = ["cswap", "run", "--"]`) and
 `resume_spacing` (seconds between resumes, default 0.1).
