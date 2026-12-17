@@ -3,6 +3,7 @@
  * `/api/data/events` stream (subagents and shells ticking, an ez create that fails, one that
  * finishes). Machine names are the demo's stored machines (`vps`, `mac`).
  */
+import { onDemoEvent, resetDemoSeq } from "./host-routes/jobs";
 import type { AgentSummary, DataEvent, HostCreate, MachineTool, Place, Snapshot, SubagentOrShell } from "../host/api";
 
 const REPO = "acme/app";
@@ -91,14 +92,17 @@ export function demoEventStream(): ReadableStream<Uint8Array> {
   const enc = new TextEncoder();
   const timers: ReturnType<typeof setTimeout>[] = [];
   let beat: ReturnType<typeof setInterval> | undefined;
+  let off: (() => void) | undefined;
   return new ReadableStream<Uint8Array>({
     start(ctl) {
       const send = (e: DataEvent) => { const { type, ...rest } = e; try { ctl.enqueue(enc.encode(`event: ${type}\ndata: ${JSON.stringify(rest)}\n\n`)); } catch { /* closed */ } };
       const now = Date.now();
       send({ type: "snapshot", ...demoSnapshot(now) });
+      resetDemoSeq();
+      off = onDemoEvent(send);
       for (const [ms, e] of demoScript(now)) timers.push(setTimeout(() => send(e), ms));
       beat = setInterval(() => { try { ctl.enqueue(enc.encode(": ping\n\n")); } catch { /* closed */ } }, 25_000);
     },
-    cancel() { for (const t of timers) clearTimeout(t); clearInterval(beat); },
+    cancel() { for (const t of timers) clearTimeout(t); clearInterval(beat); off?.(); },
   });
 }

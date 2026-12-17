@@ -7,7 +7,8 @@ export type Route =
   /** `focus`: an agent to scroll to and flash ("Show in Spaces"). */
   | { name: "spaces"; focus?: { machineId: string; address: string } }
   | { name: "prs" }
-  | { name: "search" }
+  /** `chats`: open on the Past chats tab (the New sheet's "Resume a past chat"). */
+  | { name: "search"; chats?: boolean }
   /** One space's screen: its tabs, terminals and web panes. */
   | { name: "space"; machineId: string; spaceId: string }
   /** The Spaces tree rooted at one space. */
@@ -15,7 +16,8 @@ export type Route =
   | { name: "arrange" }
   /** A past chat; `machineId` is "" for this computer (`#/chat/<id>`). */
   | { name: "chat"; machineId: string; id: string }
-  | { name: "new-space" }
+  /** New space flow. `machineId` + `on` preset the machine (`on`: a machine its core reaches), `group` the group the new space joins on the phone, `folder` the "here" card. */
+  | { name: "new-space"; machineId?: string; on?: string; group?: string; folder?: string }
   | { name: "new" }
   | { name: "machines" }
   | { name: "add-machine" }
@@ -41,11 +43,16 @@ export function parseRoute(hash: string): Route {
   if (parts[0] === "spaces" && parts.length === 3) return { name: "tree", machineId: dec(parts[1]), spaceId: dec(parts[2]) };
   if (parts[0] === "space" && parts.length === 3) return { name: "space", machineId: dec(parts[1]), spaceId: dec(parts[2]) };
   if (parts[0] === "prs" && parts.length === 1) return { name: "prs" };
-  if (parts[0] === "search" && parts.length === 1) return { name: "search" };
+  if (parts[0] === "search" && parts.length === 1) return /(?:^|&)chats=1(?:&|$)/.test(query) ? { name: "search", chats: true } : { name: "search" };
   if (parts[0] === "arrange" && parts.length === 1) return { name: "arrange" };
   if (parts[0] === "chat" && parts.length === 3) return { name: "chat", machineId: dec(parts[1]), id: dec(parts[2]) };
   if (parts[0] === "chat" && parts.length === 2) return { name: "chat", machineId: "", id: dec(parts[1]) };
-  if (parts[0] === "new-space" && parts.length === 1) return { name: "new-space" };
+  if (parts[0] === "new-space" && parts.length === 1) {
+    const q = new URLSearchParams(query);
+    const get = (k: string) => q.get(k) || undefined;
+    const [machineId, on, group, folder] = [get("m"), get("on"), get("group"), get("folder")];
+    return { name: "new-space", ...(machineId ? { machineId } : {}), ...(on ? { on } : {}), ...(group ? { group } : {}), ...(folder ? { folder } : {}) };
+  }
   if (parts[0] === "new" && parts.length === 1) return { name: "new" };
   if (parts[0] === "machines" && parts.length === 1) return { name: "machines" };
   if (parts[0] === "machines" && parts[1] === "add" && parts.length === 2) return { name: "add-machine" };
@@ -63,12 +70,20 @@ export function hrefOf(r: Route): string {
     case "web": return `#/w/${encodeURIComponent(r.machineId)}/${encodeURIComponent(r.blockId)}`;
     case "spaces": return r.focus ? `#/spaces?focus=${encodeURIComponent(r.focus.machineId)}/${encodeURIComponent(r.focus.address)}` : "#/spaces";
     case "prs": return "#/prs";
-    case "search": return "#/search";
+    case "search": return r.chats ? "#/search?chats=1" : "#/search";
     case "space": return `#/space/${encodeURIComponent(r.machineId)}/${encodeURIComponent(r.spaceId)}`;
     case "tree": return `#/spaces/${encodeURIComponent(r.machineId)}/${encodeURIComponent(r.spaceId)}`;
     case "arrange": return "#/arrange";
     case "chat": return r.machineId ? `#/chat/${encodeURIComponent(r.machineId)}/${encodeURIComponent(r.id)}` : `#/chat/${encodeURIComponent(r.id)}`;
-    case "new-space": return "#/new-space";
+    case "new-space": {
+      const q = new URLSearchParams();
+      if (r.machineId) q.set("m", r.machineId);
+      if (r.on) q.set("on", r.on);
+      if (r.group) q.set("group", r.group);
+      if (r.folder) q.set("folder", r.folder);
+      const text = q.toString();
+      return text ? `#/new-space?${text}` : "#/new-space";
+    }
     case "new": return "#/new";
     case "machines": return "#/machines";
     case "add-machine": return "#/machines/add";

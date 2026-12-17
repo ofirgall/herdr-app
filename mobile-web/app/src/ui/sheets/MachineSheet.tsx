@@ -4,6 +4,7 @@ import { navigate } from "../route";
 import { closeAllSheets, closeSheet, openSheet } from "../sheets";
 import { machineLabel } from "../machine-status";
 import { useServices } from "../services";
+import { useFeature } from "../use-host";
 import { usePhoneLayout } from "../phone-layout";
 import { Pills } from "./parts";
 import { useTreeOf } from "./space-data";
@@ -14,6 +15,7 @@ export interface MachineSheetIds { machineId: string; on?: string | null }
 /** The machine header's sheet: what it is, how it is connected, and what can be done there. */
 export function MachineSheet({ machineId, on }: MachineSheetIds) {
   const { problems } = useServices();
+  const canCreate = useFeature("actions.new-space").available;
   const layout = usePhoneLayout();
   const { session, tree } = useTreeOf(machineId);
   const node = tree.machines.find((m) => m.machineId === machineId && (m.machine ?? null) === (on ?? null));
@@ -39,7 +41,9 @@ export function MachineSheet({ machineId, on }: MachineSheetIds) {
       <div class="sp-facts">{spaces} {spaces === 1 ? "space" : "spaces"} · {agents} {agents === 1 ? "agent" : "agents"} · {blocked} blocked</div>
       <Pills counts={counts} />
       <div class="sp-actions">
-        {/* New space there: after the New space flow exists (phase 4). */}
+        {canCreate && (on || cfg.source === "host") && node.connected ? (
+          <button class="menu-item" onClick={() => { closeAllSheets(); navigate({ name: "new-space", machineId, ...(on ? { on } : {}) }); }}>New space there</button>
+        ) : null}
         <button class="menu-item" onClick={() => { layout.setFolded(scope, node.key, !node.folded); closeSheet(); }}>{node.folded ? "Unfold" : "Fold"}</button>
         {!node.connected && !on ? <button class="menu-item" onClick={() => { session.retry(); closeSheet(); }}>Retry</button> : null}
         <button class="menu-item" onClick={() => { closeAllSheets(); navigate("#/machines"); }}>Open in Machines</button>

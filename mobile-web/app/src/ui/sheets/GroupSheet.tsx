@@ -3,6 +3,8 @@ import { targetKey } from "../../core";
 import { isPhoneGroup, newPhoneGroupId } from "../../layout-overrides/types";
 import { Sheet } from "../components";
 import { usePhoneLayout } from "../phone-layout";
+import { navigate } from "../route";
+import { useFeature } from "../use-host";
 import { closeAllSheets, closeSheet, openSheet } from "../sheets";
 import { Pills } from "./parts";
 import { groupsOfMachine, locateGroup, useTreeOf } from "./space-data";
@@ -15,6 +17,7 @@ export function GroupSheet({ machineId, groupId }: GroupSheetIds) {
   const layout = usePhoneLayout();
   const { session, tree } = useTreeOf(machineId);
   const [confirming, setConfirming] = useState(false);
+  const canCreate = useFeature("actions.new-space").available;
   const found = locateGroup(tree, machineId, groupId);
   if (!session || !found) {
     return (
@@ -64,7 +67,9 @@ export function GroupSheet({ machineId, groupId }: GroupSheetIds) {
         </div>
       ) : (
         <div class="sp-actions">
-          {/* New space in the group: after the New space flow exists (phase 4). */}
+          {canCreate && !group.minimized ? (
+            <button class="menu-item" onClick={() => { closeAllSheets(); navigate({ name: "new-space", machineId, ...(machine.machine ? { on: machine.machine } : {}), group: id }); }}>New space in {group.name}</button>
+          ) : null}
           <button class="menu-item" onClick={() => { layout.setFolded(scope, group.key, !group.folded); closeSheet(); }}>{group.folded ? "Unfold" : "Fold"}</button>
           {!group.minimized && at > 0 ? <button class="menu-item" onClick={() => move(siblings[at - 2]?.id ?? null)}>Move up</button> : null}
           {!group.minimized && at >= 0 && at < siblings.length - 1 ? <button class="menu-item" onClick={() => move(siblings[at + 1]!.id)}>Move down</button> : null}

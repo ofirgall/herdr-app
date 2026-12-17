@@ -225,6 +225,22 @@ export class FakeCore {
 
   newAddress(): string { return `t${this.nextT++}`; }
 
+  /**
+   * What the desktop does with a terminal the host started for the phone: a new space with it, marked
+   * new (`herdr.fresh`) until it is opened. Returns the terminal and the space ids.
+   */
+  spawnSpace(o: { folder: string; name?: string; terminal?: boolean; space?: string }): { address: string; space: string } {
+    const address = this.newAddress();
+    const space = o.space || `s-${address}`;
+    const t = o.terminal ? plain(address, "shell", o.folder, "", shellPrompt(o.folder)) : agent(address, "claude-code", o.folder, "idle", { sinceMin: 0, turn: 1, screen: claudeScreen(o.folder, "(waiting for a prompt)", []) });
+    t.labels = { "herdr.space": space, "herdr.fresh": "phone", "herdr.seen": "0" };
+    this.m.terminals.push(t);
+    this.m.spaces.push({ id: space, name: o.name || o.folder.split("/").filter(Boolean).pop() || "space", folder: o.folder, tabs: [{ id: `c-${address}`, name: "", root: block(`p-${address}`, address) }] });
+    this.event("created", address, this.record(t));
+    this.docChanged();
+    return { address, space };
+  }
+
   docChanged(): void {
     this.docVersion++;
     this.event("doc", "", { name: "herdr-app", version: this.docVersion });

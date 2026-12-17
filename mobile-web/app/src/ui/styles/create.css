@@ -1,1 +1,24 @@
-/* create: owned by the executor of that screen; starts empty. */
+/* create: the New space flow and the New sheet. */
+.ns { padding-bottom: 24px; }
+.ns-progress { height: 3px; background: var(--hair); border-radius: 2px; margin: 0 0 10px; overflow: hidden; }
+.ns-progress i { display: block; height: 100%; background: var(--accent); transition: width 0.2s; }
+.ns-step { font-size: 20px; margin: 4px 0 12px; }
+.ns-tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.ns-tiles .agent-opt { text-align: center; padding: 6px; }
+.ns-links { display: flex; flex-direction: column; align-items: flex-start; }
+.ns-search { min-height: 44px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface); color: var(--text); padding: 0 12px; font-size: 16px; }
+.chip.dim { opacity: 0.45; }
+.ns-cards { display: flex; flex-direction: column; gap: 8px; }
+.ns-card { display: flex; align-items: stretch; gap: 8px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
+.ns-card-main { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 10px 12px; background: none; border: 0; color: var(--text); text-align: left; cursor: pointer; font-size: 15px; }
+.ns-card-name { font-weight: 600; }
+.ns-card-branch { font-weight: 400; color: var(--muted); font-family: var(--mono); font-size: 12.5px; }
+.ns-card-path { font-family: var(--mono); font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.ns-tags { display: flex; gap: 6px; flex-wrap: wrap; }
+.ns-tag { font-size: 11px; padding: 1px 7px; border-radius: 9px; border: 1px solid var(--border); color: var(--dim-text); }
+.ns-start { align-self: center; margin-right: 8px; min-height: 44px; }
+.ns-summary { padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
+.ns-switch { display: flex; align-items: center; gap: 10px; min-height: 44px; font-size: 16px; }
+.ns-switch input { width: 20px; height: 20px; }
+.chip small { font-size: 11px; opacity: 0.8; }
+.menu-item.primary { color: var(--accent); font-weight: 600; }

@@ -65,7 +65,7 @@ function Screens({ createView }: { createView: ViewFactory }) {
     case "space": screen = <SpaceScreen key={`${route.machineId}/${route.spaceId}`} machineId={route.machineId} spaceId={route.spaceId} />; break;
     case "arrange": screen = <ArrangeScreen />; break;
     case "chat": screen = <ChatScreen key={`${route.machineId}/${route.id}`} machineId={route.machineId} id={route.id} />; break;
-    case "new-space": screen = <NewSpaceScreen />; break;
+    case "new-space": screen = <NewSpaceScreen machineId={route.machineId} on={route.on} group={route.group} folder={route.folder} />; break;
     case "new": screen = <NewAgentScreen />; break;
     case "machines": screen = <MachinesScreen />; break;
     case "add-machine": screen = <AddMachineScreen />; break;

@@ -10,6 +10,7 @@ import { createServices, type Services } from "../ui/services";
 import { demoHostFetch, demoPlatformAndPush, showDemoNotification } from "./host";
 import { HostApi } from "../host/api";
 import { gitSource } from "../ui/git";
+import { setDemoSpawn } from "./host-routes/create";
 import { FakeCore, agent, blockedTail, block, webBlock, claudeScreen, plain, serverScreen, shellPrompt, ansi as C, type DemoMachine } from "./fake-core";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -212,6 +213,8 @@ function coreFor(host: string): FakeCore {
   }
   return c;
 }
+
+setDemoSpawn((o) => coreFor("127.0.0.1").spawnSpace(o));
 
 /** A transport for a machine without `hc`: the login shell says so on stderr and exits. */
 function missingCore(): Transport {
