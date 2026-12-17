@@ -52,6 +52,7 @@ async function mount(doc: unknown = { v: 1, groups: [{ id: "g-1", name: "Auth wo
   await act(() => { render(<App services={s.services} createView={() => { throw new Error("no terminal"); }} />, root); });
   cleanup.push(() => act(() => { render(null, root); root.remove(); }), () => s.services.machines.dispose());
   await until(() => $$(root, ".crow.running").length >= 2 && $$(root, "[data-testid=chat-row]").length >= 3, "rows");
+  await until(() => s.services.chats.machines.get("vps")?.doc != null, "document read");
   return { ...s, root, store: () => store };
 }
 const rowOf = (root: ParentNode, name: string) => $$(root, "[data-testid=chat-row]").find((r) => text($(r, ".name")) === name)!;
