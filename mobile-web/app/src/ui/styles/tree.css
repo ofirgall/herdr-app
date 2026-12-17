@@ -13,10 +13,14 @@
 
 /* machine sections: sticky headers */
 .msec { margin-bottom: 14px; }
-.mhead { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 4px; background: var(--bg); border-bottom: 1px solid var(--hair); color: var(--text); cursor: pointer; user-select: none; -webkit-user-select: none; }
+.mhead { padding-block: 4px; position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 4px; background: var(--bg); border-bottom: 1px solid var(--hair); color: var(--text); cursor: pointer; user-select: none; -webkit-user-select: none; }
 .mhead .mname { font-weight: 700; font-size: 15px; }
 .mhead .via, .mhead .mreason { color: var(--dim-text); font-size: 13px; }
-.mhead .mreason { color: var(--blocked); }
+.mhead .mreason { color: var(--blocked); min-width: 0; flex: 1 1 0; text-align: left; overflow-wrap: anywhere; word-break: break-word; }
+.mhead .mname { flex: none; white-space: nowrap; max-width: 45%; overflow: hidden; text-overflow: ellipsis; }
+.mhead .via { min-width: 0; }
+.mhead .btn, .mhead .plus-btn, .mhead .gchev, .mhead .ico { flex: none; }
+.msec { min-width: 0; max-width: 100%; }
 .mhead .btn.retry { min-height: 32px; padding: 0 12px; font-size: 13px; }
 .mhead .ico { width: 16px; height: 16px; color: var(--dim-text); }
 .gchev { display: inline-flex; width: 20px; height: 20px; color: var(--dim-text); transition: transform 120ms; flex: none; }
@@ -58,8 +62,8 @@
 .thead .sname { font-weight: 700; color: var(--space-title); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .tcard.active .sname { color: var(--space-title-active); }
 .tcard.wt .sname { font-weight: 500; }
-.thead .bell { color: var(--notify); display: inline-flex; }
-.thead .bell svg { width: 14px; height: 14px; }
+.thead .sbell { color: var(--notify); display: inline-flex; flex: none; }
+.thead .sbell svg { width: 14px; height: 14px; }
 .newtag { font-size: 11px; font-weight: 700; color: var(--fresh); border: 1px solid var(--fresh-edge); border-radius: 8px; padding: 0 6px; }
 .thead .l2 { display: flex; gap: 10px; align-items: center; font: 12px var(--mono); color: var(--dim-text); min-height: 16px; padding-bottom: 2px; }
 .thead .branch { display: inline-flex; align-items: center; gap: 4px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

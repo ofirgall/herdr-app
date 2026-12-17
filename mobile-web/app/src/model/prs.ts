@@ -3,6 +3,7 @@
  * (shape: docs/documents.md of the agent-model package). Pure: no GitHub, no writes, no throws on odd data.
  */
 import { PR_GLYPHS, prTokens } from "@herdr/agent-model/pull-requests.js";
+import { scrubToken } from "./pr-glyphs";
 import { ago, diffLine, excerpt, prState, reviewerList, threadGroups, titleWords } from "@herdr/agent-model/pr-peek.js";
 
 /** The doc's last check is this old: the computer is not polling (spec: 15 min). */
@@ -95,7 +96,7 @@ const GLYPH_ORDER = ["conflict", "review", "threads", "bot", "queued", "merged",
 
 /** The desktop's row glyphs in its order: conflict, review, human threads, bot threads, queued, merged, CI. */
 export function rowGlyphs(pr: any): PrToken[] {
-  const tokens = (prTokens(pr) as PrToken[]).filter((t) => t.kind !== "id");
+  const tokens = (prTokens(pr) as PrToken[]).filter((t) => t.kind !== "id").map(scrubToken);
   return tokens.sort((a, b) => GLYPH_ORDER.indexOf(a.kind) - GLYPH_ORDER.indexOf(b.kind));
 }
 
@@ -109,7 +110,7 @@ export function prChecks(pr: any): PrChecks | null {
   if (!list.length && !(pass + fail + pending + skipped)) return null;
   const mk = (c: any): PrCheck => {
     const bad = isFailing(text(c.state));
-    return { name: text(c.name), state: bad ? "fail" : "running", glyph: bad ? PR_GLYPHS.ci_fail : PR_GLYPHS.ci_pending, url: text(c.url) || null };
+    return { name: text(c.name), state: bad ? "fail" : "running", glyph: "", url: text(c.url) || null };
   };
   const failing = list.map(mk).filter((c: PrCheck) => c.state === "fail");
   const running = list.map(mk).filter((c: PrCheck) => c.state === "running");

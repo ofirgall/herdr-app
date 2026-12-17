@@ -9,6 +9,7 @@
  * Reads only: nothing here writes a document. Missing inputs give fewer fields, never a throw.
  */
 import { agentLinks } from "@herdr/agent-model/links.js";
+import { scrubToken } from "./pr-glyphs";
 import { agentPrBranch, prsByBranch, prTokens } from "@herdr/agent-model/pull-requests.js";
 import { freshSpaces, LABELS, pendingSpaces } from "@herdr/agent-model/adoption.js";
 import { isWatched } from "@herdr/agent-model/notify.js";
@@ -66,7 +67,7 @@ export function headerTokens(tokens: readonly PrToken[]): PrToken[] {
 
 function prInfo(pr: any): PrInfo | undefined {
   if (!pr || typeof pr.number !== "number") return undefined;
-  const tokens = headerTokens(prTokens(pr) as PrToken[]);
+  const tokens = headerTokens((prTokens(pr) as PrToken[]).map(scrubToken));
   return { number: pr.number, ...(pr.title ? { title: String(pr.title) } : {}), url: pr.url || null, tokens };
 }
 

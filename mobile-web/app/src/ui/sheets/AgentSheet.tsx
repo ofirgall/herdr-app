@@ -166,7 +166,10 @@ function newRequestId(): string {
 function Clamp({ text, lines, cls }: { text: string; lines: number; cls: string }) {
   const [open, setOpen] = useState(false);
   return (
-    <button class={`as-clamp ${cls} ${open ? "open" : ""}`} style={open ? undefined : { "-webkit-line-clamp": String(lines) }} aria-expanded={open} onClick={() => setOpen(!open)}>{text}</button>
+    <div class={`as-clamp ${cls} ${open ? "open" : ""}`} role="button" tabIndex={0} aria-expanded={open} onClick={() => setOpen(!open)}
+      onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setOpen(!open); } }}>
+      <span class="as-clamp-text" style={open ? undefined : { "-webkit-line-clamp": String(lines) }}>{text}</span>
+    </div>
   );
 }
 

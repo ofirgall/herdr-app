@@ -47,6 +47,19 @@ describe("host wiring", () => {
     services.hostData!.dispose();
   });
 
+  it("host data 404: the computer's core connection, layout and agents are untouched", async () => {
+    const { services } = makeServices({ vps: { terminals: [agentRecord("t1", "blocked")] } }, { extra: { hostData: true, api: api({ dataDown: true }), pairing: pairing() } });
+    const before = services.machines.get("vps")!;
+    const { unmount } = await mount(services, <HostWiring />);
+    await until(() => services.hostData!.state.value === "unsupported", "unsupported");
+    const after = services.machines.get("vps")!;
+    expect(after.state.status.kind).toBe("connected");
+    expect(after.state.terminals.map((t: any) => t.address)).toEqual(before.state.terminals.map((t: any) => t.address));
+    expect(after.state.terminals.length).toBeGreaterThan(0);
+    await unmount();
+    services.hostData!.dispose();
+  });
+
   it("not paired: no store, no banner", async () => {
     const { services } = makeServices({ vps: {} }, { extra: { hostData: true, api: api() } });
     expect(services.hostData).toBeUndefined();

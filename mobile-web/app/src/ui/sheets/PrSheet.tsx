@@ -9,6 +9,7 @@ import { navigate, terminalHref, hrefOf } from "../route";
 import { useServices } from "../services";
 import { closeAllSheets, closeSheet, openSheet } from "../sheets";
 import { toast } from "../toasts";
+import { PrIcon } from "../pr-icons";
 import { openThreadsSheet } from "./ThreadsSheet";
 
 export interface PrSheetIds { machineId: string; repo: string; number: number }
@@ -18,7 +19,7 @@ export const STATE_TONE: Record<string, string> = { open: "open", draft: "draft"
 export function Glyph({ t }: { t: PrToken }) {
   return (
     <span class={`pr-glyph ${t.color}${t.pulse ? " pulse" : ""}`} title={t.tip}>
-      {t.text}{t.count ? <b>{t.count}</b> : null}
+      <PrIcon color={t.color} />{t.text}{t.count ? <b>{t.count}</b> : null}
     </span>
   );
 }
@@ -76,7 +77,7 @@ export function PrSheet({ machineId, repo, number }: PrSheetIds) {
           <div class="pr-line">{v.checks.summary || "Checks"}</div>
           {v.checks.items.map((c, i) => (
             <a key={i} class="pr-check" href={c.url ?? undefined} target="_blank" rel="noopener noreferrer">
-              <span class={`pr-glyph ${c.state === "fail" ? "ci_fail" : "ci_run"}`}>{c.glyph}</span><span class="name">{c.name}</span><span class="state">{c.state === "fail" ? "failed" : "running"}</span>
+              <span class={`pr-glyph ${c.state === "fail" ? "ci_fail" : "ci_run"}`}><PrIcon color={c.state === "fail" ? "ci_fail" : "ci_run"} /></span><span class="name">{c.name}</span><span class="state">{c.state === "fail" ? "failed" : "running"}</span>
             </a>
           ))}
           {v.checks.empty ? <div class="pr-note">{v.checks.empty}</div> : null}

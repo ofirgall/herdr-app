@@ -5,7 +5,7 @@ import { AgentRow, viewOfInbox } from "../rows/AgentRow";
 import { agentNodes } from "../tree-locate";
 import { gitSource } from "../git";
 import { useTree } from "../use-tree";
-import { GROUP_LABEL } from "../format";
+import { GROUP_LABEL, spaceTab } from "../format";
 import { useNow, useSubscription } from "../hooks";
 import { hrefOf, navigate, terminalHref } from "../route";
 import { useServices } from "../services";
@@ -46,7 +46,7 @@ function JobRow({ job, onViewLog, onDismiss }: { job: FailedJob; onViewLog: () =
   return (
     <div class="arow-wrap inbox xrow needs-you" data-testid="job-row">
       <div class="xrow-main">
-        <div class="xrow-line1"><span class="xmark bad" aria-hidden="true">✕</span><span class="xname">Couldn't create {job.name}</span></div>
+        <div class="xrow-line1"><span class="xmark bad" aria-hidden="true">✕</span><span class="xname">Couldn't create {spaceTab(job.name)}</span></div>
         <div class="xrow-line2">{job.error || "The ez job failed."}</div>
       </div>
       <div class="xrow-actions">
@@ -63,7 +63,7 @@ function CommandRow({ w, onOpen, onDismiss }: { w: WatchedDone; onOpen: () => vo
   return (
     <div class={`arow-wrap inbox xrow ${bad ? "needs-you" : "done"}`} data-testid="command-row">
       <div class="xrow-main">
-        <div class="xrow-line1"><span class={`xmark ${bad ? "bad" : "ok"}`} aria-hidden="true">{bad ? "✕" : "✓"}</span><span class="xname">{w.title}</span></div>
+        <div class="xrow-line1"><span class={`xmark ${bad ? "bad" : "ok"}`} aria-hidden="true">{bad ? "✕" : "✓"}</span><span class="xname">{spaceTab(w.title)}</span></div>
         <div class="xrow-line2 mono">{commandLine(w)}</div>
       </div>
       <div class="xrow-actions">

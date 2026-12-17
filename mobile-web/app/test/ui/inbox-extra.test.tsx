@@ -31,7 +31,7 @@ describe("inbox: watched commands", () => {
     expect(rows[0]!.textContent).toContain("just test finished (exit 1)");
     expect(rows[0]!.closest(".group")!.getAttribute("aria-label")).toBe("Needs you");
     expect(rows[1]!.closest(".group")!.getAttribute("aria-label")).toBe("Done");
-    expect(rows[0]!.textContent).toContain("herdr-app|3");
+    expect(rows[0]!.textContent).toContain("herdr-app · 3");
     await click(byText(rows[1]!, "button", "Dismiss")!);
     expect($$(root, "[data-testid=command-row]").length).toBe(1);
     expect(JSON.parse(store.getPref(DISMISSED_PREF)!)).toEqual(["cmd:vps/t6:2"]);

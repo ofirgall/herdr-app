@@ -2,10 +2,13 @@
 
 /* agent sheet: transcript blocks, lineage, activity */
 .as-title-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
-.as-clamp { display: -webkit-box; -webkit-box-orient: vertical; overflow: hidden; text-align: left; width: 100%; font: inherit; font-size: 14px; color: var(--text); cursor: pointer; white-space: pre-wrap; }
-.as-clamp.open { display: block; }
+.as-clamp { display: block; text-align: left; width: 100%; font: inherit; font-size: 14px; color: var(--text); cursor: pointer; white-space: pre-wrap; overflow-wrap: anywhere; }
+.as-clamp-text { display: -webkit-box; -webkit-box-orient: vertical; overflow: hidden; }
+.as-clamp.open .as-clamp-text { display: block; }
 .as-prompt { background: color-mix(in srgb, var(--prompt) 16%, transparent); border: 1px solid color-mix(in srgb, var(--prompt) 40%, transparent); border-radius: 12px; padding: 8px 12px; }
-.as-prompt::before { content: "❯ "; color: var(--prompt); }
+.as-prompt { display: flex; gap: 6px; }
+.as-prompt::before { content: "❯"; color: var(--prompt); flex: none; }
+.as-prompt .as-clamp-text { flex: 1; min-width: 0; }
 .as-recap { font-style: italic; font-size: 14px; color: var(--muted); background: var(--surface-2); border-radius: 10px; padding: 8px 12px; }
 .as-recap-ico { margin-right: 6px; font-style: normal; }
 .as-reply-text { font-size: 14px; white-space: pre-wrap; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 8; }

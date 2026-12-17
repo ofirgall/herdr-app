@@ -4,6 +4,7 @@ import { readPrDoc } from "../../core/meta";
 import type { MachineSession } from "../../core";
 import { buildPrsModel, type PrRepo, type PrRow } from "../../model/prs";
 import { Icon } from "../components";
+import { PrIcon } from "../pr-icons";
 import { Glyph, openPrSheet } from "../sheets/PrSheet";
 import { opener } from "../git";
 import { longPress, useNow, useSubscription } from "../hooks";
@@ -131,7 +132,7 @@ function Row({ row, repo, machineId }: { row: PrRow; repo: PrRepo; machineId: st
         <div class="pr-checks">
           {c.items.map((k, i) => (
             <a key={i} class="pr-check" href={k.url ?? undefined} target="_blank" rel="noopener noreferrer">
-              <span class={`pr-glyph ${k.state === "fail" ? "ci_fail" : "ci_run"}`}>{k.glyph}</span><span class="name">{k.name}</span>
+              <span class={`pr-glyph ${k.state === "fail" ? "ci_fail" : "ci_run"}`}><PrIcon color={k.state === "fail" ? "ci_fail" : "ci_run"} /></span><span class="name">{k.name}</span>
             </a>
           ))}
           {c.summary ? (c.pageUrl ? <a class="pr-summary" href={c.pageUrl} target="_blank" rel="noopener noreferrer">{c.summary}</a> : <div class="pr-summary">{c.summary}</div>) : null}

@@ -68,3 +68,6 @@ export function estimateTermSize(width: number, height: number, fontSize = 13): 
 
 /** "vps/t3": where a terminal lives, as shown under the Terminal header. */
 export const shortAddress = (machineName: string, address: string) => `${machineName}/${address}`;
+
+/** "api|agents" (the desktop's `space|tab` title format) as "api · agents". */
+export const spaceTab = (title: string): string => title.replace(/\s*\|\s*/g, " · ");

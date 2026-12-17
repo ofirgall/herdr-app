@@ -55,7 +55,8 @@ describe("buildPrsModel", () => {
     expect(r.label).toBe("◌#88");
     expect(r.draft).toBe(true);
     expect(r.glyphs.map((g) => [g.kind, g.count])).toEqual([["threads", 2], ["ci", undefined]]);
-    expect(r.glyphs[1]!.text).toBe(PR_GLYPHS.ci_fail);
+    expect(r.glyphs[1]!.text).toBe("");
+    expect(r.glyphs[1]!.color).toBe("ci_fail");
   });
 
   it("orders glyphs: conflict, review, threads, bot, ci", () => {

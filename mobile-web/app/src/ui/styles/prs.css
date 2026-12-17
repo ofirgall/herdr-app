@@ -101,3 +101,4 @@
 .term-head .morebtn { min-width: 44px; height: 44px; border: 0; background: none; color: var(--muted); cursor: pointer; display: flex; align-items: center; justify-content: center; }
 .term-head .morebtn svg { width: 20px; height: 20px; }
 .term-head .t2-pr { border: 0; background: none; color: var(--pr-id-text); font: inherit; cursor: pointer; padding: 6px 2px; }
+.pri { width: 14px; height: 14px; flex: none; vertical-align: -2px; }

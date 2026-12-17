@@ -1,5 +1,6 @@
 import type { PrInfo, PrToken, StatusCount } from "../../model/tree-types";
 import { openPrSheet } from "../sheets/PrSheet";
+import { PrIcon } from "../pr-icons";
 
 /** A tap on a nested control must not open the row under it. */
 export const stop = (e: Event) => e.stopPropagation();
@@ -26,7 +27,7 @@ export function PrTokens({ pr, machineId }: { pr: PrInfo; machineId: string }) {
             {t.text}
           </button>
         ) : (
-          <span key={i} class={`tok ${colorVar(t.color)} ${t.pulse ? "pulse" : ""}`} title={t.tip} aria-label={t.tip}>{t.text}{t.count ? <i>{t.count}</i> : null}</span>
+          <span key={i} class={`tok ${colorVar(t.color)} ${t.pulse ? "pulse" : ""}`} title={t.tip} aria-label={t.tip}><PrIcon color={t.color} />{t.text}{t.count ? <i>{t.count}</i> : null}</span>
         ))}
     </span>
   );

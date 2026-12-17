@@ -103,7 +103,7 @@ function SpaceHeader({ node, ctx }: { node: SpaceNode | PendingNode; ctx: TreeCt
       onPointerDown={press.onPointerDown} onPointerUp={press.onPointerUp} onPointerLeave={press.onPointerLeave} onPointerCancel={press.onPointerCancel} onContextMenu={press.onContextMenu}>
       <div class="l1">
         <span class="sname">{node.name || "Untitled space"}</span>
-        {node.bell ? <span class="bell" aria-label="watched">{Icon.bell()}</span> : null}
+        {node.bell ? <span class="sbell" aria-label="watched">{Icon.bell()}</span> : null}
         {node.fresh ? <span class="newtag">new</span> : null}
         <span class="grow" />
         {node.folded ? <StatusCounts counts={node.summary.counts} /> : null}

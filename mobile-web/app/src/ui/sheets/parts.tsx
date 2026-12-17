@@ -4,6 +4,7 @@ import { classifyWebUrl } from "../../host/web";
 import { findPr } from "../../model/prs";
 import type { PrInfo, StatusCount } from "../../model/tree-types";
 import { openPrSheet } from "./PrSheet";
+import { PrIcon } from "../pr-icons";
 
 export const STATUS_WORD: Record<string, string> = { blocked: "blocked", working: "working", done: "done", idle: "idle" };
 
@@ -19,7 +20,7 @@ export function Pills({ counts, watching }: { counts: readonly StatusCount[]; wa
 export function PrTokens({ pr }: { pr: PrInfo }) {
   return (
     <span class="sp-ptoks">
-      {pr.tokens.map((t, i) => <span key={i} class={`ptok ${t.color ?? t.kind}`} title={t.tip}>{t.count ? t.count : ""}{t.text}</span>)}
+      {pr.tokens.map((t, i) => <span key={i} class={`ptok ${t.color ?? t.kind}`} title={t.tip}><PrIcon color={t.color} />{t.count ? t.count : ""}{t.text}</span>)}
     </span>
   );
 }
