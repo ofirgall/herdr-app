@@ -111,13 +111,13 @@ describe("the app", () => {
   });
 });
 
-describe("the five-slot shell", () => {
-  it("shows Inbox, Spaces, +, Pull requests and Search with a needs-you badge; + opens a sheet and keeps the route", async () => {
+describe("the six-slot shell", () => {
+  it("shows Inbox, Chats, +, Spaces, PRs and Search with a needs-you badge; + opens a sheet and keeps the route", async () => {
     const machines = { "host:studio": { terminals: [agentRecord("t1", "blocked", { turn: 1 }), agentRecord("t2", "blocked", { turn: 1 }), agentRecord("t3", "working", { turn: 1 })] } };
     const e = await app("#/", machines, [studio]);
     await until(() => !!$(e.root, ".tabbar .badge"), "badge");
     const items = [...$(e.root, ".tabbar")!.children].map((c) => c.textContent!.replace(/\d+$/, "").trim());
-    expect(items).toEqual(["Inbox", "Spaces", "", "Pull requests", "Search"]);
+    expect(items).toEqual(["Inbox", "Chats", "", "Spaces", "PRs", "Search"]);
     expect($(e.root, ".tabbar .badge")!.textContent).toBe("2");
     expect($(e.root, ".machine-chip")!.textContent).toBe("studio");
     const hash = location.hash;
@@ -129,10 +129,24 @@ describe("the five-slot shell", () => {
     expect($(e.root, ".sheet")).toBeNull();
   });
 
+  it("opens on Chats with its tab selected (an empty hash, `#/`, and the installed app's start URL), and Inbox is #/inbox", async () => {
+    const machines = { "host:studio": { terminals: [agentRecord("t1", "blocked", { turn: 1 })] } };
+    for (const start of ["", "#/"]) {
+      const e = await app(start, machines, [studio]);
+      expect($(e.root, ".screen-title")!.textContent).toBe("Chats");
+      expect($(e.root, ".tabbar a.active")!.textContent).toContain("Chats");
+      expect($$(e.root, ".tabbar a.active")).toHaveLength(1);
+      expect($(e.root, ".tabbar a[href='#/inbox']")!.textContent).toContain("Inbox");
+      await act(() => { location.hash = "#/inbox"; window.dispatchEvent(new HashChangeEvent("hashchange")); });
+      expect($(e.root, ".tabbar a.active")!.textContent).toContain("Inbox");
+      expect($(e.root, ".screen-title")!.textContent).toBe("Inbox");
+    }
+  });
+
   it("Pull requests and Search are wired; Machines is pushed with a back button and no tab bar", async () => {
     const e = await app("#/prs", { lab: {} }, [config("lab")]);
     expect($(e.root, ".screen-title")!.textContent).toBe("Pull requests");
-    expect($(e.root, ".tabbar a.active")!.textContent).toContain("Pull requests");
+    expect($(e.root, ".tabbar a.active")!.textContent).toContain("PRs");
     await act(() => { location.hash = "#/search"; window.dispatchEvent(new HashChangeEvent("hashchange")); });
     expect($(e.root, ".screen-title")!.textContent).toBe("Search");
     await act(() => { location.hash = "#/machines"; window.dispatchEvent(new HashChangeEvent("hashchange")); });

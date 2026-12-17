@@ -58,7 +58,7 @@ export function MachinesScreen() {
   return (
     <div class="screen">
       <div class="topbar">
-        <a class="back" href={hrefOf({ name: "agents" })} aria-label="Back">{Icon.back()}</a>
+        <a class="back" href={hrefOf({ name: "chats" })} aria-label="Back">{Icon.back()}</a>
       </div>
       <div class="title-row">
         <h1 class="screen-title">Machines</h1>

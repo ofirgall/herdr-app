@@ -6,14 +6,17 @@ import { HostKeyChangedError, KeyNotAuthorizedError } from "../../src/ssh/ssh";
 
 describe("routes", () => {
   it("parses every screen", () => {
-    expect(parseRoute("")).toEqual({ name: "agents" });
-    expect(parseRoute("#/")).toEqual({ name: "agents" });
+    expect(parseRoute("")).toEqual({ name: "chats" });
+    expect(parseRoute("#/")).toEqual({ name: "chats" });
+    expect(parseRoute("#/chats")).toEqual({ name: "chats" });
+    expect(parseRoute("#/inbox")).toEqual({ name: "agents" });
+    expect(parseRoute("#/agents")).toEqual({ name: "agents" });
     expect(parseRoute("#/spaces")).toEqual({ name: "spaces" });
     expect(parseRoute("#/new")).toEqual({ name: "new" });
     expect(parseRoute("#/machines")).toEqual({ name: "machines" });
     expect(parseRoute("#/machines/add")).toEqual({ name: "add-machine" });
     expect(parseRoute("#/t/vps/t3")).toEqual({ name: "terminal", machineId: "vps", address: "t3" });
-    expect(parseRoute("#/nonsense/x")).toEqual({ name: "agents" });
+    expect(parseRoute("#/nonsense/x")).toEqual({ name: "chats" });
   });
 
   it("keeps an address with a slash in one segment", () => {
@@ -24,7 +27,7 @@ describe("routes", () => {
 
   it("round-trips", () => {
     const routes: Route[] = [
-      { name: "agents" }, { name: "spaces" }, { name: "new" }, { name: "machines" }, { name: "add-machine" },
+      { name: "chats" }, { name: "agents" }, { name: "spaces" }, { name: "new" }, { name: "machines" }, { name: "add-machine" },
       { name: "welcome" }, { name: "pair" }, { name: "settings" },
       { name: "prs" }, { name: "search" }, { name: "arrange" }, { name: "new-space" },
       { name: "space", machineId: "host:mbp", spaceId: "mb-air/s 1" },
@@ -48,7 +51,7 @@ describe("routes", () => {
   it("old links still open the same screens", () => {
     expect(parseRoute("#/t/mbp/t7")).toEqual({ name: "terminal", machineId: "mbp", address: "t7" });
     expect(parseRoute("#/w/mbp/b1")).toEqual({ name: "web", machineId: "mbp", blockId: "b1" });
-    for (const [h, n] of [["#/", "agents"], ["#/spaces", "spaces"], ["#/new", "new"], ["#/machines", "machines"], ["#/machines/add", "add-machine"], ["#/pair", "pair"], ["#/welcome", "welcome"], ["#/settings", "settings"]] as const) {
+    for (const [h, n] of [["#/", "chats"], ["#/inbox", "agents"], ["#/spaces", "spaces"], ["#/new", "new"], ["#/machines", "machines"], ["#/machines/add", "add-machine"], ["#/pair", "pair"], ["#/welcome", "welcome"], ["#/settings", "settings"]] as const) {
       expect(parseRoute(h).name, h).toBe(n);
     }
   });
@@ -57,7 +60,7 @@ describe("routes", () => {
     // command finished: the terminal; worktree ready: the Space screen (pending until adopted); failed: the Inbox.
     expect(parseRoute("/#/t/studio/mb-air%2Ft3".replace(/^\//, ""))).toEqual({ name: "terminal", machineId: "studio", address: "mb-air/t3" });
     expect(parseRoute("#/space/studio/s-new-1")).toEqual({ name: "space", machineId: "studio", spaceId: "s-new-1" });
-    expect(parseRoute("#/")).toEqual({ name: "agents" });
+    expect(parseRoute("#/inbox")).toEqual({ name: "agents" });
     expect(new URL("/#/space/studio/s-new-1", "https://phone.example/").hash).toBe("#/space/studio/s-new-1");
   });
 

@@ -56,7 +56,7 @@ export const jobPushFeature: DataFeature = (ctx) => {
 
   const offFailed = jobs.onJobFailed((job: JobFailed) => {
     const name = job.name ?? createsFor(host)?.find(job)?.branch ?? (job.repoPath ? basename(job.repoPath) : "the project");
-    const u = "/#/";
+    const u = "/#/inbox";
     void send(job, (prefs, n) => prefs.hideText
       ? { t: "A project couldn't be created", b: "", u, tag: `ez/${job.id}`, n }
       : { t: `Couldn't create ${name}`, b: truncate(job.error || "The ez job failed."), u, tag: `ez/${job.id}`, n });

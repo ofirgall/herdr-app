@@ -61,13 +61,13 @@ describe("ez job pushes", () => {
     expect(sent[0]!.payload).toMatchObject({ t: "feat is ready", u: `/#/space/testbox/${r.json.space}`, tag: "ez/j2" });
   });
 
-  it("a failed job: \"Couldn't create <name>\" with ez's error, else the generic line; URL is the Inbox root", async () => {
+  it("a failed job: \"Couldn't create <name>\" with ez's error, else the generic line; URL is the Inbox (#/inbox)", async () => {
     const { sent, set } = await setup();
     await set(job({ id: "j3", status: "failed", session_name: "inbox-swipe", error: "branch exists" }), job({ id: "j4", status: "failed", session_name: "x" }));
     await waitFor(() => sent.length === 2);
     expect(sent.map((s) => s.payload)).toMatchObject([
-      { t: "Couldn't create inbox-swipe", b: "branch exists", u: "/#/", tag: "ez/j3" },
-      { t: "Couldn't create x", b: "The ez job failed.", u: "/#/", tag: "ez/j4" },
+      { t: "Couldn't create inbox-swipe", b: "branch exists", u: "/#/inbox", tag: "ez/j3" },
+      { t: "Couldn't create x", b: "The ez job failed.", u: "/#/inbox", tag: "ez/j4" },
     ]);
   });
 

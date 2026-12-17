@@ -10,6 +10,7 @@ import { isTopLevel, navigate, type Route } from "./route";
 import { ServicesContext, useServices, type Services } from "./services";
 import { AddMachineScreen } from "./screens/AddMachine";
 import { AgentsScreen } from "./screens/Agents";
+import { ChatsScreen } from "./screens/Chats";
 import { MachinesScreen } from "./screens/Machines";
 import { NewAgentScreen } from "./screens/NewAgent";
 import { PairScreen } from "./screens/Pair";
@@ -46,7 +47,7 @@ function Screens({ createView }: { createView: ViewFactory }) {
   useSubscription(store);
   useSubscription(host.pairing);
   // Back from a terminal goes to the list it was opened from.
-  const lastList = useRef<Route>({ name: "agents" });
+  const lastList = useRef<Route>({ name: "chats" });
   if (isTopLevel(route)) lastList.current = route;
   // First run: no machines and no pairing.
   const fresh = !store.list().length && !host.pairing.paired;
@@ -57,6 +58,7 @@ function Screens({ createView }: { createView: ViewFactory }) {
   const term = useMemo(() => (route.name === "terminal" ? machines.resolve(route.machineId, route.address) : undefined), [termKey]);
   let screen;
   switch (route.name) {
+    case "chats": screen = <ChatsScreen />; break;
     case "agents": screen = <AgentsScreen />; break;
     case "spaces": screen = <SpacesScreen focus={route.focus} />; break;
     case "tree": screen = <SpacesScreen key={`${route.machineId}/${route.spaceId}`} root={{ machineId: route.machineId, spaceId: route.spaceId }} />; break;

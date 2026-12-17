@@ -16,6 +16,7 @@ const svg = (d: ComponentChildren, extra = {}) => (
 
 export const Icon = {
   agents: () => svg(<><circle cx="12" cy="8" r="4" /><path d="M4 21c0-4 4-6 8-6s8 2 8 6" /></>),
+  chats: () => svg(<path d="M4 5a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H10l-4 4v-4a2 2 0 0 1-2-2z" />),
   spaces: () => svg(<><rect x="3" y="3" width="7" height="7" rx="1.5" /><rect x="14" y="3" width="7" height="7" rx="1.5" /><rect x="3" y="14" width="7" height="7" rx="1.5" /><rect x="14" y="14" width="7" height="7" rx="1.5" /></>),
   machines: () => svg(<><rect x="3" y="4" width="18" height="12" rx="2" /><path d="M8 20h8M12 16v4" /></>),
   plus: () => svg(<path d="M12 5v14M5 12h14" />),
@@ -81,9 +82,10 @@ export function TabBar({ route }: { route: Route }) {
   return (
     <nav class="tabbar" aria-label="Main">
       {item({ name: "agents" }, "Inbox", Icon.agents, n === "agents", blocked)}
-      {item({ name: "spaces" }, "Spaces", Icon.spaces, n === "spaces")}
+      {item({ name: "chats" }, "Chats", Icon.chats, n === "chats")}
       <button class="plus" aria-label="New" onClick={() => openNewSheet()}><span class="plus-disc">{Icon.plus()}</span></button>
-      {item({ name: "prs" }, "Pull requests", Icon.pr, n === "prs")}
+      {item({ name: "spaces" }, "Spaces", Icon.spaces, n === "spaces")}
+      {item({ name: "prs" }, "PRs", Icon.pr, n === "prs")}
       {item({ name: "search" }, "Search", Icon.search, n === "search")}
     </nav>
   );

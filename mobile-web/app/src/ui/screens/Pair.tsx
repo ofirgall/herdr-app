@@ -188,7 +188,7 @@ export function PairScreen() {
       );
       break;
     case "notify":
-      body = <NotifyStep done={() => navigate(hrefOf({ name: "agents" }))} />;
+      body = <NotifyStep done={() => navigate(hrefOf({ name: "chats" }))} />;
       break;
   }
 

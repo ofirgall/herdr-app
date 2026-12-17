@@ -1,6 +1,9 @@
 /** Hash routes (design D6: no router library). */
 
 export type Route =
+  /** The Chats tab: the start tab (`#/`, an empty hash). */
+  | { name: "chats" }
+  /** The Inbox (`#/inbox`). */
   | { name: "agents" }
   | { name: "terminal"; machineId: string; address: string }
   | { name: "web"; machineId: string; blockId: string }
@@ -25,12 +28,14 @@ export type Route =
   | { name: "pair" }
   | { name: "settings" };
 
-/** Parses `location.hash`; anything unknown is the Agents screen. */
+/** Parses `location.hash`; an empty or unknown hash is the Chats tab (the app opens there). */
 export function parseRoute(hash: string): Route {
   const [pathPart = "", query = ""] = hash.replace(/^#/, "").split("?", 2) as [string?, string?];
   const path = pathPart.replace(/^\/+/, "");
   const parts = path.split("/").filter((p) => p !== "");
   const dec = (s: string) => { try { return decodeURIComponent(s); } catch { return s; } };
+  if ((parts[0] === "inbox" || parts[0] === "agents") && parts.length === 1) return { name: "agents" };
+  if (parts[0] === "chats" && parts.length === 1) return { name: "chats" };
   if (parts[0] === "t" && parts.length === 3) return { name: "terminal", machineId: dec(parts[1]), address: dec(parts[2]) };
   if (parts[0] === "w" && parts.length === 3) return { name: "web", machineId: dec(parts[1]), blockId: dec(parts[2]) };
   if (parts[0] === "spaces" && parts.length === 1) {
@@ -59,13 +64,14 @@ export function parseRoute(hash: string): Route {
   if (parts[0] === "welcome" && parts.length === 1) return { name: "welcome" };
   if (parts[0] === "pair" && parts.length === 1) return { name: "pair" };
   if (parts[0] === "settings" && parts.length === 1) return { name: "settings" };
-  return { name: "agents" };
+  return { name: "chats" };
 }
 
 /** The hash for a route (`#/...`). Address segments are encoded, so "vps/t3" stays one segment. */
 export function hrefOf(r: Route): string {
   switch (r.name) {
-    case "agents": return "#/";
+    case "chats": return "#/";
+    case "agents": return "#/inbox";
     case "terminal": return `#/t/${encodeURIComponent(r.machineId)}/${encodeURIComponent(r.address)}`;
     case "web": return `#/w/${encodeURIComponent(r.machineId)}/${encodeURIComponent(r.blockId)}`;
     case "spaces": return r.focus ? `#/spaces?focus=${encodeURIComponent(r.focus.machineId)}/${encodeURIComponent(r.focus.address)}` : "#/spaces";
@@ -106,7 +112,7 @@ export function navigate(r: Route | string, replace = false): void {
 
 /** The screens with the bottom tab bar. */
 export function isTopLevel(r: Route): boolean {
-  return r.name === "agents" || r.name === "spaces" || r.name === "prs" || r.name === "search";
+  return r.name === "chats" || r.name === "agents" || r.name === "spaces" || r.name === "prs" || r.name === "search";
 }
 
 /** "Show in Spaces": the Spaces tree scrolled to this agent. */

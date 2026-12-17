@@ -7,6 +7,7 @@
 @import "./styles/search.css";
 @import "./styles/arrange.css";
 @import "./styles/create.css";
+@import "./styles/chats.css";
 
 :root {
   /* ofirkai (ux-spec 8.1) */
@@ -106,7 +107,7 @@ a { color: var(--accent); text-decoration: none; }
 
 .tabbar {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 10;
-  display: grid; grid-template-columns: repeat(5, 1fr);
+  display: grid; grid-template-columns: repeat(6, 1fr);
   background: color-mix(in srgb, var(--chrome) 96%, transparent); border-top: 1px solid var(--border);
   padding: 4px calc(var(--safe-right) + 4px) calc(var(--safe-bottom) + 4px) calc(var(--safe-left) + 4px);
   backdrop-filter: blur(8px);

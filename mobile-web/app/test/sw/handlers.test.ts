@@ -95,7 +95,7 @@ describe("the host's command and worktree kinds", () => {
   const kinds: [string, string][] = [
     ["command finished", "/#/t/studio/t14"],
     ["worktree ready", "/#/space/studio/s-new-1"],
-    ["worktree failed", "/#/"],
+    ["worktree failed", "/#/inbox"],
   ];
 
   it("shows each with its tap URL and tag", async () => {

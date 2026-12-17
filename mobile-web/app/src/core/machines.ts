@@ -236,6 +236,7 @@ export class MachineSession {
   private _state: SessionState;
   private listeners = new Set<() => void>();
   private reattachListeners = new Set<() => void>();
+  private docListeners = new Set<(names: readonly string[], unnamed: boolean) => void>();
   private backoff: Backoff;
   private visibility: VisibilitySource;
   private unwatch?: () => void;
@@ -286,6 +287,12 @@ export class MachineSession {
   onReattach(cb: () => void): () => void {
     this.reattachListeners.add(cb);
     return () => this.reattachListeners.delete(cb);
+  }
+
+  /** `cb` runs when a shared document changed on this core (the names the events gave; `unnamed`: some change had none, so any may have changed). */
+  onDocs(cb: (names: readonly string[], unnamed: boolean) => void): () => void {
+    this.docListeners.add(cb);
+    return () => this.docListeners.delete(cb);
   }
 
   /** The connected core, or undefined (use it for `attach`, `call`...). */
@@ -450,6 +457,7 @@ export class MachineSession {
       if (!this.remotesTimer) this.remotesTimer = setTimeout(() => { this.remotesTimer = undefined; void this.readRemotes(core, false); }, REMOTES_SETTLE_MS);
     }
     if (pushed.docs) {
+      for (const cb of [...this.docListeners]) cb(pushed.docNames, pushed.docsUnnamed);
       void this.rereadLayout(core);
       const unnamed = pushed.docsUnnamed;
       const meta = unnamed || pushed.docNames.some((n) => META_DOCS.includes(n));
