@@ -57,3 +57,17 @@ export declare function place(space: SpaceLike | null | undefined, panes: PaneLi
 export declare function spaceOf<S extends SpaceLike>(path: string, checkouts: {
     path: string;
 }[], on: string | null | undefined, spaces: S[], panes: PaneLike[]): S | null;
+/**
+ * A worktree folder by its path alone, for folders that no longer exist (so git cannot say):
+ *  - `<p>/.ez/<repo>/<name>[/...]` → repo `<p>/<repo>`, worktree `<p>/.ez/<repo>/<name>` (ez's layout);
+ *  - `<repo>/.claude/worktrees/<name>[/...]` → repo `<repo>`, worktree `<repo>/.claude/worktrees/<name>`.
+ * `name` is the worktree's folder name, normally its branch. null for any other folder.
+ * @param {string | null | undefined} folder
+ * @returns {{ repo: string, name: string, root: string, layout: "ez" | "claude" } | null}
+ */
+export declare function goneWorktree(folder: string | null | undefined): {
+    repo: string;
+    name: string;
+    root: string;
+    layout: "ez" | "claude";
+} | null;

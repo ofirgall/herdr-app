@@ -1,5 +1,5 @@
 import { describe, test, expect } from "bun:test";
-import { searchArgs, refreshArgs, parseSessions, parseTotal, parseTotalError, parseError, allArgs, facets, accountLabel, sessionAccount, shortDirectories, cycle, ago, turns, terms, hits, mergeMachines, sessionKey } from "../fr.js";
+import { searchArgs, refreshArgs, parseSessions, parseTotal, parseTotalError, parseError, allArgs, facets, accountLabel, sessionAccount, shortDirectories, cycle, ago, turns, terms, hits, mergeMachines, sessionKey, recentArgs } from "../fr.js";
 
 const cswap = (id) => ({ id, agent: "claude", directory: "/w/app", account: "me@x.io", resume_command: ["cswap", "run", "me@x.io", "--", "--resume", id] });
 
@@ -122,4 +122,19 @@ describe("across machines", () => {
     expect(sessionKey("mac", "abc")).not.toBe(sessionKey("vps", "abc"));
     expect(sessionKey("mac", "abc")).toBe(sessionKey("mac", "abc"));
   });
+});
+
+test("recentArgs asks for the sessions of the last N days, nothing filtered", () => {
+  expect(recentArgs()).toEqual(["--json", "--no-refresh", "--all", "date:<14d"]);
+  expect(recentArgs(28)).toEqual(["--json", "--no-refresh", "--all", "date:<28d"]);
+  expect(recentArgs(3.9)).toEqual(["--json", "--no-refresh", "--all", "date:<3d"]);
+  expect(recentArgs(0)).toEqual(recentArgs(14));
+  expect(recentArgs(NaN)).toEqual(recentArgs(14));
+  expect(recentArgs().join(" ")).not.toContain("--agent");
+});
+
+test("recentArgs output parses like any fr output", () => {
+  const out = JSON.stringify({ schema_version: 1, sessions: [cswap("a"), cswap("b")] });
+  expect(parseSessions(out).map((s) => s.id)).toEqual(["a", "b"]);
+  expect(parseError(parseSessions("not json"))).toContain("not JSON");
 });
