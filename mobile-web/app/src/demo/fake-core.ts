@@ -26,6 +26,8 @@ export interface DemoTerminal {
   cwd: string;
   argv: string[];
   foreground?: { argv: string[]; cwd: string };
+  /** The agent conversation it runs (the core's `session` field). */
+  session?: { agent: string; id: string };
   /** Demo only: what the screen shows on attach. */
   screen: string;
   /** Demo only: hidden from the event stream (the agent check). */
@@ -47,6 +49,8 @@ export interface DemoRemote {
   installed?: string[];
   /** Its own layout document (local addresses, `t3`). */
   spaces?: DemoSpace[];
+  /** Its own `herdr.conversations` document (read and written through `doc.get`/`doc.set` with `on`). */
+  docs?: Record<string, unknown>;
 }
 
 export interface DemoMachine {
@@ -117,6 +121,7 @@ export function agent(address: string, app: string, folder: string, state: strin
     status_ms: now - (o.sinceMin ?? 3) * 60_000, turn: o.turn ?? 0, cols: 120, rows: 40, pid: pidSeq++,
     cwd: folder, argv: [app === "claude-code" ? "claude" : app], foreground: { argv: [app === "claude-code" ? "claude" : app], cwd: folder },
     screen: o.screen ?? "", kind: "agent",
+    ...(o.session ? { session: o.session } : {}),
   };
 }
 
@@ -176,9 +181,28 @@ export class FakeCore {
    */
   namedDoc(name: unknown, on?: string | null): { value: unknown; version: number } | undefined {
     if (typeof name !== "string" || name === "herdr-app") return undefined;
+    if (name === "herdr.conversations") {
+      const held = this.written.get(`${on ?? ""}\0${name}`);
+      if (held) return held;
+      const seed = (on ? this.remote(on).docs : this.m.docs)?.[name];
+      return { value: seed ?? null, version: seed === undefined ? 0 : 1 };
+    }
     const kept = !on && this.m.docs && name in this.m.docs;
     if (kept) return { value: this.m.docs![name], version: this.docVersion };
     return /^(herdr|ofir)\.(space-meta|pull-requests)$/.test(name) ? { value: null, version: 0 } : undefined;
+  }
+
+  /** Documents written through `doc.set` (compare-and-set on the version), by `<on>\0<name>`. */
+  private written = new Map<string, { value: unknown; version: number }>();
+
+  /** `doc.set` for `herdr.conversations`: a stale version is a `conflict`, as the core answers. */
+  setDoc(name: string, value: unknown, version: number, on?: string | null): { version: number } {
+    const cur = this.namedDoc(name, on) ?? { value: null, version: 0 };
+    if (name !== "herdr.conversations") throw new RpcFailure({ message: `${name} is not writable in the demo`, data: { kind: "invalid" } });
+    if (version !== cur.version) throw new RpcFailure({ message: `${name}: version ${version} is not ${cur.version}`, data: { kind: "conflict" } });
+    this.written.set(`${on ?? ""}\0${name}`, { value, version: cur.version + 1 });
+    this.event("doc", "", { name, version: cur.version + 1 });
+    return { version: cur.version + 1 };
   }
 
   /** A reached machine by name; throws the core's error when it is unknown or down. */
@@ -370,6 +394,8 @@ class Conn implements Transport {
         if (named) return [named];
         return [{ value: core.doc(p.on), version: core.docVersion }];
       }
+      case "doc.set":
+        return [core.setDoc(p.name, p.value, p.version, p.on)];
       case "machine.list":
         return [core.machineList()];
       case "server.status":

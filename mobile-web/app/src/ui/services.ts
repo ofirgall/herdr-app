@@ -9,6 +9,7 @@ import { useContext } from "preact/hooks";
 import { Core, MachineManager, MachineStore, UnreachableError, type VisibilitySource } from "../core";
 import { pinnedFingerprints, type MachineConfig } from "../transport";
 import { HostApi } from "../host/api";
+import { ChatsFeed } from "./chats-feed";
 import { HostData } from "../host/data";
 import { HostLink, PairingStore } from "../host/pairing";
 import { NO_PUSH_PLATFORM, detectPlatform, type Platform } from "../host/platform";
@@ -50,6 +51,8 @@ export interface Services {
   host: HostLink;
   /** The paired host's data stream store (design D5); undefined while not paired or when the app was built without it. */
   readonly hostData?: HostData;
+  /** The Chats tab's data: per machine the conversations document and the recent chats, cached. */
+  chats: ChatsFeed;
   /** What the browser can do (standalone, iOS tab, secure context, push). */
   platform: Platform;
   /** Notifications: on/off, prefs, closing stale ones and the badge. */
@@ -82,6 +85,8 @@ export interface CreateOptions {
   deviceName?: string;
   /** Follow the host's data stream when paired (default true; tests that need quiet turn it off). */
   hostData?: boolean;
+  /** Where the Chats tab keeps its last lists (default: localStorage; none in Node). */
+  chatsStorage?: import("../core").KeyValueStorage | null;
   /** Passed to the host data store (tests). */
   hostDataOptions?: Partial<import("../host/data").HostDataOptions>;
 }
@@ -162,6 +167,10 @@ export function createServices(o: CreateOptions): Services {
   };
   host.pairing.subscribe(syncHostData);
   syncHostData();
+  const chats = new ChatsFeed({
+    machines, host, hostData: () => hostData,
+    storage: o.chatsStorage !== undefined ? o.chatsStorage : typeof window === "undefined" ? null : window.localStorage,
+  });
   const push = new PushClient({
     platform, link: host,
     ...(o.pushDeps ?? {
@@ -177,7 +186,7 @@ export function createServices(o: CreateOptions): Services {
 
   return {
     get hostData() { return hostData; },
-    store, machines, deviceKey, problems, hostKeyAsk, host, push, platform, deviceName: o.deviceName ?? "phone", fakePush: o.fakePush,
+    store, machines, chats, deviceKey, problems, hostKeyAsk, host, push, platform, deviceName: o.deviceName ?? "phone", fakePush: o.fakePush,
     async testConnection(config, onHostKey) {
       const key = await deviceKey();
       const { transport, hostKeyFingerprint } = await o.open(config, key, { onHostKey });

@@ -71,7 +71,7 @@ export function makeServices(machines: Record<string, MachineScript>, o: { stora
   });
   const clipboard = { writeText: vi.fn(async (_t: string) => {}), readText: vi.fn(async () => "pasted") };
   const visibility = new FakeVisibility();
-  const services = createServices({ store, open, deviceKey: async () => fakeKey, clipboard, visibility, hostData: false, ...o.extra });
+  const services = createServices({ store, open, deviceKey: async () => fakeKey, clipboard, visibility, hostData: false, chatsStorage: null, ...o.extra });
   return { services, store, storage, peers, clipboard, visibility };
 }
 

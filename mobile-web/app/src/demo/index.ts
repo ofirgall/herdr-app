@@ -84,6 +84,24 @@ export function demoMeta(): unknown {
   };
 }
 
+/**
+ * `herdr.conversations` of the demo's vps: a group of the person's own, a pinned chat, a manual nesting, a title,
+ * and an archived chat. The sessions are the running terminals' and `host-routes/chats.ts` seeds.
+ */
+export function demoConversations(): unknown {
+  return {
+    v: 1,
+    groups: [{ id: "g-auth", name: "Auth work" }],
+    chats: {
+      "claude:c-audit": { pinned: Date.now() - 3 * 60 * MIN },
+      "claude:c-limit": { group: "g-auth", title: "Rate limits" },
+      "claude:c-login": { parent: "claude:c-limit" },
+      "claude:v-pair-1": { group: "g-auth" },
+      "codex:v-deploy-1": { archived: Date.now() - 26 * 60 * MIN },
+    },
+  };
+}
+
 /** Where the demo's checkouts are (the host's `places` in a paired setup). */
 const DEMO_BRANCH: Record<string, string> = { "s-api": "mobile-tree", "s-web": "retry-wip", "s-web-1": "checkout-v2", t11: "fix-login", t12: "mobile-tree", t7: "checkout-v2" };
 
@@ -92,33 +110,33 @@ function vps(): DemoMachine {
     version: "0.1.14",
     installed: ["claude", "pi"],
     terminals: [
-      agent("t1", "claude-code", "/home/me/code/api", "blocked", {
+      agent("t1", "claude-code", "/home/me/code/api", "blocked", { session: { agent: "claude", id: "c-limit" },
         sinceMin: 2, turn: 3, labels: { "herdr.seen": "2" }, title: "Edit src/middleware/limit.ts?",
         screen: claudeScreen("/home/me/code/api", "rate-limit the users endpoint, make the limit configurable", [
           "Read src/routes/users.ts (212 lines)", "Grep \"limit\" in src/ (4 matches)",
         ], blockedTail("src/middleware/limit.ts")),
       }),
-      agent("t2", "codex", "/home/me/code/web", "working", {
+      agent("t2", "codex", "/home/me/code/web", "working", { session: { agent: "codex", id: "x-flaky" },
         sinceMin: 6, turn: 1, labels: { "herdr.seen": "1" },
         screen: `${C.bold}>_ OpenAI Codex${C.reset} ${C.dim}(research preview)${C.reset}\r\n\r\n${C.purple}user${C.reset}\r\nfix the flaky checkout test\r\n\r\n${C.purple}codex${C.reset}\r\nLooking at test/checkout.spec.ts…\r\n`,
       }),
-      agent("t3", "claude-code", "/home/me/code/api", "idle", {
+      agent("t3", "claude-code", "/home/me/code/api", "idle", { session: { agent: "claude", id: "c-audit" },
         sinceMin: 14, turn: 4, labels: { "herdr.seen": "3", "herdr.pinned": "1" },
         screen: claudeScreen("/home/me/code/api", "write the migration for the audit table", ["Write migrations/0042_audit.sql", "Bash npm run migrate (ok)"], `${C.green}⏺${C.reset} The audit table is in. Run it on staging next?\r\n\r\n${C.gray}>${C.reset} `),
       }),
-      agent("t4", "pi", "/home/me/notes", "idle", {
+      agent("t4", "pi", "/home/me/notes", "idle", { session: { agent: "pi", id: "p-notes" },
         sinceMin: 95, turn: 2, labels: { "herdr.seen": "2" },
         screen: `${C.blue}pi${C.reset} ${C.dim}v0.9${C.reset}\r\n\r\n${C.gray}>${C.reset} summarise yesterday's notes\r\n\r\nThree threads: the billing bug, the relay deploy, and the Q1 plan.\r\n\r\n${C.gray}>${C.reset} `,
       }),
-      agent("t7", "claude-code", "/home/me/code/web-wt/checkout-v2", "working", { sinceMin: 4, turn: 1, labels: { "herdr.seen": "1" }, screen: claudeScreen("/home/me/code/web-wt/checkout-v2", "port the cart to the new api", ["Read src/cart.ts"]) }),
-      agent("t8", "codex", "/home/me/code/web-wt/checkout-v2-fix", "working", { sinceMin: 9, turn: 1, labels: { "herdr.seen": "1", "codediff.left": "5", "codediff.total": "8" } }),
+      agent("t7", "claude-code", "/home/me/code/web-wt/checkout-v2", "working", { session: { agent: "claude", id: "c-cart" }, sinceMin: 4, turn: 1, labels: { "herdr.seen": "1" }, screen: claudeScreen("/home/me/code/web-wt/checkout-v2", "port the cart to the new api", ["Read src/cart.ts"]) }),
+      agent("t8", "codex", "/home/me/code/web-wt/checkout-v2-fix", "working", { session: { agent: "codex", id: "x-cart-fix" }, sinceMin: 9, turn: 1, labels: { "herdr.seen": "1", "codediff.left": "5", "codediff.total": "8" } }),
       agent("t9", "claude-code", "/home/me/code/web-wt/checkout-v2-fix-2", "idle", { sinceMin: 30, turn: 2, labels: { "herdr.seen": "2" }, screen: claudeScreen("/home/me/code/web-wt/checkout-v2-fix-2", "fix the totals", ["Edit src/totals.ts"]) }),
       agent("t10", "claude-code", "/home/me/code/payments", "working", {
         sinceMin: 1, turn: 1, labels: { "herdr.seen": "0", "herdr.space": "s-pay", "herdr.space.name": "payments", "herdr.space.parent": "s-api", "herdr.tab": "tab-pay", "herdr.fresh": "phone", keep: "true" },
         screen: claudeScreen("/home/me/code/payments", "scaffold the payments service", ["Read package.json"]),
       }),
-      agent("t11", "claude-code", "/home/me/code/api-fix", "done", { sinceMin: 12, turn: 2, labels: { "herdr.seen": "1", "herdr.link.preview": "http://localhost:3000/login", "herdr.watch": "1", "notify.done": "1:1", "notify.cmd": "npm test" }, screen: claudeScreen("/home/me/code/api-fix", "fix the login redirect", ["Edit src/login.ts"], `${C.green}⏺${C.reset} Redirect fixed, tests pass.\r\n\r\n${C.gray}>${C.reset} `) }),
-      agent("t12", "claude-code", "/home/me/code/api", "idle", { sinceMin: 50, turn: 3, labels: { "herdr.seen": "3", "claude.transcript": "/home/me/.claude/projects/api/abc.jsonl" }, screen: claudeScreen("/home/me/code/api", "add the tree endpoint", ["Write src/tree.ts"]) }),
+      agent("t11", "claude-code", "/home/me/code/api-fix", "done", { session: { agent: "claude", id: "c-login" }, sinceMin: 12, turn: 2, labels: { "herdr.seen": "1", "herdr.link.preview": "http://localhost:3000/login", "herdr.watch": "1", "notify.done": "1:1", "notify.cmd": "npm test" }, screen: claudeScreen("/home/me/code/api-fix", "fix the login redirect", ["Edit src/login.ts"], `${C.green}⏺${C.reset} Redirect fixed, tests pass.\r\n\r\n${C.gray}>${C.reset} `) }),
+      agent("t12", "claude-code", "/home/me/code/api", "idle", { session: { agent: "claude", id: "c-open-1" }, sinceMin: 50, turn: 3, labels: { "herdr.seen": "3", "claude.transcript": "/home/me/.claude/projects/api/abc.jsonl" }, screen: claudeScreen("/home/me/code/api", "add the tree endpoint", ["Write src/tree.ts"]) }),
       plain("t5", "server", "/home/me/code/web", "npm run dev", serverScreen()),
       // A watched command that finished fine (Inbox: Done) next to t11's failed one (Needs you).
       { ...plain("t6", "shell", "/home/me/code/api", "bash", `${shellPrompt("~/code/api")}git status\r\nOn branch main\r\nnothing to commit, working tree clean\r\n${shellPrompt("~/code/api")}`), labels: { "herdr.watch": "1", "notify.done": "1:0", "notify.cmd": "just build" } },
@@ -136,7 +154,7 @@ function vps(): DemoMachine {
       { id: "s-web-2", name: "checkout-v2-fix", folder: "/home/me/code/web-wt/checkout-v2-fix", tabs: [{ id: "c6", name: "", root: block("p8", "t8") }] },
       { id: "s-web-3", name: "checkout-v2-fix-2", folder: "/home/me/code/web-wt/checkout-v2-fix-2", tabs: [{ id: "c7", name: "", root: block("p9", "t9") }] },
     ],
-    docs: { "herdr.space-meta": demoMeta(), "herdr.pull-requests": demoPrs() },
+    docs: { "herdr.space-meta": demoMeta(), "herdr.pull-requests": demoPrs(), "herdr.conversations": demoConversations() },
     script: [
       // codex finishes its turn: Working → Done.
       { at: 12_000, run: (core) => { core.output("t2", `\r\nThe test waited on a timer; it now awaits the cart event. 3 runs green.\r\n`); core.setStatus("t2", "idle", { turn: 2 }); } },
