@@ -59,8 +59,10 @@ Present and non-empty: pinned. Unpin by writing it empty
 (`herdr.pinned=`), which removes it. Pinned agents go first, in the
 client's usual order.
 
-In the desktop app, mods pin with `terminal.pin {terminal, pinned}` and
-read `pinned` from `agents()`; they never write the label themselves.
+In the desktop app, `terminal.pin {terminal, pinned}` writes the label and
+`agents()` `pinned` reads it. The Inbox and the Chats view don't: they pin
+conversations in `herdr.conversations` (`docs/documents.md`), and the label is
+only read once, to migrate old pins into that document.
 
 ## `herdr.link.<token>=<url>`: web links
 

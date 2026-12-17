@@ -2,7 +2,10 @@
 
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { agents, terminals, panes, focused, spaces, run, theme, shared, setShared, setAgentOrder, openOverlay, closeOverlay, props, window, layout } from "herdr";
+import { agents, terminals, panes, focused, spaces, run, exec, theme, shared, setShared, setAgentOrder, openOverlay, closeOverlay, props, window, layout } from "herdr";
+import { makeDoc } from "./agent-model/hc-doc.js";
+import { DOCS } from "./agent-model/docs.js";
+import { chatKey, chatsOf, pinsMigratedAt, pinsFromTerminals, withPin, withUnpin, withPinsMigrated, updater } from "./agent-model/conversations-doc.js";
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -88,10 +91,10 @@ export default class Agents extends View {
     // Each agent's last state and when it changed (ms), kept across restarts.
     try { this.changed = JSON.parse(localStorage.getItem("changed") ?? "{}"); } catch { this.changed = {}; }
     if (!this.changed || typeof this.changed !== "object" || Array.isArray(this.changed)) this.changed = {};
-    try { this.pendingPins = JSON.parse(localStorage.getItem("pins") ?? "[]"); } catch { this.pendingPins = []; }
-    if (!Array.isArray(this.pendingPins)) this.pendingPins = [];
-    if (!this.pendingPins.length) localStorage.removeItem("pins");
-    this.migratingPins = new Set();
+    // Pins live in each machine's `herdr.conversations` document (conversations-doc.js), read here per machine.
+    this.cx = cx;
+    this.pinDocs = new Map(); // machine ("" this computer) -> { doc, value, pins: Map(chat key -> entry), loaded, tried }
+    this.sessions = new Map(); // terminal address -> its { agent, id } session
     cx.timer.every(30000, (cx) => cx.notify());
   }
 
@@ -112,24 +115,85 @@ export default class Agents extends View {
     localStorage.setItem("changed", JSON.stringify(this.changed));
   }
 
-  // Keep offline pins until their terminal returns, and keep each pending until
-  // core echoes the label so a failed write doesn't erase the old pin.
-  migratePins(all) {
-    const listed = new Map(all.filter((t) => t.state === "live").map((t) => [t.address, t]));
-    const pending = this.pendingPins.filter((address) => {
-      const terminal = listed.get(address);
-      if (!terminal) return true;
-      if (terminal.labels?.["herdr.pinned"]) return false;
-      if (!this.migratingPins.has(address)) {
-        this.migratingPins.add(address);
-        run("terminal.pin", { terminal: address, pinned: true });
+  // ---- pins: the machine's herdr.conversations document
+
+  // The document of the machine an agent runs on (its address `vps/t7` names it; a bare one is this computer), followed
+  // for changes (hc events) so a pin made in Chats shows here and the other way round.
+  pinEntry(machine) {
+    const cx = this.cx;
+    let e = this.pinDocs.get(machine);
+    if (e) return e;
+    const on = machine || null;
+    e = { doc: makeDoc({ exec: (cmd, args, opts) => exec(cmd, args, on ? { ...opts, on } : opts) }), value: null, pins: new Map(), loaded: false, tried: 0 };
+    this.pinDocs.set(machine, e);
+    const sleep = (ms) => new Promise((resolve) => cx.timer.after(ms, () => resolve()));
+    cx.spawn(async (cx) => {
+      for (;;) {
+        try {
+          const got = await e.doc.get(DOCS.conversations.name);
+          e.value = got.value;
+          e.pins = chatsOf(got.value);
+          e.loaded = true;
+          cx.notify();
+        } catch {
+          await sleep(10000);
+          continue;
+        }
+        const started = Date.now();
+        await e.doc.follow(DOCS.conversations.name);
+        // A follow that ends at once (hc missing, machine away) must not spin.
+        if (Date.now() - started < 2000) await sleep(5000);
       }
-      return true;
     });
-    if (pending.length === this.pendingPins.length) return;
-    this.pendingPins = pending;
-    if (pending.length) localStorage.setItem("pins", JSON.stringify(pending));
-    else localStorage.removeItem("pins");
+    return e;
+  }
+
+  machineOf(address) {
+    return address.includes("/") ? address.split("/")[0] : "";
+  }
+
+  // The chat an agent runs: its terminal's `session` (agent and id), null without one (an agent with no integration).
+  chatKeyOf(a) {
+    const s = this.sessions.get(a.address);
+    return s?.agent && s?.id ? chatKey(s.agent, s.id) : null;
+  }
+
+  // When an agent's chat was pinned (ms), or null. Sessionless agents can't be pinned.
+  pinOf(a) {
+    const key = this.chatKeyOf(a);
+    if (!key) return null;
+    return this.pinDocs.get(this.machineOf(a.address))?.pins.get(key)?.pinned ?? null;
+  }
+
+  isPinned(a) {
+    return this.pinOf(a) != null;
+  }
+
+  // Pin or unpin an agent's chat: a compare-and-set of the shared writers (the doc keeps what it does not know).
+  togglePin(a, cx) {
+    const key = this.chatKeyOf(a);
+    if (!key) return;
+    const e = this.pinEntry(this.machineOf(a.address));
+    const now = Date.now();
+    const on = !this.isPinned(a);
+    e.doc.update(DOCS.conversations.name, updater((v) => (on ? withPin(v, key, now) : withUnpin(v, key)), now))
+      .then((v) => { e.value = v; e.pins = chatsOf(v); cx.notify(); })
+      .catch((err) => console.warn(`agents: pin ${key}: ${err?.message ?? err}`));
+  }
+
+  // The first look at a machine's document moves its terminals' old `herdr.pinned` labels into it, once (the
+  // document records that: migrated.pins). The labels stay and are no longer read.
+  migratePins(all, cx) {
+    for (const [machine, e] of this.pinDocs) {
+      if (!e.loaded || pinsMigratedAt(e.value) || Date.now() - e.tried < 60000) continue;
+      e.tried = Date.now();
+      const now = Date.now();
+      const mine = all.filter((t) => t.state === "live" && this.machineOf(t.address) === machine);
+      const pins = pinsFromTerminals(mine, now);
+      e.doc.update(DOCS.conversations.name, updater((v) => withPinsMigrated(v, pins, now), now))
+        .then((v) => { e.value = v; e.pins = chatsOf(v); cx.notify(); })
+        .catch((err) => console.warn(`agents: pins migration on ${machine || "this computer"}: ${err?.message ?? err}`));
+    }
   }
 
   since(a) {
@@ -227,14 +291,16 @@ export default class Agents extends View {
     let list = agents();
     this.listed = new Map(list.map((a) => [a.address, a.status]));
     const all = terminals();
-    this.migratePins(all);
+    this.sessions = new Map(all.filter((t) => t.session).map((t) => [t.address, t.session]));
+    for (const a of list) this.pinEntry(this.machineOf(a.address));
+    this.migratePins(all, cx);
     const shown = focused()?.agent;
     const now = Date.now();
     this.track(list, now);
     // A kept sub-agent (one with a pane) is in agents() too: where a tree shows
     // it, it gets no row of its own, unless it's pinned.
     const nested = new Set(collapsed ? [] : list.flatMap((a) => this.tree(all, a.address).map((s) => s.t.address)));
-    list = list.filter((a) => a.pinned || !nested.has(a.address));
+    list = list.filter((a) => this.isPinned(a) || !nested.has(a.address));
     const tabCounts = new Map();
     for (const a of list) tabCounts.set(a.tab, (tabCounts.get(a.tab) ?? 0) + 1);
     const byPriority = sort.id === "priority";
@@ -243,8 +309,9 @@ export default class Agents extends View {
     const urgency = new Map(list.map((a) => [a.address, Math.max(this.rank(a), ...this.tree(all, a.address).map((s) => kidRank(s.t)))]));
     const rankOf = (a) => urgency.get(a.address);
     if (byPriority) list = [...list].sort((x, y) => rankOf(y) - rankOf(x) || this.since(y) - this.since(x) || y.seq - x.seq);
-    const pinned = list.filter((a) => a.pinned);
-    const rest = list.filter((a) => !a.pinned);
+    // Pinned first, in pin order (oldest pin first), as the Chats view lists them.
+    const pinned = list.filter((a) => this.isPinned(a)).sort((x, y) => this.pinOf(x) - this.pinOf(y));
+    const rest = list.filter((a) => !this.isPinned(a));
     list = [...pinned, ...rest];
     setAgentOrder(list.map((a) => a.address));
 
@@ -323,7 +390,7 @@ export default class Agents extends View {
       }
       const when = this.since(a);
       const idle = a.status === "idle" && !a.focused;
-      const isPinned = a.pinned;
+      const isPinned = this.isPinned(a);
       const pin = div()
         .id(`pin-${a.address}`)
         .flex_none()
@@ -335,7 +402,7 @@ export default class Agents extends View {
         .tooltip(isPinned ? "Unpin" : "Pin to the top")
         .on_click((_e, cx) => {
           cx.stop_propagation();
-          run("terminal.pin", { terminal: a.address, pinned: !isPinned });
+          this.togglePin(a, cx);
           // The row moves away from under the pointer, and no hover-out comes.
           this.hovered = null;
           cx.notify();
@@ -373,7 +440,7 @@ export default class Agents extends View {
           .when(full && Boolean(more), el => el.child(div().flex_1().min_w(0).truncate().text_color(t.dim).child(`\u00b7 ${more}`))))
         .when(Boolean(machine), el => el.child(div().text_size(10).text_color(t.dim).child(machine)))
         .when(subs.length > 0, el => el.child(fold(a, subs)))
-        .when(this.hovered === a.address, el => el.child(pin))
+        .when(this.hovered === a.address && Boolean(this.chatKeyOf(a)), el => el.child(pin))
         .when(this.hovered !== a.address && Boolean(when), el => el.child(div().flex_none().text_size(11).text_color(t.dim).child(duration(now - when))))
         .child(this.status(t, a, byPriority && !isPinned));
     };

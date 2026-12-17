@@ -4,49 +4,143 @@ import { readFile } from "node:fs/promises";
 const source = (await readFile(new URL("../defaults/mods/agents/main.js", import.meta.url), "utf8"))
   .replace(/^import .*;\n/gm, "").replace("export default class Agents", "class Agents");
 
-function harness(pins: string[], globals: Record<string, unknown> = {}) {
-  const data = new Map([["pins", JSON.stringify(pins)]]);
-  const writes: unknown[] = [];
-  const storage = { getItem: (k: string) => data.get(k) ?? null, setItem: (k: string, v: string) => data.set(k, v), removeItem: (k: string) => data.delete(k) };
-  const Agents = new Function("View", "localStorage", "props", "run", ...Object.keys(globals), `${source}; return Agents;`)(
-    class {}, storage, () => ({}), (...args: unknown[]) => writes.push(args),
-    ...Object.values(globals),
-  );
-  const agents = new Agents();
-  agents.init({}, { timer: { every() {} } });
-  return { agents, data, writes };
+import { DOCS } from "../defaults/mods/agents/agent-model/docs.js";
+import * as cdoc from "../defaults/mods/agents/agent-model/conversations-doc.js";
+import { build } from "../defaults/mods/agents/agent-model/conversations.js";
+
+// The Inbox mod's pins live in each machine's herdr.conversations document. A fake makeDoc keeps one document per machine
+// (the machine the mod's exec was scoped to) with the real compare-and-set shape; everything else is the mod's own code.
+function makeDocs() {
+  const docs = new Map<string, { value: any; version: number }>();
+  const makeDoc = ({ exec }: { exec: (c: string, a: string[], o: any) => any }) => {
+    const on = exec("probe", [], {}).on ?? "";
+    const cur = () => docs.get(on) ?? { value: null, version: 0 };
+    return {
+      get: async () => ({ ...cur() }),
+      follow: () => new Promise(() => {}),
+      update: async (_name: string, fn: (v: any) => any) => {
+        const next = fn(cur().value);
+        if (next === undefined) return cur().value;
+        docs.set(on, { value: next, version: cur().version + 1 });
+        return next;
+      },
+    };
+  };
+  return { docs, makeDoc };
 }
 
-test("legacy pins migrate once listed, retaining offline pins until their labels arrive", () => {
-  const { agents, data, writes } = harness(["t1", "offline/t2"]);
-  agents.migratePins([]);
-  expect(JSON.parse(data.get("pins")!)).toEqual(["t1", "offline/t2"]);
-  const local = { address: "t1", state: "live", labels: {} };
-  agents.migratePins([local]);
-  agents.migratePins([local]);
-  expect(writes).toEqual([["terminal.pin", { terminal: "t1", pinned: true }]]);
-  expect(JSON.parse(data.get("pins")!)).toEqual(["t1", "offline/t2"]);
-  agents.migratePins([{ ...local, labels: { "herdr.pinned": "1" } }]);
-  expect(JSON.parse(data.get("pins")!)).toEqual(["offline/t2"]);
-  const remote = { address: "offline/t2", state: "live", labels: {} };
-  agents.migratePins([remote]);
-  expect(writes).toHaveLength(2);
-  agents.migratePins([{ ...remote, labels: { "herdr.pinned": "1" } }]);
-  expect(data.has("pins")).toBe(false);
+const modGlobals = (makeDoc: unknown, warnings: unknown[] = []) => ({
+  exec: (_c: string, _a: string[], o: any) => o, makeDoc, DOCS, chatKey: cdoc.chatKey, chatsOf: cdoc.chatsOf, pinsMigratedAt: cdoc.pinsMigratedAt,
+  pinsFromTerminals: cdoc.pinsFromTerminals, withPin: cdoc.withPin, withUnpin: cdoc.withUnpin, withPinsMigrated: cdoc.withPinsMigrated, updater: cdoc.updater,
+  console: { warn: (m: unknown) => warnings.push(m), log() {} },
 });
 
-test("already shared pins need no write and pending writes survive restart", () => {
-  expect(harness([]).data.has("pins")).toBe(false);
-  const { agents, data, writes } = harness(["t1"]);
-  agents.migratePins([{ address: "t1", state: "live", labels: { "herdr.pinned": "1" } }]);
-  expect(writes).toHaveLength(0);
-  expect(data.has("pins")).toBe(false);
-  const retry = harness(["t2"]);
-  retry.agents.migratePins([{ address: "t2", state: "live", labels: {} }]);
-  expect(JSON.parse(retry.data.get("pins")!)).toEqual(["t2"]);
-  const restarted = harness(JSON.parse(retry.data.get("pins")!));
-  restarted.agents.migratePins([{ address: "t2", state: "live", labels: {} }]);
-  expect(restarted.writes).toHaveLength(1);
+function harness(_pins: string[] = [], globals: Record<string, unknown> = {}) {
+  const writes: unknown[] = [];
+  const all = { ...modGlobals(makeDocs().makeDoc), ...globals };
+  const Agents = new Function("View", "localStorage", "props", "run", ...Object.keys(all), `${source}; return Agents;`)(
+    class {}, { getItem: () => null, setItem() {}, removeItem() {} }, () => ({}), (...args: unknown[]) => writes.push(args),
+    ...Object.values(all),
+  );
+  const agents = new Agents();
+  agents.init({}, { timer: { every() {}, after() {} }, spawn() {}, notify() {} });
+  return { agents, writes };
+}
+
+function docHarness() {
+  const { docs, makeDoc } = makeDocs();
+  const warnings: unknown[] = [];
+  const all = modGlobals(makeDoc, warnings);
+  const Agents = new Function("View", "localStorage", "props", "run", ...Object.keys(all), `${source}; return Agents;`)(
+    class {}, { getItem: () => null, setItem() {}, removeItem() {} }, () => ({}), () => {}, ...Object.values(all),
+  );
+  const agents = new Agents();
+  const cx = { timer: { every() {}, after() {} }, spawn: (fn: (cx: unknown) => Promise<void>) => { fn(cx); }, notify() {} };
+  agents.init({}, cx);
+  const settle = () => new Promise((r) => setTimeout(r, 5));
+  return { agents, docs, cx, warnings, settle };
+}
+const session = (id: string) => ({ agent: "claude", id });
+const agent = (address: string) => ({ address });
+
+test("a pin is a chat's entry in the machine's document, written with the shared writers", async () => {
+  const { agents, docs, cx, settle } = docHarness();
+  agents.sessions = new Map([["t1", session("abc")]]);
+  agents.pinEntry("");
+  await settle();
+  expect(agents.isPinned(agent("t1"))).toBe(false);
+  agents.togglePin(agent("t1"), cx);
+  await settle();
+  expect(docs.get("")!.value.chats["claude:abc"].pinned).toBeGreaterThan(0);
+  expect(docs.get("")!.value.v).toBe(1);
+  expect(agents.isPinned(agent("t1"))).toBe(true);
+  agents.togglePin(agent("t1"), cx);
+  await settle();
+  expect(docs.get("")!.value.chats).toEqual({}); // the entry had nothing else: removed
+  expect(agents.isPinned(agent("t1"))).toBe(false);
+});
+
+test("a pin on another machine goes to that machine's document", async () => {
+  const { agents, docs, cx, settle } = docHarness();
+  agents.sessions = new Map([["box/t2", session("xyz")]]);
+  agents.pinEntry("box");
+  await settle();
+  agents.togglePin(agent("box/t2"), cx);
+  await settle();
+  expect(docs.get("box")!.value.chats["claude:xyz"].pinned).toBeGreaterThan(0);
+  expect(docs.has("")).toBe(false);
+});
+
+test("an agent with no session can't be pinned", async () => {
+  const { agents, docs, cx, settle } = docHarness();
+  agents.sessions = new Map();
+  agents.pinEntry("");
+  await settle();
+  expect(agents.chatKeyOf(agent("t9"))).toBeNull();
+  agents.togglePin(agent("t9"), cx);
+  await settle();
+  expect(docs.size).toBe(0);
+  expect(agents.isPinned(agent("t9"))).toBe(false);
+});
+
+test("a pin made in the Inbox shows in the Chats view's Pinned card, and the other way round", async () => {
+  const { agents, docs, cx, settle } = docHarness();
+  agents.sessions = new Map([["t1", session("abc")], ["t2", session("def")]]);
+  agents.pinEntry("");
+  await settle();
+  agents.togglePin(agent("t1"), cx);
+  await settle();
+  const terminals = [1, 2].map((n) => ({ address: `t${n}`, status: "idle", session: session(n === 1 ? "abc" : "def"), program: { agent: true }, labels: {}, folder: "/w/app" }));
+  const chats = (doc: any) => build({ machines: [{ name: "me", online: true, terminals, sessions: [], lineage: [], doc, repoOf: () => null }], now: Date.now() });
+  const pinned = (r: any) => r.cards.find((c: any) => c.kind === "pinned")?.rows.map((x: any) => x.key);
+  expect(pinned(chats(docs.get("")!.value))).toEqual(["claude:abc"]);
+  // pinned in Chats (the same writer on the same document) -> the Inbox sees it
+  docs.set("", { value: cdoc.withPin(docs.get("")!.value, "claude:def", Date.now() + 1), version: 9 });
+  agents.pinEntry("").value = docs.get("")!.value;
+  agents.pinDocs.get("").pins = cdoc.chatsOf(docs.get("")!.value);
+  expect(agents.isPinned(agent("t2"))).toBe(true);
+  expect(pinned(chats(docs.get("")!.value))).toEqual(["claude:abc", "claude:def"]); // pin order: oldest first
+});
+
+test("old herdr.pinned labels move into the document once, with their sessions", async () => {
+  const { agents, docs, cx, settle } = docHarness();
+  agents.pinEntry("");
+  await settle();
+  const all = [
+    { address: "t1", state: "live", labels: { "herdr.pinned": "1" }, session: session("abc") },
+    { address: "t2", state: "live", labels: { "herdr.pinned": "1" } }, // no session: nothing to pin
+    { address: "t3", state: "live", labels: {}, session: session("def") },
+  ];
+  agents.migratePins(all, cx);
+  await settle();
+  const v = docs.get("")!.value;
+  expect(Object.keys(v.chats)).toEqual(["claude:abc"]);
+  expect(v.migrated.pins).toBeGreaterThan(0);
+  const version = docs.get("")!.version;
+  agents.pinDocs.get("").tried = 0;
+  agents.migratePins(all, cx);
+  await settle();
+  expect(docs.get("")!.version).toBe(version); // already migrated: no second write
 });
 
 test("an unnamed tab's row reads its terminal's title, not the tab number", () => {
@@ -213,19 +307,25 @@ for (const sort of ["priority", "grouped"]) for (const named of [false, true]) t
 function keptRender(sort: string, { width = 268, kept = [{ address: "t3", parent: "t1" }], paneless = [] as { address: string; parent: string }[], pinned = [] as string[], statuses = {} as Record<string, string>, others = [] as string[] } = {}) {
   const program = { name: "Claude", key: "claude", agent: true };
   const status = (address: string) => statuses[address] ?? "working";
-  const row = (address: string, seq: number) => ({ address, pane: `p-${address}`, tab: "tab1", space: "s1", space_name: "Project", program, title: `Task ${address}`, status: status(address), seq, pinned: pinned.includes(address) });
+  const row = (address: string, seq: number) => ({ address, pane: `p-${address}`, tab: "tab1", space: "s1", space_name: "Project", program, title: `Task ${address}`, status: status(address), seq });
   const list = [row("t1", 1), ...kept.map((k, i) => row(k.address, i + 2)), ...others.map((a, i) => row(a, i + 10))];
   const live = (address: string, parent: string | null) => ({ address, parent, state: "live", status: status(address), program, labels: {} });
   const orders: string[][] = [];
   const { agents, writes } = harness([], {
     agents: () => list,
-    terminals: () => [live("t1", null), ...others.map(a => live(a, null)), ...paneless.map(k => live(k.address, k.parent)), ...kept.map(k => live(k.address, k.parent))],
+    terminals: () => [live("t1", null), ...others.map(a => live(a, null)), ...paneless.map(k => live(k.address, k.parent)), ...kept.map(k => live(k.address, k.parent))]
+      .map(t => ({ ...t, session: { agent: "claude", id: t.address } })),
     panes: () => list.map(a => ({ tab: a.tab, terminal: a.address, program, title: a.title })), focused: () => null,
     spaces: () => [{ tabs: [{ id: "tab1", name: "Project", named: true }] }],
     layout: () => ({ id: "sidebar", size: { px: width } }), shared: () => sort,
     theme: () => ({}), setAgentOrder: (order: string[]) => orders.push(order),
     div: element, v_flex: element, h_flex: element, svg: element, image: element,
   });
+  // Pins are chats in the machine's document: seed the entry the mod follows.
+  if (pinned.length) {
+    const value = pinned.reduce((v: any, a, i) => cdoc.withPin(v, `claude:${a}`, 100 + i), null);
+    agents.pinDocs.set("", { doc: null, value, pins: cdoc.chatsOf(value), loaded: true, tried: Date.now() });
+  }
   const ids: string[] = [];
   const clicks = new Map<string, () => void>();
   const texts = new Map<string, string>();

@@ -246,6 +246,10 @@ fn module(values: BTreeMap<String, Value>, calls: Rc<RefCell<Calls>>) -> HostMod
                 "hc" if first == json!(["machine", "add", "host", "--json"]) => {
                     Some(json!({"code":1,"stdout":"{\"error\":{\"kind\":\"host_key\",\"message\":\"unknown host key\"}}","stderr":""}))
                 }
+                // The Inbox reads the machine's herdr.conversations document (pins) through `hc connect`: an empty one.
+                "exec" if first == "sh" && a.get(1).map(from_host).and_then(|v| v.get(3).cloned()).and_then(|v| v.as_str().map(|s| s.contains("\"doc.get\""))) == Some(true) => {
+                    Some(json!({"code":0,"stdout":"{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"value\":null,\"version\":0}}\n","stderr":""}))
+                }
                 // The files panel lists a folder with sh: kind and name pairs.
                 "exec" if first == "sh" && a.get(1).map(from_host).and_then(|v| v.get(2).cloned()) == Some(json!("files")) => {
                     Some(json!({"code":0,"stdout":"d\u{0}src\u{0}f\u{0}README.md\u{0}","stderr":""}))

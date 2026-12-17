@@ -786,8 +786,11 @@ The main ones:
   Selection endpoints are inclusive: start is the anchor, end is the moving end, even when reversed.
   Selection is null when absent or when no terminal view is attached.
   `terminal.pin {terminal, pinned}` (pins an agent to the top of the agent lists;
-  kept on the terminal as `herdr.pinned`, so every Herdr client shows it, and
-  gone when the terminal ends; read it as `agents()` `pinned`). Copy, paste, paste-image and implicit
+  kept on the terminal as `herdr.pinned` and gone when the terminal ends; read it as `agents()` `pinned`).
+  The shipped Inbox (`agents` mod) and the Chats view no longer use it: they pin the conversation
+  (`<agent>:<session id>`) in that machine's `herdr.conversations` document (`chats.<key>.pinned`, written
+  with agent-model's `withPin`/`withUnpin`), so a pin survives the terminal and shows in both; an agent
+  with no `session` can't be pinned there. Copy, paste, paste-image and implicit
   right-click targeting follow keyboard focus, including peek and floating terminals;
   with no terminal holding keyboard focus, they use the focused pane or block.
   Dragging a text selection past the terminal's top or bottom scrolls while held;
