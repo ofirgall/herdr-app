@@ -230,6 +230,31 @@ floats included, even when the window is covered or minimized. No screen
 capture or permissions. It needs a running window that has drawn a frame;
 `HERDR_APP_HOME` selects the window, as for `status`.
 
+## Lost terminals and agent resume
+
+After a core crash, reboot or logout, a kept terminal comes back with the same
+address. If its program reported a resume command, it runs again in the
+reported folder: pi reports its own, and Claude Code and Codex do after
+`herdr-app integration install claude` (or `codex`). Other panes get a shell
+in their last folder; an exited or killed terminal is final.
+
+```sh
+herdr-app integration status [--json]      # installed, outdated, not installed, agent missing
+herdr-app integration install claude       # hook in ~/.claude (CLAUDE_CONFIG_DIR moves it); keeps other hooks
+herdr-app integration uninstall claude     # removes only Herdr's hook
+```
+
+It runs from a shell, opens no window and installs nothing unless asked.
+`outdated` means rerun `install`. The hook keeps `CLAUDE_CONFIG_DIR` /
+`CODEX_HOME` in the resume command, since the resume starts with the core's
+environment. Codex resumes only when run as `codex --disable daemon_auto_start`:
+hooks run by its shared daemon can't tell which pane they came from.
+`hc resume report -- <argv>` lets any other
+program register itself (`hc --skill`). The core's
+`~/.config/herdr-core/config.toml` has `resume_prefix` and `resume_executable`
+(wrap resume commands, e.g. `claude = ["cswap", "run", "--"]`) and
+`resume_spacing` (seconds between resumes, default 0.1).
+
 ## Problems and safety
 
 If Herdr misbehaves, `herdr-app feedback "<what happened>"` drafts a report.

@@ -17,6 +17,18 @@ Actions use the current selection unless you give an explicit target.
 Some actions close terminals; read their descriptions before running them.
 Mods can add their own actions, which are not listed here.
 
+## Agent integrations
+
+A lost pane (core crash, reboot, logout) comes back running the resume command its program reported. Claude Code and Codex report theirs through a hook that this command installs into their config folders (`~/.claude`, `~/.codex`; `CLAUDE_CONFIG_DIR` and `CODEX_HOME` move them). Nothing is installed without it.
+
+```sh
+herdr-app integration install claude
+herdr-app integration uninstall codex
+herdr-app integration status --json
+```
+
+`install` writes the hook script and registers it for `SessionStart`, keeping your other hooks; running it again updates it in place. `uninstall` removes only Herdr's entry. `status` shows `installed`, `outdated` (rerun `install`), `not installed` or `agent missing` for each agent.
+
 ## `space.new`
 
 Make a space: its name (default: none, so it's called after where its first terminal is), the folder its terminals start in (default: the focused terminal's), its first tab's name (default: none, so it's called by its number), optionally an agent (argv) and its first message (task), and the machine it lives on (`hc machine ls`; default the focused space's machine for keys and clicks, this computer for scripts; empty string: this computer; its terminals start in that machine's home unless folder). It is shown at once; focus false keeps the shown space and tab (with no space shown, the new space is shown).

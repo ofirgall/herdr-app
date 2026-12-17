@@ -14,6 +14,7 @@ mod core_bin;
 mod cursor_trail;
 mod files;
 mod hc;
+mod integration;
 mod keys;
 mod layout;
 mod layout_sync;
@@ -62,6 +63,10 @@ Usage:
   herdr-app status                 what the window shows, and any errors
   herdr-app shot [file.png]        save the current window frame (default: herdr-shot.png)
   herdr-app check <mod folder>     load a mod once and report what's wrong
+  herdr-app integration install|uninstall <claude|codex>
+                                   hook that lets a lost pane resume the agent's conversation
+  herdr-app integration status [--json]
+                                   which agent hooks are installed
   herdr-app --skill                Agent Skill: driving the window, and where hc fits
   herdr-app --version
 
@@ -124,6 +129,10 @@ fn main() {
         }
         herdr_shell::host::main_with_components(herdr_shell::FrozenComponentRegistry::default());
         return;
+    }
+    // Edits the agents' own config files; no window, no core.
+    if args.get(1).map(String::as_str) == Some("integration") {
+        std::process::exit(integration::run(&args[2..]));
     }
     if matches!(args.get(1).map(String::as_str), Some("do" | "status" | "ls" | "commands" | "feedback" | "shot")) {
         std::process::exit(control::client(&args[1..]));

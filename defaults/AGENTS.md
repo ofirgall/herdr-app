@@ -148,8 +148,21 @@ the highlighted line shows where it will land.
   machine's: files are read there and `localhost` reaches its ports. Elsewhere it offers to open the page in the browser. Closing a terminal pane ends its
   terminal, and a program exiting closes its pane, even if Herdr was closed.
   Terminal panes are kept by their machine's core (`keep: true`). A lost
-  terminal (core crash, reboot, logout) gets a shell in its last folder,
-  with the same address; its original command is never run again. Splits
+  terminal (core crash, reboot, logout) comes back with the same address.
+  If its program reported a resume command, that command runs again in the
+  reported folder (pi reports its own; Claude and Codex do once
+  `herdr-app integration install claude|codex` has added their hook, which
+  also keeps `CLAUDE_CONFIG_DIR` / `CODEX_HOME` so the session is found; Codex
+  needs `codex --disable daemon_auto_start`, since a hook run by its shared
+  daemon can't tell which pane it came from.
+  `herdr-app integration status [--json]` shows which are installed: rerun
+  `install` when it says `outdated`; `uninstall` removes only Herdr's hook).
+  Otherwise it gets a shell in its last folder. `hc resume report -- <argv>`
+  lets any other program register itself. In `~/.config/herdr-core/config.toml`,
+  `resume_prefix` (words put before every resume command),
+  `resume_executable` (per program: `claude = ["cswap", "run", "--"]` runs
+  that in place of `claude`) and `resume_spacing` (seconds between resumes
+  after a reboot, default 0.1) shape recovery. Splits
   and mod panes stay. An exited or killed terminal is closed, not restarted.
   Focus, zoom, recent spaces, settled tabs and seen attention stay on this screen.
 - Every terminal is a core terminal. Herdr labels the ones it starts with

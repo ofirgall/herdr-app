@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { checkExample, checkMarkdown, commandPage, type Reference } from "./docs";
 
 const ref: Reference = {
-  help: "Usage:\n  herdr-app status\n  herdr-app ls\n  herdr-app do <command> [args]\n  herdr-app commands\n  herdr-app --skill\n  herdr-app --version\n",
+  help: "Usage:\n  herdr-app status\n  herdr-app ls\n  herdr-app do <command> [args]\n  herdr-app commands\n  herdr-app integration status [--json]\n  herdr-app --skill\n  herdr-app --version\n",
   commands: [{ name: "pane.split", about: "Split a pane.", args: [{ name: "direction", required: true }] }],
 };
 
