@@ -34,7 +34,9 @@ the same framed protocol the desktop app uses (`app/src/core/README.md`).
   computer and revoking a phone is local.
 - The relay sees only encrypted SSH bytes. It needs a shared token and only
   connects to the `host:port` pairs on its allow list (`relay/README.md`).
-- The app only reads the machine's layout document; it never writes it.
+- The app reads the machine's layout and space-meta documents and never writes them. Its one write is the
+  `herdr.conversations` document (how you organised your chats: groups, nesting, pins, archive), always
+  compare-and-set (`app/src/core/doc-write.ts`).
 - Web panes: pages are served from a separate origin (its own port), so they
   can't read the device token or call the host API. See below.
 
@@ -103,9 +105,30 @@ two pages open at once in separate browser tabs share one cookie.
 
 ## On the phone
 
-Four tabs: **Inbox** (who needs you, by urgency), **Spaces** (the computer's
-sidebar as a tree), **PRs** and **Search**. A machine chip in every header opens
-Machines (connection state, counts); Settings is behind the gear.
+Five tabs: **Inbox** (who needs you, by urgency), **Chats** (every conversation, the
+start tab), **Spaces** (the computer's sidebar as a tree), **PRs** and **Search**,
+with `+` between Chats and Spaces. A machine chip in every header opens Machines
+(connection state, counts); Settings is behind the gear. The app opens on Chats
+(`#/`); the Inbox is `#/inbox`.
+
+- **Chats.** Conversations, not spaces: the same cards as Spaces (a header band with the
+  name and a kind tag: `pins`, `repo`, `mine`, `archived`, `offline`; connectors for nesting; the
+  ctrl+N number of each running chat; closed chats hollow and dimmed) built by the shared
+  model (`shared/agent-model/conversations.js`), so the desktop's Chats view shows the same groups,
+  nesting, order and numbers. Per machine: Pinned, your groups, one card per repo (worktrees under
+  their repo), Archived (folded). Closed chats are fr's sessions of the last 14 days (10 per card, then
+  "Show N more"; "Show older" widens the window); an offline machine keeps its last list, greyed.
+  Needs the host for the closed chats (fr, `GET /api/chats/recent`); running chats come from the core.
+  - Tap a row: the conversation sheet (status, fork origin, group, machine, folder, branch, agent,
+    last prompt and reply, **Open** or **Resume**). Resume opens a tab in the open space for the
+    chat's folder, else a new space; a chat whose worktree folder is gone says it recreates the
+    worktree first and asks where the branch points (local branch, origin branch, new from the default
+    branch, or another ref you type).
+  - Long-press (or `⋯`): Details, Open terminal, Pin, Rename, Move to group, Nest under, Archive
+    (closes the pane; asks first while the agent is working or blocked). These write
+    `herdr.conversations` on the chat's own machine.
+  - Tap a card header to fold it; long-press it for Rename, New group, Move up/down, Minimize, Delete
+    (renaming a repo card makes it your own group). Folds are kept on this phone.
 
 - **Inbox.** Agents grouped Needs you / Working / Done / Idle, across machines,
   with quick replies on blocked ones. Also a failed worktree job ("Couldn't
@@ -259,6 +282,8 @@ npm run dev:demo     # same, with a built-in fake herdr-core (no relay or machin
                      # /?demo=onboard&reset: a fresh phone with a fake host (pair with DEMO-CODE;
                      # NOPE-NOPE is declined, 9999-9999 locked); &standalone=0&ios=1, &perm=denied,
                      # &secure=0 and &nohost show the other onboarding and Settings states
+                     # the demo opens on Chats: vps has a pinned chat, a group with a fork and a manual child,
+                     # a gone worktree to recreate, an archived chat and older chats behind "Show older"; mac has no fr
 npm test             # unit tests and the end-to-end walkthrough (test/e2e)
 npm run typecheck
 ```
@@ -280,7 +305,7 @@ blocked agent, revoke.
   it forwards), and only while the host runs; on iOS the app must be on the Home
   Screen. The push services (Apple, Google) see only encrypted payloads, and
   "Hide agent text" keeps agent text out of notifications entirely.
-- The phone never edits the desktop's layout: spaces and tabs are made through adoption by the desktop, and renaming, closing or moving them is done there. Phone layout changes stay on the phone.
+- The phone never edits the desktop's layout: spaces and tabs are made through adoption by the desktop, and renaming, closing or moving them is done there. Phone layout changes stay on the phone. How you organise chats (Chats tab) is the exception: it is shared, so the desktop shows it too.
 - iOS drops sockets when the app is in the background. The app reconnects and
   resubscribes when you return to it.
 - The SSH layer, pairing and push are tested end to end in Node (and the host

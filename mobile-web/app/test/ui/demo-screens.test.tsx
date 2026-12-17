@@ -3,6 +3,8 @@ import { afterEach, describe, expect, it } from "vitest";
 import { act } from "preact/test-utils";
 import { createDemoServices } from "../../src/demo";
 import { AgentsScreen } from "../../src/ui/screens/Agents";
+import { ChatsScreen } from "../../src/ui/screens/Chats";
+import { parseRoute } from "../../src/ui/route";
 import { SpacesScreen } from "../../src/ui/screens/Spaces";
 import { SettingsScreen } from "../../src/ui/screens/Settings";
 import { HostWiring } from "../../src/ui/host-wiring";
@@ -49,4 +51,25 @@ describe("demo mode screens", () => {
     cleanup.push(settings.unmount);
     await until(() => /Command finished/.test(settings.root.textContent ?? "") && /Worktrees/.test(settings.root.textContent ?? ""), "switches", 3000);
   }, 30000);
+
+  it("the demo walk opens on Chats: Pinned, the person's group with a nested fork and a manual child, repo cards with closed chats, Archived, an offline machine, a fr-less machine", async () => {
+    localStorage.clear();
+    expect(parseRoute("").name).toBe("chats");
+    const services = await createDemoServices();
+    cleanup.push(() => services.hostData?.dispose(), () => services.machines.dispose());
+    await until(() => services.machines.get("vps")?.state.status.kind === "connected", "vps connected", 6000);
+    const chats = await mount(services, <ChatsScreen />);
+    cleanup.push(chats.unmount);
+    const card = (name: string) => $$(chats.root, "[data-testid=chat-card]").find((c) => c.querySelector(".sname")!.textContent === name);
+    // fr answers after 2 s for vps: closed chats, repo names and the fork appear
+    await until(() => !!card("Auth work") && /limits per account/.test(card("Auth work")!.textContent ?? ""), "vps chats", 8000);
+    expect($$(card("Pinned")!, ".crow .name").map((e) => e.textContent)).toEqual(["audit table migration"]);
+    expect($$(card("Auth work")!, ".crow").map((r) => [r.querySelector(".name")!.textContent, r.className.match(/depth-(\d)/)![1]])).toEqual(
+      expect.arrayContaining([["Rate limits", "0"], ["fix the login redirect", "1"], ["limits per account instead", "1"]]));
+    expect(card("api")!.querySelector(".crow.closed .mark.closed")).not.toBeNull();
+    expect(card("Archived")).toBeTruthy();
+    expect($$(chats.root, ".crow .num").map((e) => e.textContent)).toEqual(["1", "2", "3", "4", "5", "6", "7", "8", "9", "10"]);
+    expect(chats.root.textContent).toContain("fr is not installed on mac");
+    expect($$(chats.root, ".mhead .ktag.offline").length).toBeGreaterThan(0);
+  }, 20000);
 });

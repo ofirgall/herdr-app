@@ -46,3 +46,4 @@
 .wt-choice.on { border-color: var(--accent); }
 .wt-choice .wl { font-family: var(--mono); font-size: 14px; }
 .wt-ref { min-height: 44px; border-radius: 10px; border: 1px solid var(--border); background: var(--term-bg); color: var(--text); padding: 0 12px; font: 14px var(--mono); }
+.sheet .menu-item svg.chev { width: 16px; height: 16px; vertical-align: -3px; margin-left: 4px; color: var(--dim-text); }
