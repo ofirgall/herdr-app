@@ -60,7 +60,7 @@ async function fingerprintOfLine(line: string): Promise<string> {
 
 export function demoHostFetch(o: DemoHostOptions): FetchLike {
   const reqs = new Map<string, Req>();
-  let prefs = { needsYou: true, finished: false, hideText: false };
+  let prefs = { needsYou: true, finished: false, hideText: false, commandDone: true, ezJobs: true };
   const token = `demo-${Math.random().toString(36).slice(2)}`;
   return async (input, init) => {
     await sleep(150);

@@ -88,8 +88,8 @@ describe("turning notifications on and off", () => {
 describe("prefs", () => {
   it("are read from and saved to the host (PUT), and kept on the pairing record", async () => {
     const e = services();
-    expect(await e.push.prefs()).toEqual({ needsYou: true, finished: false, hideText: false });
-    expect(await e.push.setPrefs({ finished: true })).toEqual({ needsYou: true, finished: true, hideText: false });
+    expect(await e.push.prefs()).toEqual({ needsYou: true, finished: false, hideText: false, commandDone: true, ezJobs: true });
+    expect(await e.push.setPrefs({ finished: true })).toEqual({ needsYou: true, finished: true, hideText: false, commandDone: true, ezJobs: true });
     expect(e.host.calls("/api/push/prefs", "PUT")[0]).toMatchObject({ auth: `Bearer ${TOKEN}`, body: { finished: true } });
     expect(e.pairing.get()?.prefs?.finished).toBe(true);
   });
@@ -109,7 +109,7 @@ describe("on open: stale notifications closed, badge reset", () => {
 
   async function opened(o: { finished?: boolean } = {}) {
     const e = services({ permission: "granted" }, { "host:studio": studio, "host:mb-air": mbAir }, configs);
-    if (o.finished) e.pairing.patch({ prefs: { needsYou: true, finished: true, hideText: false } });
+    if (o.finished) e.pairing.patch({ prefs: { needsYou: true, finished: true, hideText: false, commandDone: true, ezJobs: true } });
     await until(() => e.services.machines.list().every((s) => s.state.status.kind === "connected"), "connected");
     for (const tag of ["studio/t1", "studio/t9", "mb-air/t1", "nas/t3", "nas/t4", "studio/t2"]) e.notifications.push(new FakeNotification(tag));
     return e;

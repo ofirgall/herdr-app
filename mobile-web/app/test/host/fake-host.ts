@@ -16,7 +16,7 @@ export class FakeHost {
   machines: HostMachine[] = [];
   excluded = [{ name: "pi", reason: "reached through a command" }];
   machinesStatus = 200;
-  prefs: PushPrefs = { needsYou: true, finished: false, hideText: false };
+  prefs: PushPrefs = { needsYou: true, finished: false, hideText: false, commandDone: true, ezJobs: true };
   publicKey = "BPq3UuPMUXb7pr6R8B-4CrJW_c3jYEu9hCZ-5ZtaqsCULEJ8Qj9Nrj1vK8E-VmBMbKl4EzA4Ixt9EgzGdLGc1yk";
   badge = 0;
   down = false;

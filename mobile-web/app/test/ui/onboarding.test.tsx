@@ -227,7 +227,7 @@ describe("settings", () => {
     expect(e.host.calls("/api/push/prefs", "PUT")[0]!.body).toEqual({ finished: true });
     await click(sw(e.root, "Hide agent text"));
     await until(() => e.host.calls("/api/push/prefs", "PUT").length === 2, "put 2");
-    expect(e.host.prefs).toEqual({ needsYou: true, finished: true, hideText: true });
+    expect(e.host.prefs).toEqual({ needsYou: true, finished: true, hideText: true, commandDone: true, ezJobs: true });
   });
 
   it("shows this device's name and key fingerprint; Unpair forgets the token and host machines and says how to revoke", async () => {
