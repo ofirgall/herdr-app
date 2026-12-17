@@ -131,7 +131,9 @@ with `+` between Chats and Spaces. A machine chip in every header opens Machines
     (renaming a repo card makes it your own group). Folds are kept on this phone.
 
 - **Inbox.** Agents grouped Needs you / Working / Done / Idle, across machines,
-  with quick replies on blocked ones. Also a failed worktree job ("Couldn't
+  with quick replies on blocked ones. Swipe left (or the agent sheet's Pin) pins the
+  conversation in `herdr.conversations`, the same pin the Chats tab's Pinned card shows; an agent that reports
+  no session can't be pinned. Also a failed worktree job ("Couldn't
   create <name>", the error, View log, Dismiss) and a watched command that
   finished: exit 0 under Done, non-zero under Needs you. Dismissals are kept on
   this phone.

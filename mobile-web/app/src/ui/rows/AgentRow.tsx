@@ -4,7 +4,7 @@
  * terminal; long-press and `⋯` open the agent sheet.
  */
 import { rowTiming } from "@herdr/agent-model/timing.js";
-import { useContext } from "preact/hooks";
+import { useContext, useMemo, useRef } from "preact/hooks";
 import type { AgentRow as InboxRow, Group } from "../../core";
 import { rowMachine } from "../../core";
 import type { AgentNode, PrInfo, Review } from "../../model/tree-types";
@@ -17,6 +17,7 @@ import { openAgentSheet, sendInput, type AgentSheetIds } from "../sheets/AgentSh
 import { useSwipe, type SwipeDir } from "../swipe";
 import { QUICK_REPLIES } from "../keys";
 import { toast } from "../toasts";
+import { usePins } from "../use-pins";
 import "../styles/swipe.css";
 import { activity, activityKey, running, visibleLines, type ActivityLine } from "./activity";
 import { LinkTokens, PrTokens, stop } from "./Tokens";
@@ -122,20 +123,27 @@ export interface AgentRowProps {
 export function AgentRow({ view, now, variant, open = false, onToggleLines, flash, from }: AgentRowProps) {
   const origin = from ?? (variant === "inbox" ? "inbox" : "spaces");
   const sheet = () => openAgentSheet({ machineId: view.machineId, address: view.address, from: origin });
-  const press = longPress(sheet);
+  // One press object for the row's life: a re-render mid-gesture (a document read, a status change) must not lose its timer.
+  const sheetRef = useRef(sheet);
+  sheetRef.current = sheet;
+  const press = useMemo(() => longPress(() => sheetRef.current()), []);
   // Inbox only: swipe left pins, right marks seen (done) or unread (idle). Needs the machine connected.
   const session = useContext(ServicesContext)?.machines.get(view.machineId);
   const connected = session?.state.status.kind === "connected";
   const inbox = variant === "inbox";
   const rightLabel = view.group === "done" ? "Seen" : view.group === "idle" ? "Unread" : "";
-  const leftLabel = view.pinned ? "Unpin" : "Pin";
+  const pins = usePins();
+  const pinned = pins.pinned(view.machineId, view.address);
+  // A pin is the conversation's, in herdr.conversations: an agent with no session has none, so no swipe.
+  const canPin = pins.can(view.machineId, view.address);
+  const leftLabel = pinned ? "Unpin" : "Pin";
   const swipe = useSwipe({
-    can: (d) => inbox && connected && (d === "left" || rightLabel !== ""),
+    can: (d) => inbox && connected && ((d === "left" && canPin) || (d === "right" && rightLabel !== "")),
     onStart: () => press.onPointerCancel(),
     fire: (d: SwipeDir) => {
       if (!session) return;
       const fail = (e: unknown) => toast(e instanceof Error ? e.message : String(e), { error: true });
-      if (d === "left") void (view.pinned ? session.seen.unpin(view.address) : session.seen.pin(view.address)).catch(fail);
+      if (d === "left") void pins.toggle(view.machineId, view.address).catch(fail);
       else if (view.group === "done") session.seen.markSeen(view.address);
       else if (view.group === "idle") session.seen.markUnread(view.address);
     },
@@ -166,7 +174,7 @@ export function AgentRow({ view, now, variant, open = false, onToggleLines, flas
       {inbox ? (
         <div class="swipe-under" aria-hidden="true">
           <span class={`swipe-hint right ${rightLabel ? "" : "off"}`}>{rightLabel === "Seen" ? "Mark seen" : rightLabel === "Unread" ? "Mark unread" : ""}</span>
-          <span class="swipe-hint left">{leftLabel}</span>
+          <span class={`swipe-hint left ${canPin ? "" : "off"}`}>{canPin ? leftLabel : ""}</span>
         </div>
       ) : null}
       <div
@@ -189,7 +197,7 @@ export function AgentRow({ view, now, variant, open = false, onToggleLines, flas
         <div class="body">
           <div class="line1">
             <span class="name">{view.name}</span>
-            {view.pinned ? Icon.pin(true) : null}
+            {pinned ? Icon.pin(true) : null}
           </div>
           <div class="line2">
             {view.detail ? <span class="detail">{view.detail}</span> : null}

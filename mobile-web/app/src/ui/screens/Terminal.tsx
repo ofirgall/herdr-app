@@ -12,6 +12,7 @@ import { QUICK_REPLIES, type BarKey } from "../keys";
 import type { Route } from "../route";
 import { hrefOf } from "../route";
 import { useServices } from "../services";
+import { usePins } from "../use-pins";
 import { FONT_MAX, FONT_MIN } from "../xterm-view";
 import { TerminalController, type ControllerState, type TermView } from "../terminal-controller";
 
@@ -210,7 +211,8 @@ export function TerminalScreen({ machineId, address, back, createView, visibilit
   const closed = cs.closed;
   const needsYou = row?.group === "needs-you" && !closed;
   const inputOff = !!closed || !cs.attached;
-  const pinned = !!row?.pinned;
+  const pins = usePins();
+  const pinned = pins.pinned(machineId, address);
   const branch = agentBranch(address);
   const pr = branch ? prsByBranch(st.prs).get(branch) : undefined;
   const prSlug = pr ? findPr(st.prs, pr.number)?.slug : undefined;
@@ -254,9 +256,9 @@ export function TerminalScreen({ machineId, address, back, createView, visibilit
         {record ? (
           <button class="morebtn" aria-label="Agent actions" onClick={() => openAgentSheet({ machineId, address, from: "terminal" })}>{Icon.more()}</button>
         ) : null}
-        {row ? (
-          <button class={`pinbtn ${pinned ? "on" : ""}`} aria-label={pinned ? "Unpin" : "Pin"} aria-pressed={pinned} disabled={!connected}
-            onClick={() => void (pinned ? session.seen.unpin(address) : session.seen.pin(address)).catch((e) => console.warn(e))}>
+        {row && pins.pinnable(machineId, address) ? (
+          <button class={`pinbtn ${pinned ? "on" : ""}`} aria-label={pinned ? "Unpin" : "Pin"} aria-pressed={pinned} disabled={!connected || !pins.can(machineId, address)}
+            onClick={() => void pins.toggle(machineId, address)}>
             {Icon.pin(pinned)}
           </button>
         ) : <span class="spacer" />}

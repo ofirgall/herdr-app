@@ -9,6 +9,7 @@ import { GROUP_LABEL, spaceTab } from "../format";
 import { useNow, useSubscription } from "../hooks";
 import { hrefOf, navigate, terminalHref } from "../route";
 import { useServices } from "../services";
+import { usePins } from "../use-pins";
 import { estimateTermSize } from "../format";
 import { toast } from "../toasts";
 import { startAgent } from "../../core";
@@ -94,7 +95,9 @@ export function AgentsScreen() {
   const chip = stored ? chips.find((c) => c.key === stored) : undefined;
   const filter = chip?.key;
   const rows = chip ? all.filter(inChip(chip)) : all;
-  const groups = groupRows(rows);
+  // Pins are the conversations' own, in herdr.conversations (not the old label): pinned first within a group.
+  const pins = usePins();
+  const groups = groupRows(rows.map((r) => ({ ...r, pinned: pins.pinned(r.machineId, r.address) })));
   const dismissed = dismissedKeys(store);
   const jobs = chip ? [] : storedJobs(store).filter((j) => !dismissed.has(`job:${j.id}`));
   const watched = watchedDone(chip ? sessions.filter((x) => x.config.id === chip.sessionId) : sessions, dismissed);

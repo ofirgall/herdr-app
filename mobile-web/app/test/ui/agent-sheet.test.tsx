@@ -12,7 +12,7 @@ afterEach(async () => { for (const f of cleanup.splice(0)) await f(); closeAllSh
 
 function Host() { const st = sheets.value; return st.length ? <>{st[st.length - 1]}</> : null; }
 
-async function open(state: string, extra: Record<string, unknown> = {}, from?: "inbox") {
+async function open(state: string, extra: Record<string, unknown> = {}, from?: "inbox", more?: (p: any) => void) {
   const env = makeServices({
     vps: {
       terminals: [
@@ -23,6 +23,7 @@ async function open(state: string, extra: Record<string, unknown> = {}, from?: "
         peer.on("doc.get", (p) => ((p as any).name === "herdr-app" ? { value: layoutDoc, version: 1 } : { value: null, version: 0 }));
         peer.on("terminal.send", () => ({}));
         peer.on("terminal.kill", () => ({}));
+        more?.(peer);
       },
     },
   });
@@ -61,7 +62,7 @@ describe("agent sheet (reduced)", () => {
 
   it("while needs-you offers y / n / continue, which type into the terminal and close the sheet", async () => {
     const { root, peer } = await open("blocked");
-    expect($$(root, ".as-actions button").map((b) => b.textContent?.trim())).toEqual(["Open", "y", "n", "continue", "Pin", "More"]);
+    expect($$(root, ".as-actions button").map((b) => b.textContent?.trim())).toEqual(["Open", "y", "n", "continue", "More"]);
     await click(byText(root, "button", "y"));
     await until(() => peer.calls.some((c) => c.method === "terminal.send"), "input");
     expect(peer.calls.filter((c) => c.method === "terminal.send").map((c) => c.params)).toEqual([{ terminal: "t1", text: "y", force: true }]);
@@ -74,10 +75,22 @@ describe("agent sheet (reduced)", () => {
     expect(byText(root, "button", "continue")).toBeNull();
   });
 
-  it("Pin writes herdr.pinned", async () => {
-    const { root, peer } = await open("working");
+  it("an agent with no session has no Pin (nothing to pin in herdr.conversations)", async () => {
+    const { root } = await open("working");
+    expect(byText(root, "button", "Pin")).toBeNull();
+  });
+
+  it("Pin writes the pin to herdr.conversations, not the herdr.pinned label; the button then says Unpin", async () => {
+    const store = { value: null as any, version: 0, writes: [] as any[] };
+    const { root, peer } = await open("working", { session: { agent: "claude", id: "abc" } }, undefined, (p) => {
+      p.on("doc.get", (q: any) => (q.name === "herdr.conversations" ? { value: store.value, version: store.version } : q.name === "herdr-app" ? { value: layoutDoc, version: 1 } : { value: null, version: 0 }));
+      p.on("doc.set", (q: any) => { store.value = q.value; store.version++; store.writes.push(q.value); return { version: store.version }; });
+    });
     await click(byText(root, "button", "Pin"));
-    await until(() => labelCall(peer, "herdr.pinned", "1"), "pin");
+    await until(() => store.writes.length === 1, "pin written");
+    expect(store.value.chats["claude:abc"].pinned).toEqual(expect.any(Number));
+    expect(labelCall(peer, "herdr.pinned", "1")).toBe(false);
+    await until(() => !!byText(root, "button", "Unpin"), "Unpin");
   });
 
   it("Mark seen writes herdr.seen = turn for a done agent", async () => {

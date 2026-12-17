@@ -2,6 +2,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { act } from "preact/test-utils";
 import { AgentsScreen } from "../../src/ui/screens/Agents";
+import { PinsSync } from "../../src/ui/use-pins";
 import { $, $$, click, mount } from "./render";
 import { agentRecord, makeServices, tick, until } from "./setup";
 import { closeAllSheets, sheets } from "../../src/ui/sheets";
@@ -15,20 +16,25 @@ const swipe = async (el: Element, from: number, to: number) => {
   await fire(el, "pointerdown", from); await fire(el, "pointermove", (from + to) / 2); await fire(el, "pointermove", to); await fire(el, "pointerup", to);
 };
 
-async function screen() {
+async function screen(initial: any = null) {
+  const docs = { value: initial, version: initial ? 1 : 0, writes: [] as any[] };
   const env = makeServices({
     vps: {
-      terminals: [agentRecord("t1", "blocked", { turn: 2, seen: 1, title: "Allow edit?" }), agentRecord("t2", "done", { turn: 7, seen: 6 }), agentRecord("t3", "idle", { turn: 4, seen: 4 }), agentRecord("t4", "working")],
-      setup: (peer) => peer.on("terminal.send", () => ({})),
+      terminals: [agentRecord("t1", "blocked", { turn: 2, seen: 1, title: "Allow edit?" }), agentRecord("t2", "done", { turn: 7, seen: 6 }), agentRecord("t3", "idle", { turn: 4, seen: 4 }), { ...agentRecord("t4", "working"), session: { agent: "claude", id: "four" } }],
+      setup: (peer) => {
+        peer.on("terminal.send", () => ({}));
+        peer.on("doc.get", (q: any) => (q.name === "herdr.conversations" ? { value: docs.value, version: docs.version } : { value: null, version: 0 }));
+        peer.on("doc.set", (q: any) => { docs.value = q.value; docs.version++; docs.writes.push(q.value); return { version: docs.version }; });
+      },
     },
   });
   await until(() => env.services.machines.list().every((s) => s.state.status.kind === "connected"), "connected");
-  const m = await mount(env.services, <AgentsScreen />);
+  const m = await mount(env.services, <><PinsSync /><AgentsScreen /></>);
   cleanup.push(m.unmount, () => env.services.machines.dispose());
   await until(() => $$(m.root, ".arow").length === 4, "rows");
   const row = (addr: string) => $(m.root, `.arow[data-address="${addr}"]`)!;
   const labels = () => env.peers.get("vps")!.calls.filter((c) => c.method === "terminal.label").map((c) => JSON.stringify(c.params));
-  return { ...env, ...m, row, labels, peer: env.peers.get("vps")! };
+  return { ...env, ...m, row, labels, docs, peer: env.peers.get("vps")! };
 }
 
 describe("inbox quick replies", () => {
@@ -48,10 +54,29 @@ describe("inbox quick replies", () => {
 });
 
 describe("inbox swipes", () => {
-  it("left pins, and unpins a pinned row", async () => {
-    const { row, labels } = await screen();
+  it("left pins the conversation in herdr.conversations (not the label), and unpins a pinned row", async () => {
+    const { row, labels, docs } = await screen();
     await swipe(row("t4"), 250, 150);
-    await until(() => labels().some((l) => l.includes("herdr.pinned") && l.includes('"1"')), "pinned");
+    await until(() => docs.writes.length === 1, "pinned");
+    expect(docs.value.chats["claude:four"].pinned).toEqual(expect.any(Number));
+    expect(labels().some((l) => l.includes("herdr.pinned"))).toBe(false);
+    await until(() => !!$(row("t4"), ".pin"), "pin mark");
+    await swipe(row("t4"), 250, 150);
+    await until(() => docs.writes.length === 2, "unpinned");
+    expect(docs.value.chats?.["claude:four"]).toBeUndefined();
+  });
+
+  it("left on an agent with no session does nothing: it has no conversation to pin, and the hint is empty", async () => {
+    const { row, labels, docs } = await screen();
+    await swipe(row("t3"), 250, 150);
+    expect(docs.writes).toEqual([]);
+    expect(labels()).toEqual([]);
+    expect($(row("t3").parentElement!, ".swipe-hint.left")!.textContent).toBe("");
+  });
+
+  it("a pin from the document marks the row and sorts it first in its group", async () => {
+    const { row } = await screen({ v: 1, chats: { "claude:four": { pinned: 5 } } });
+    await until(() => !!$(row("t4"), ".pin"), "pinned from the document");
   });
 
   it("right on a done agent writes herdr.seen = its turn", async () => {

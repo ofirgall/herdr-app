@@ -30,6 +30,7 @@ import { hrefOf, navigate } from "../route";
 import { useServices } from "../services";
 import { closeAllSheets, closeSheet, openSheet } from "../sheets";
 import { toast } from "../toasts";
+import { usePins } from "../use-pins";
 import { Glyph, openPrSheet } from "./PrSheet";
 
 export interface AgentSheetIds {
@@ -272,6 +273,8 @@ export function AgentSheet({ machineId, address, from }: AgentSheetIds) {
   const data = useHostData();
   const { hideText } = usePrivacy();
   const peekFeature = useFeature("peek");
+  const pins = usePins();
+  const pinnedNow = pins.pinned(machineId, address);
   const forkOffer = useForkOffer(machineId, address);
   const watch = useWatching(machineId, address);
   const turnKey = `${machineId}/${address}`;
@@ -410,9 +413,9 @@ export function AgentSheet({ machineId, address, from }: AgentSheetIds) {
         <button class="btn primary" onClick={() => { closeAllSheets(); navigate(hrefOf({ name: "terminal", machineId, address })); }}>Open</button>
         {forkOffer ? <button class="btn" onClick={() => openForkSheet({ machineId, address })}>Fork chat</button> : null}
         {group === "needs-you" ? QUICK_REPLIES.map((q) => <button key={q} class="btn" disabled={!connected} onClick={sendReply(q)}>{q}</button>) : null}
-        {row ? (
-          <button class="btn" disabled={!connected} onClick={act(() => (row.pinned ? session.seen.unpin(address) : session.seen.pin(address)))}>
-            {Icon.pin(!!row.pinned)}{row.pinned ? "Unpin" : "Pin"}
+        {row && pins.pinnable(machineId, address) ? (
+          <button class="btn" disabled={!connected || !pins.can(machineId, address)} onClick={() => void pins.toggle(machineId, address)}>
+            {Icon.pin(pinnedNow)}{pinnedNow ? "Unpin" : "Pin"}
           </button>
         ) : null}
         <button class="btn" aria-expanded={step === "more"} onClick={() => setStep(step === "more" ? "main" : "more")}>More</button>

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef } from "preact/hooks";
 import { OPEN_MESSAGE } from "../sw/handlers";
 import { HostBanner, MachineChip, Sheet, TabBar, Toasts } from "./components";
 import { HostWiring } from "./host-wiring";
+import { PinsSync } from "./use-pins";
 import { closeSheet, sheets } from "./sheets";
 import { InfoButton } from "./info";
 import { RecordOpened } from "./opened";
@@ -37,6 +38,7 @@ export function App({ services, createView }: { services: Services; createView: 
       <StartRefresh />
       <RecordOpened />
       <HostWiring />
+      <PinsSync />
     </ServicesContext.Provider>
   );
 }
