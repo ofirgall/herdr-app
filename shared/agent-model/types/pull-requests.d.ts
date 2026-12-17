@@ -48,6 +48,8 @@ export declare function nextLease(me: any, now: any, ttl: any): {
     expires: any;
 };
 export declare const MAX_DOC_BYTES = 900000;
+/** Bytes of a string's UTF-8 encoding (no TextEncoder in the mod runtime). */
+export declare function utf8Length(s: any): number;
 export declare function fit(value: any, max?: number): any;
 /**
  * The block height (layout px) for a fit: never taller than its content (`want`). It follows the

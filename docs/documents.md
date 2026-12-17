@@ -1,12 +1,12 @@
 # Shared documents and state files
 
 Herdr clients (the desktop mods, the phone app and its host, scripts) share
-more than [labels](labels.md): two herdr-core **documents** and a few state
+more than [labels](labels.md): three herdr-core **documents** and a few state
 files. This page says what each holds, who writes it, who reads it, and what
 a missing or odd value means, so a new client reads and writes them the same
 way. The package `@herdr/agent-model` (`shared/agent-model/`) has the code for
 all of it (`space-meta.js`, `pull-requests.js`, `docs.js`, `lineage.js`,
-`resume.js`); use it instead of parsing by hand.
+`resume.js`, `conversations-doc.js`, `conversations.js`); use it instead of parsing by hand.
 
 Documents are read and written with `doc.get` / `doc.set` (herdr-core), or
 `hc doc ...`. A value is JSON, at most 1 MiB; a write names the version it
@@ -28,15 +28,30 @@ read (compare-and-set), so two writers never silently overwrite each other.
   write with that version. On a conflict read again and reapply your change
   (`makeDoc().update(name, fn)` in `hc-doc.js` does this, 3 tries). Never
   write a value you computed from an older read.
-- **Legacy names.** Both documents had personal `ofir.*` names. Readers use the
-  `herdr.*` document once it has ever been written (version above 0), else the
-  `ofir.*` one, else treat the data as absent (`docs.pick`). Nobody writes or
-  deletes an `ofir.*` document; they stay frozen.
+- **Legacy names.** `herdr.space-meta` and `herdr.pull-requests` had personal
+  `ofir.*` names. Readers use the `herdr.*` document once it has ever been
+  written (version above 0), else the `ofir.*` one, else treat the data as
+  absent (`docs.pick`). Nobody writes or deletes an `ofir.*` document; they stay
+  frozen. `herdr.conversations` never had one (`legacy: null` in `docs.js`):
+  never `doc.get` a null name; core rejects it.
+- **One document per machine.** Documents live in a machine's own core, so a
+  client that shows several machines reads (and writes) each machine's copy
+  through that machine's core. Only `herdr.conversations` is defined that way;
+  the other two live on the computer that runs the app.
 
 | Document | Legacy name | What it holds |
 |---|---|---|
 | `herdr.space-meta` | `ofir.space-meta` | nesting, folders, per-space flags, links, groups |
 | `herdr.pull-requests` | `ofir.pull-requests` | GitHub pull requests of the repos in use, and the poller's lease |
+| `herdr.conversations` | none | how a person organised a machine's conversations: groups, nesting, pins, archive, titles, order |
+
+Who writes what (the phone writes only the last row; see each section):
+
+| Document | Desktop mods | Phone app | Phone host |
+|---|---|---|---|
+| `herdr.space-meta` | yes | never (its arrangement stays on the phone) | never |
+| `herdr.pull-requests` | the lease holder | never | the poller, while no desktop holds the lease |
+| `herdr.conversations` | yes | yes, compare-and-set | never |
 
 ## `herdr.space-meta`: how spaces are arranged
 
@@ -86,8 +101,10 @@ Reading:
   object: no groups, no explicit nesting; nesting from git only; no error.
 
 Writers: **only desktop mods**, and tools acting for the person on the
-computer (`herdr-link --space`). The phone app and its host never write it;
-what a person arranges on the phone stays on the phone. Always through
+computer (`herdr-link --space`). The phone app and its host never write this
+document; what a person arranges in the phone's Spaces stays on the phone.
+(The phone does write `herdr.conversations`, below: that one is new and was
+designed for two writers.) Always through
 compare-and-set (`space-meta.js` has pure `with*` functions that return the new
 value for `doc.update`), so two windows that change different flags at once
 both keep their change.
@@ -212,6 +229,111 @@ is ignored. Unknown fields are kept by the poller's own merge and ignored by
 readers. A client that cannot read a PR entry skips it.
 
 Missing document or no `repos`: no PRs, no error.
+
+## `herdr.conversations`: how conversations are organised
+
+A conversation is an agent session on a machine. What is running comes from the
+terminals' `session` field (see [labels](labels.md)), what is closed from `fr`.
+This document holds only what a person decided: which group a conversation is in,
+what it hangs under, whether it is pinned or archived, its title, its order. The
+Chats views on the desktop and the phone build the same list from it
+(`conversations.js` `build()`).
+
+```json conversations
+{
+  "v": 1,
+  "chats": {
+    "claude:5a7d6a1e-8c2b-4d0e-9f31-2b6a77c0e1d4": { "pinned": 1750000000000, "title": "Sidebar rewrite" },
+    "claude:c1f0b7e2-3a45-4c3d-8e9a-0d4f5b6a7c81": { "group": "g-a1b2c3", "order": 2 },
+    "claude:0e9d8c7b-6a54-4321-b0a9-8f7e6d5c4b3a": { "parent": "claude:5a7d6a1e-8c2b-4d0e-9f31-2b6a77c0e1d4" },
+    "codex:019a-77e2": { "root": true, "archived": 1750000100000 }
+  },
+  "groups": [
+    { "id": "g-a1b2c3", "name": "Auth work" },
+    { "id": "repo:/Users/me/workspace/drift", "name": "drift", "minimized": true }
+  ],
+  "migrated": { "pins": 1750000000000 }
+}
+```
+
+Placement: **one document per machine**, in that machine's own core. A
+conversation belongs to the machine it ran on; a group holds only conversations
+of its machine and never spans machines. A client that shows `build-box`'s
+conversations reads and writes `build-box`'s `herdr.conversations` through that
+core: pinning a chat that runs on `build-box` changes `build-box`'s document and
+no other. There is no copy on the computer that runs the app, and no legacy name.
+
+Top level: `v` (`1`), `chats`, `groups`, and `migrated`.
+
+`chats` is keyed `<agent>:<session id>` (the agent name is the `session.agent` of
+the core and `fr`'s `agent`; the id is the session id, which may contain `:`).
+Every field is optional; an entry with nothing left is deleted:
+
+| Field | Meaning |
+|---|---|
+| `group` | Id of the group in `groups` the conversation is in. Only a **root** stores it: a conversation nested under another is shown in its root's group. An id that is not in `groups` (deleted elsewhere) means the conversation's automatic group. |
+| `parent` | Key of the conversation this one hangs under. Wins over the fork lineage (`claude-forks.tsv`, `claude.forked_from`). Ignored when that conversation is unknown, or when following it would make a cycle. |
+| `root` | `true`: detached; it is listed at the top level even though it is a fork. Wins over `parent`. |
+| `pinned` | Epoch ms of the pin. Pinned conversations are listed first, in pin order (oldest pin first). |
+| `archived` | Epoch ms of the archive mark. An archived conversation is listed only under Archived, unless it is running: running beats archived. Resuming clears the mark. |
+| `title` | The person's own name for it; wins over `fr`'s title. |
+| `order` | Manual position among its siblings (1, 2, ...), within a group or under a parent. Ordered siblings come before unordered ones, which sort by most recent turn. Moving a conversation to another group or parent clears it. |
+
+`groups` is an array in **drawn order**: `{ id, name, minimized? }`. User groups
+have ids `g-…`. Automatic groups, one per repo (worktrees share their main
+repo's), are **not stored**; one has an entry (`repo:<repo folder>`, with its
+name at the time) only while it is minimized, placed by hand, or something was
+moved into it. Renaming an automatic group creates a user group with that name,
+holding the conversations it showed as roots at that moment (they get `group`),
+and removes the automatic entry: later chats of that repo get a fresh automatic
+group (`withRenamedAutoGroup`).
+
+`migrated.pins` (epoch ms): the one-time move of pins into this document. Pins
+used to be the `herdr.pinned` label on the terminal. The first Chats render on
+each machine copies the label of every running terminal that has a `session`
+into `chats.<key>.pinned` (the label holds no time: all get the migration
+time), then sets the mark. The labels stay and are no longer read; the Inbox
+reads pins from this document (`withPinsMigrated`, `pinsFromTerminals`).
+
+Reading: unknown fields are ignored and kept; malformed entries are dropped; a
+missing document is no organisation (everything automatic, nothing pinned).
+A document with a `v` higher than the client knows is still shown.
+
+Writers: **the desktop mods and the phone app**, equally. This is a change from
+"the phone never writes shared documents": the phone app now writes
+`herdr.conversations` under the same rules as the desktop, and only this document
+(the host still never writes). Every write is compare-and-set on the version read,
+**retried up to 3 times with the change re-applied** to the new value
+(`makeDoc().update`), and keeps fields it does not know. A client does not write a
+document whose `v` is higher than it understands (`conversations-doc.js`
+`writable`; every `with*` writer returns its input unchanged then, and `updater`
+turns that into "write nothing"); it tells the person to update Herdr. Ids (a new
+group's `g-…`) are made once, outside the update function, so a retry does not
+create a second group.
+
+Both clients call the same pure writers in `conversations-doc.js`:
+
+| Writer | Does |
+|---|---|
+| `withPin` / `withUnpin` | `pinned` |
+| `withArchived` / `withUnarchived` | `archived` |
+| `withTitle` | `title` (empty: back to the session's own) |
+| `withParent` / `withRoot` | `parent` (a key), `false` (detach: `root`), `null` (clear: lineage applies) |
+| `withMoveToGroup` | `group` (null: automatic); `detach: true` for a nested chat |
+| `withOrder` | `order` of a list of keys, top to bottom |
+| `withNewChatGroup`, `withRenamedChatGroup`, `withoutChatGroup`, `withChatGroupMinimized`, `withChatGroupOrder` | the `groups` list |
+| `withRenamedAutoGroup` | rename of an automatic group (freezes its members into a user group) |
+| `withPinsMigrated` | the one-time pins migration and `migrated.pins` |
+
+Wrap a write in `updater(write, now)` for `doc.update` so the document stays bounded.
+
+Pruning: an **archive-only** entry (its only field is `archived`) is dropped
+once it is older than 90 days, and, oldest first, while the document would exceed
+the size limit (`fit`, applied by `updater` on every write). An entry with
+`group`, `parent`, `root`, `pinned`, `title` or `order` is never dropped.
+
+Readers: both Chats views (`conversations-doc.js` `chatsOf`, `chatGroupsOf`,
+`pinsMigratedAt`; `conversations.js` `build`) and the Inbox, for pins.
 
 ## State files
 

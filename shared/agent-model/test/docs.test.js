@@ -33,6 +33,28 @@ describe("DOCS", () => {
   });
 });
 
+describe("documents without a legacy name", () => {
+  test("conversations has no legacy name", () => {
+    expect(DOCS.conversations).toEqual({ name: "herdr.conversations", legacy: null });
+  });
+  test("pick reads the herdr doc or nothing, with a null legacy", () => {
+    expect(pick({ value: { v: 1 }, version: 2 }, null)).toEqual({ value: { v: 1 }, source: "herdr" });
+    expect(pick({ value: null, version: 0 }, null)).toEqual({ value: null, source: "none" });
+  });
+  test("migrate never reads a null name", async () => {
+    const doc = fakeDoc();
+    const gets = [];
+    const spy = { ...doc, get: async (n) => { gets.push(n); return doc.get(n); } };
+    expect(await migrate(spy, "conversations")).toBe("nothing");
+    expect(gets).toEqual(["herdr.conversations"]);
+    expect(gets).not.toContain(null);
+    expect(doc.sets).toEqual([]);
+  });
+  test("migrate of an existing conversations doc says exists", async () => {
+    expect(await migrate(fakeDoc({ "herdr.conversations": { v: 1 } }), "conversations")).toBe("exists");
+  });
+});
+
 describe("pick", () => {
   const none = { value: null, version: 0 };
   test("herdr written -> herdr, even when legacy has data", () => {

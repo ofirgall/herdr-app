@@ -25,40 +25,13 @@ export declare const minimizedSet: (meta: any) => Set<string>;
  * undefined flips it. An entry left empty is dropped; other fields are kept.
  */
 export declare function withSpaceFlag(value: any, id: any, flag: any, on: any): any;
-/**
- * The meta doc's groups in drawn order, as { id, name, machine (null: this computer), minimized };
- * malformed entries and repeated ids are dropped. With `machine` given (null: this computer),
- * only that machine's.
- */
-export declare function groupsOf(meta: any, machine: any): any[];
-/** The top of `spaceId`'s nesting chain in `tree` (the flat nodes { id, parent }): itself when not nested. */
-export declare function rootOf(tree: any, spaceId: any): any;
-/** The ids of `spaceId`'s whole family: its root and every space nested under it, root first. */
-export declare function familyOf(tree: any, spaceId: any): any[];
-/** A fresh group id: "g-" and a few base36 characters. */
-export declare const newGroupId: (rand?: () => number) => string;
+export { groupsOf, rootOf, familyOf, newGroupId, withGroup, withFamilyGroup, withNewGroup, withRenamedGroup, withoutGroup, withGroupMinimized, withGroupOrder, } from "./groups.js";
 /**
  * The id of the group a space is in, resolved through its root: `tree` is the flat nodes ({ id, parent })
  * and a nested space reads the group of the top of its chain, whatever its own entry says. An
  * id the doc has no group for (deleted in another window) is null: Ungrouped.
  */
 export declare function groupOf(meta: any, tree: any, spaceId: any): string;
-/** What `doc.update` writes: `spaceIds` (a family's root and worktrees) in group `groupId`, null: Ungrouped. */
-export declare function withGroup(value: any, spaceIds: any, groupId: any): any;
-/** A family into a group: its root (family[0]) stores `groupId`, the nested spaces lose any of their own (D1). */
-export declare function withFamilyGroup(value: any, family: any, groupId: any): any;
-/** Appends a group { id, name, machine } (the value unchanged for an empty name or a known id). */
-export declare function withNewGroup(value: any, { id, name, machine }: {
-    id: any;
-    machine?: any;
-    name: any;
-}): any;
-/** Renames group `id` (the value unchanged for an empty name or an unknown id). */
-export declare function withRenamedGroup(value: any, id: any, name: any): any;
-/** Deletes group `id` and clears it from every space, which falls back to Ungrouped. */
-export declare function withoutGroup(value: any, id: any): any;
-/** Group `id` minimized (on) or restored; the flag is dropped when restored. */
-export declare function withGroupMinimized(value: any, id: any, on: any): any;
 /**
  * orderByGroups(rows, meta, { idOf, machineOf, depthOf }) -> rows
  *
