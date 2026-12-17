@@ -27,6 +27,7 @@ describe("demo host data", () => {
     expect((await f("/api/push/prefs", { headers: auth })).status).toBe(200);
   });
 
+  it("the demo route registry answers its routes and leaves unknown ones to the host", async () => {
     expect(Array.isArray(demoRoutes)).toBe(true);
     expect(await handleDemoRoute({ method: "GET", path: "/api/nothing", url: new URL("http://x/api/nothing"), body: {} })).toBeUndefined();
     expect(reply(200, { ok: true }).status).toBe(200);
