@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { hrefOf, parseRoute, terminalHref } from "../../src/ui/route";
+import { hrefOf, isTopLevel, parseRoute, terminalHref, type Route } from "../../src/ui/route";
 import { ago, closedText, deviceName, statusText } from "../../src/ui/format";
 import { machineLabel } from "../../src/ui/machine-status";
 import { HostKeyChangedError, KeyNotAuthorizedError } from "../../src/ssh/ssh";
@@ -23,9 +23,40 @@ describe("routes", () => {
   });
 
   it("round-trips", () => {
-    for (const r of [{ name: "agents" }, { name: "spaces" }, { name: "new" }, { name: "machines" }, { name: "add-machine" }] as const) {
-      expect(parseRoute(hrefOf(r))).toEqual(r);
+    const routes: Route[] = [
+      { name: "agents" }, { name: "spaces" }, { name: "new" }, { name: "machines" }, { name: "add-machine" },
+      { name: "welcome" }, { name: "pair" }, { name: "settings" },
+      { name: "prs" }, { name: "search" }, { name: "arrange" }, { name: "new-space" },
+      { name: "space", machineId: "host:mbp", spaceId: "mb-air/s 1" },
+      { name: "tree", machineId: "host:mbp", spaceId: "s1" },
+      { name: "chat", machineId: "host:mbp", id: "abc/def" },
+      { name: "chat", machineId: "", id: "abc" },
+      { name: "terminal", machineId: "m", address: "mac/t2" },
+      { name: "web", machineId: "m", blockId: "b1" },
+    ];
+    for (const r of routes) expect(parseRoute(hrefOf(r)), hrefOf(r)).toEqual(r);
+  });
+
+  it("the new routes have their hashes", () => {
+    expect(hrefOf({ name: "prs" })).toBe("#/prs");
+    expect(hrefOf({ name: "space", machineId: "m", spaceId: "s" })).toBe("#/space/m/s");
+    expect(hrefOf({ name: "tree", machineId: "m", spaceId: "s" })).toBe("#/spaces/m/s");
+    expect(parseRoute("#/chat/abc")).toEqual({ name: "chat", machineId: "", id: "abc" });
+    expect(parseRoute("#/chat/m/abc")).toEqual({ name: "chat", machineId: "m", id: "abc" });
+  });
+
+  it("old links still open the same screens", () => {
+    expect(parseRoute("#/t/mbp/t7")).toEqual({ name: "terminal", machineId: "mbp", address: "t7" });
+    expect(parseRoute("#/w/mbp/b1")).toEqual({ name: "web", machineId: "mbp", blockId: "b1" });
+    for (const [h, n] of [["#/", "agents"], ["#/spaces", "spaces"], ["#/new", "new"], ["#/machines", "machines"], ["#/machines/add", "add-machine"], ["#/pair", "pair"], ["#/welcome", "welcome"], ["#/settings", "settings"]] as const) {
+      expect(parseRoute(h).name, h).toBe(n);
     }
+  });
+
+  it("only the four tabs are top-level", () => {
+    const top = (r: Route) => isTopLevel(r);
+    expect([{ name: "agents" }, { name: "spaces" }, { name: "prs" }, { name: "search" }].every((r) => top(r as Route))).toBe(true);
+    expect([{ name: "machines" }, { name: "new" }, { name: "arrange" }].some((r) => top(r as Route))).toBe(false);
   });
 });
 

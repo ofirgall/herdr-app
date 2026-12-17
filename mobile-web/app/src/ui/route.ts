@@ -5,6 +5,16 @@ export type Route =
   | { name: "terminal"; machineId: string; address: string }
   | { name: "web"; machineId: string; blockId: string }
   | { name: "spaces" }
+  | { name: "prs" }
+  | { name: "search" }
+  /** One space's screen: its tabs, terminals and web panes. */
+  | { name: "space"; machineId: string; spaceId: string }
+  /** The Spaces tree rooted at one space. */
+  | { name: "tree"; machineId: string; spaceId: string }
+  | { name: "arrange" }
+  /** A past chat; `machineId` is "" for this computer (`#/chat/<id>`). */
+  | { name: "chat"; machineId: string; id: string }
+  | { name: "new-space" }
   | { name: "new" }
   | { name: "machines" }
   | { name: "add-machine" }
@@ -20,6 +30,14 @@ export function parseRoute(hash: string): Route {
   if (parts[0] === "t" && parts.length === 3) return { name: "terminal", machineId: dec(parts[1]), address: dec(parts[2]) };
   if (parts[0] === "w" && parts.length === 3) return { name: "web", machineId: dec(parts[1]), blockId: dec(parts[2]) };
   if (parts[0] === "spaces" && parts.length === 1) return { name: "spaces" };
+  if (parts[0] === "spaces" && parts.length === 3) return { name: "tree", machineId: dec(parts[1]), spaceId: dec(parts[2]) };
+  if (parts[0] === "space" && parts.length === 3) return { name: "space", machineId: dec(parts[1]), spaceId: dec(parts[2]) };
+  if (parts[0] === "prs" && parts.length === 1) return { name: "prs" };
+  if (parts[0] === "search" && parts.length === 1) return { name: "search" };
+  if (parts[0] === "arrange" && parts.length === 1) return { name: "arrange" };
+  if (parts[0] === "chat" && parts.length === 3) return { name: "chat", machineId: dec(parts[1]), id: dec(parts[2]) };
+  if (parts[0] === "chat" && parts.length === 2) return { name: "chat", machineId: "", id: dec(parts[1]) };
+  if (parts[0] === "new-space" && parts.length === 1) return { name: "new-space" };
   if (parts[0] === "new" && parts.length === 1) return { name: "new" };
   if (parts[0] === "machines" && parts.length === 1) return { name: "machines" };
   if (parts[0] === "machines" && parts[1] === "add" && parts.length === 2) return { name: "add-machine" };
@@ -36,6 +54,13 @@ export function hrefOf(r: Route): string {
     case "terminal": return `#/t/${encodeURIComponent(r.machineId)}/${encodeURIComponent(r.address)}`;
     case "web": return `#/w/${encodeURIComponent(r.machineId)}/${encodeURIComponent(r.blockId)}`;
     case "spaces": return "#/spaces";
+    case "prs": return "#/prs";
+    case "search": return "#/search";
+    case "space": return `#/space/${encodeURIComponent(r.machineId)}/${encodeURIComponent(r.spaceId)}`;
+    case "tree": return `#/spaces/${encodeURIComponent(r.machineId)}/${encodeURIComponent(r.spaceId)}`;
+    case "arrange": return "#/arrange";
+    case "chat": return r.machineId ? `#/chat/${encodeURIComponent(r.machineId)}/${encodeURIComponent(r.id)}` : `#/chat/${encodeURIComponent(r.id)}`;
+    case "new-space": return "#/new-space";
     case "new": return "#/new";
     case "machines": return "#/machines";
     case "add-machine": return "#/machines/add";
@@ -58,5 +83,5 @@ export function navigate(r: Route | string, replace = false): void {
 
 /** The screens with the bottom tab bar. */
 export function isTopLevel(r: Route): boolean {
-  return r.name === "agents" || r.name === "spaces" || r.name === "machines" || r.name === "new";
+  return r.name === "agents" || r.name === "spaces" || r.name === "prs" || r.name === "search";
 }

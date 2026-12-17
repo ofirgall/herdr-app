@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef } from "preact/hooks";
 import { OPEN_MESSAGE } from "../sw/handlers";
-import { Sheet, TabBar } from "./components";
+import { MachineChip, Sheet, TabBar, Toasts } from "./components";
+import { closeSheet, sheets } from "./sheets";
 import { InfoButton } from "./info";
 import { useRoute, useSubscription } from "./hooks";
 import { isTopLevel, navigate, type Route } from "./route";
@@ -10,6 +11,12 @@ import { AgentsScreen } from "./screens/Agents";
 import { MachinesScreen } from "./screens/Machines";
 import { NewAgentScreen } from "./screens/NewAgent";
 import { PairScreen } from "./screens/Pair";
+import { PrsScreen } from "./screens/Prs";
+import { SearchScreen } from "./screens/Search";
+import { SpaceScreen } from "./screens/Space";
+import { ArrangeScreen } from "./screens/Arrange";
+import { ChatScreen } from "./screens/Chat";
+import { NewSpaceScreen } from "./screens/NewSpace";
 import { SettingsScreen } from "./screens/Settings";
 import { WelcomeScreen } from "./screens/Welcome";
 import { SpacesScreen } from "./screens/Spaces";
@@ -20,6 +27,8 @@ export function App({ services, createView }: { services: Services; createView: 
   return (
     <ServicesContext.Provider value={services}>
       <Screens createView={createView} />
+      <SheetHost />
+      <Toasts />
       <HostKeyPrompt />
       <NotificationSync />
       <StartRefresh />
@@ -34,7 +43,7 @@ function Screens({ createView }: { createView: ViewFactory }) {
   useSubscription(host.pairing);
   // Back from a terminal goes to the list it was opened from.
   const lastList = useRef<Route>({ name: "agents" });
-  if (route.name === "agents" || route.name === "spaces") lastList.current = route;
+  if (isTopLevel(route)) lastList.current = route;
   // First run: no machines and no pairing.
   const fresh = !store.list().length && !host.pairing.paired;
   const toWelcome = fresh && isTopLevel(route);
@@ -46,6 +55,13 @@ function Screens({ createView }: { createView: ViewFactory }) {
   switch (route.name) {
     case "agents": screen = <AgentsScreen />; break;
     case "spaces": screen = <SpacesScreen />; break;
+    case "tree": screen = <SpacesScreen />; break; // TODO: root the tree at route.spaceId
+    case "prs": screen = <PrsScreen />; break;
+    case "search": screen = <SearchScreen />; break;
+    case "space": screen = <SpaceScreen key={`${route.machineId}/${route.spaceId}`} machineId={route.machineId} spaceId={route.spaceId} />; break;
+    case "arrange": screen = <ArrangeScreen />; break;
+    case "chat": screen = <ChatScreen key={`${route.machineId}/${route.id}`} machineId={route.machineId} id={route.id} />; break;
+    case "new-space": screen = <NewSpaceScreen />; break;
     case "new": screen = <NewAgentScreen />; break;
     case "machines": screen = <MachinesScreen />; break;
     case "add-machine": screen = <AddMachineScreen />; break;
@@ -67,10 +83,17 @@ function Screens({ createView }: { createView: ViewFactory }) {
     <>
       {screen}
       {isTopLevel(route) && !toWelcome ? <TabBar route={route} /> : null}
+      {isTopLevel(route) && !toWelcome ? <MachineChip /> : null}
       {isTopLevel(route) || toWelcome || route.name === "welcome" || route.name === "settings" ? <InfoButton /> : null}
       {demo && (isTopLevel(route) || route.name === "welcome" || route.name === "pair" || route.name === "settings") ? <div class="demo-ribbon">DEMO</div> : null}
     </>
   );
+}
+
+/** The top of the sheet stack (design D9). */
+function SheetHost() {
+  const stack = sheets.value;
+  return stack.length ? <>{stack[stack.length - 1]}</> : null;
 }
 
 /**

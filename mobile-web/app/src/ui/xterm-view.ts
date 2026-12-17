@@ -3,18 +3,7 @@ import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import "@xterm/xterm/css/xterm.css";
 import type { TermView } from "./terminal-controller";
-
-export const TERMINAL_THEME = {
-  background: "#0A0D12",
-  foreground: "#E6EDF3",
-  cursor: "#58A6FF",
-  cursorAccent: "#0A0D12",
-  selectionBackground: "#264F78",
-  black: "#0E1116", red: "#F85149", green: "#3FB950", yellow: "#D29922",
-  blue: "#58A6FF", magenta: "#BC8CFF", cyan: "#39C5CF", white: "#C9D1D9",
-  brightBlack: "#6E7681", brightRed: "#FF7B72", brightGreen: "#56D364", brightYellow: "#E3B341",
-  brightBlue: "#79C0FF", brightMagenta: "#D2A8FF", brightCyan: "#56D4DD", brightWhite: "#F0F6FC",
-};
+import { XTERM_THEME } from "./theme";
 
 export interface XtermView extends TermView {
   term: Terminal;
@@ -30,7 +19,7 @@ export function createXtermView(parent: HTMLElement): XtermView {
     fontSize: 13,
     lineHeight: 1.15,
     scrollback: 5000,
-    theme: TERMINAL_THEME,
+    theme: XTERM_THEME,
     cursorBlink: false,
     allowProposedApi: false,
     convertEol: false,

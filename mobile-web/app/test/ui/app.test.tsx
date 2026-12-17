@@ -125,3 +125,33 @@ describe("spaces with forwarded terminals", () => {
     expect(link.querySelector(".mark")!.classList.contains("needs-you")).toBe(true);
   });
 });
+
+describe("the five-slot shell", () => {
+  it("shows Inbox, Spaces, +, Pull requests and Search with a needs-you badge; + opens a sheet and keeps the route", async () => {
+    const machines = { "host:studio": { terminals: [agentRecord("t1", "blocked", { turn: 1 }), agentRecord("t2", "blocked", { turn: 1 }), agentRecord("t3", "working", { turn: 1 })] } };
+    const e = await app("#/", machines, [studio]);
+    await until(() => !!$(e.root, ".tabbar .badge"), "badge");
+    const items = [...$(e.root, ".tabbar")!.children].map((c) => c.textContent!.replace(/\d+$/, "").trim());
+    expect(items).toEqual(["Inbox", "Spaces", "", "Pull requests", "Search"]);
+    expect($(e.root, ".tabbar .badge")!.textContent).toBe("2");
+    expect($(e.root, ".machine-chip")!.textContent).toBe("studio");
+    const hash = location.hash;
+    await act(() => { ($(e.root, ".tabbar .plus") as HTMLElement).click(); });
+    expect($(e.root, ".sheet")!.textContent).toContain("New agent in an open space");
+    expect(location.hash).toBe(hash);
+    await act(() => { ($$(e.root, ".sheet .menu-item")[1] as HTMLElement).click(); });
+    expect(location.hash).toBe("#/machines/add");
+    expect($(e.root, ".sheet")).toBeNull();
+  });
+
+  it("Pull requests and Search are wired; Machines is pushed with a back button and no tab bar", async () => {
+    const e = await app("#/prs", { lab: {} }, [config("lab")]);
+    expect($(e.root, ".screen-title")!.textContent).toBe("Pull requests");
+    expect($(e.root, ".tabbar a.active")!.textContent).toContain("Pull requests");
+    await act(() => { location.hash = "#/search"; window.dispatchEvent(new HashChangeEvent("hashchange")); });
+    expect($(e.root, ".screen-title")!.textContent).toBe("Search");
+    await act(() => { location.hash = "#/machines"; window.dispatchEvent(new HashChangeEvent("hashchange")); });
+    expect($(e.root, ".tabbar")).toBeNull();
+    expect($(e.root, ".back")!.getAttribute("href")).toBe("#/");
+  });
+});

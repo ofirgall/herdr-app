@@ -56,7 +56,10 @@ export function MachinesScreen() {
   };
   const pull = usePullToRefresh(() => void refresh(), !!rec);
   return (
-    <div class="screen with-tabs">
+    <div class="screen">
+      <div class="topbar">
+        <a class="back" href={hrefOf({ name: "agents" })} aria-label="Back">{Icon.back()}</a>
+      </div>
       <div class="title-row">
         <h1 class="screen-title">Machines</h1>
         {rec ? (
@@ -95,6 +98,8 @@ export function MachinesScreen() {
   );
 }
 
+const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
+
 function MachineRow({ session }: { session: MachineSession }) {
   const { store, problems, clipboard, deviceKey } = useServices();
   const [forget, setForget] = useState(false);
@@ -104,6 +109,10 @@ function MachineRow({ session }: { session: MachineSession }) {
   const label = machineLabel(status, version, problems.value[c.id]);
   const { text, tone } = label;
   const changed = label.hostKeyChanged;
+  const own = session.state.rows.filter((r) => !r.origin);
+  const blockedN = own.filter((r) => r.group === "needs-you").length;
+  const spacesN = session.state.layout.spaces.filter((s) => !s.machine).length;
+  const counts = `${plural(spacesN, "space")} · ${plural(own.length, "agent")}${blockedN ? ` · ${blockedN} blocked` : ""}`;
   const notAuthorized = !!label.keyNotAuthorized;
   const copyKey = async () => {
     const key = await deviceKey();
@@ -118,6 +127,7 @@ function MachineRow({ session }: { session: MachineSession }) {
           <div class="name">{c.name}{c.source === "host" ? <span class="from">{c.name === c.hostComputer ? "Your computer" : `From ${c.hostComputer ?? "your computer"}`}</span> : null}</div>
           <div class={`status ${tone === "bad" || tone === "err" ? "bad" : ""}`}>{text}</div>
           <div class="detail">{c.user}@{c.host}{c.port !== 22 ? `:${c.port}` : ""}</div>
+          <div class="detail counts">{counts}</div>
           {c.note ? <div class="detail note-line">{c.note}</div> : null}
         </div>
         {status.kind === "unreachable" && !changed ? <button class="btn small" onClick={() => session.retry()}>Retry</button> : null}

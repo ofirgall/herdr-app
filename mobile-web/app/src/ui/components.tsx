@@ -1,6 +1,11 @@
 import type { ComponentChildren } from "preact";
 import type { Group, MachineSession } from "../core";
+import { useEffect, useRef } from "preact/hooks";
+import { useSubscription } from "./hooks";
 import { hrefOf, type Route } from "./route";
+import { useSand } from "./anim";
+import { openNewSheet } from "./sheets/NewSheet";
+import { dismissToast, toast, toasts, type ToastItem } from "./toasts";
 import { machineLabel } from "./machine-status";
 import { useServices } from "./services";
 
@@ -28,40 +33,143 @@ export const Icon = {
   globe: () => svg(<><circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3c2.5 2.7 3.8 5.7 3.8 9s-1.3 6.3-3.8 9c-2.5-2.7-3.8-5.7-3.8-9S9.5 5.7 12 3z" /></>, { class: "globe" }),
   external: () => svg(<><path d="M14 4h6v6M20 4l-9 9" /><path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" /></>),
   copy: () => svg(<><rect x="9" y="9" width="11" height="11" rx="2" /><path d="M5 15V5a1 1 0 0 1 1-1h10" /></>),
+  pr: () => svg(<><circle cx="6" cy="6" r="2.4" /><circle cx="6" cy="18" r="2.4" /><circle cx="18" cy="18" r="2.4" /><path d="M6 8.4v7.2M18 15.6V10a3 3 0 0 0-3-3h-3.5M14 4l-2.5 3L14 10" /></>),
+  search: () => svg(<><circle cx="11" cy="11" r="7" /><path d="M20 20l-4-4" /></>),
   bell: () => svg(<><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9" /><path d="M13.7 21a2 2 0 0 1-3.4 0" /></>),
 };
 
-/** Needs-you, working, done, idle; or a plain terminal (no status word). */
-export function StatusMark({ group }: { group: Group | "plain" }) {
+const checkCircle = (filled: boolean) => (
+  <svg viewBox="0 0 24 24" aria-hidden="true">
+    <circle cx="12" cy="12" r="9.5" fill={filled ? "currentColor" : "none"} stroke="currentColor" stroke-width="2" />
+    <path d="M7.6 12.4l3 3 5.8-6.4" fill="none" stroke={filled ? "var(--bg)" : "currentColor"} stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />
+  </svg>
+);
+
+/**
+ * Status by shape (ux-spec 8.3): sand for working, a pulsing dot for needs-you, a filled check for
+ * done, a hollow check for idle, `›_` for a plain terminal. `seed` offsets the sand frame.
+ */
+export function StatusMark({ group, seed }: { group: Group | "plain"; seed?: string }) {
   const label = group === "plain" ? "terminal" : group === "needs-you" ? "needs you" : group;
+  const sand = useSand(seed);
   return (
     <span class={`mark ${group}`} role="img" aria-label={label}>
-      {group === "done" ? Icon.check() : null}
+      {group === "working" ? sand : group === "needs-you" ? <span class="pulse" /> : group === "done" ? checkCircle(true) : group === "idle" ? checkCircle(false) : "›_"}
     </span>
   );
 }
 
 export function TabBar({ route }: { route: Route }) {
-  const item = (r: Route, label: string, icon: () => any, cls = "") => (
-    <a href={hrefOf(r)} class={`${route.name === r.name ? "active" : ""} ${cls}`} aria-current={route.name === r.name ? "page" : undefined}>
+  const { machines } = useServices();
+  useSubscription(machines);
+  const blocked = machines.inbox().filter((r) => r.group === "needs-you").length;
+  const item = (r: Route, label: string, icon: () => any, on: boolean, badge = 0) => (
+    <a href={hrefOf(r)} class={on ? "active" : ""} aria-current={on ? "page" : undefined}>
       {icon()}
       <span>{label}</span>
+      {badge > 0 ? <b class="badge" aria-label={`${badge} need you`}>{badge}</b> : null}
     </a>
   );
+  const n = route.name;
   return (
     <nav class="tabbar" aria-label="Main">
-      {item({ name: "agents" }, "Agents", Icon.agents)}
-      {item({ name: "spaces" }, "Spaces", Icon.spaces)}
-      {item({ name: "machines" }, "Machines", Icon.machines)}
-      {item({ name: "new" }, "New", Icon.plus, "new")}
+      {item({ name: "agents" }, "Inbox", Icon.agents, n === "agents", blocked)}
+      {item({ name: "spaces" }, "Spaces", Icon.spaces, n === "spaces")}
+      <button class="plus" aria-label="New" onClick={() => openNewSheet()}><span class="plus-disc">{Icon.plus()}</span></button>
+      {item({ name: "prs" }, "Pull requests", Icon.pr, n === "prs")}
+      {item({ name: "search" }, "Search", Icon.search, n === "search")}
     </nav>
   );
 }
 
+/** Connection state of every machine in one chip; opens Machines. */
+export function MachineChip() {
+  const { machines } = useServices();
+  useSubscription(machines);
+  const list = machines.list();
+  const kinds = list.map((s) => s.state.status.kind);
+  const tone = !list.length ? "" : kinds.some((k) => k !== "connected" && k !== "connecting") ? "bad" : kinds.some((k) => k === "connecting") ? "warn" : "ok";
+  const text = list.length === 1 ? list[0]!.config.name : list.length ? `${list.length} machines` : "No machines";
+  return (
+    <a class="machine-chip" href={hrefOf({ name: "machines" })} aria-label={`${text}, machines`}>
+      <span class={`chip-dot ${tone}`} data-tone={tone} />
+      <span class="name">{text}</span>
+    </a>
+  );
+}
+
+/** A bottom sheet: grabber, scrolls inside, closes on scrim tap, Escape or a pull of the grabber (design D9). */
 export function Sheet({ children, onClose, label }: { children: ComponentChildren; onClose?: () => void; label: string }) {
+  const el = useRef<HTMLDivElement>(null);
+  const close = useRef(onClose);
+  close.current = onClose;
+  useEffect(() => {
+    const before = document.activeElement as HTMLElement | null;
+    el.current?.focus();
+    const key = (e: KeyboardEvent) => { if (e.key === "Escape") close.current?.(); };
+    document.addEventListener("keydown", key);
+    return () => {
+      document.removeEventListener("keydown", key);
+      if (before && document.contains(before)) before.focus();
+    };
+  }, []);
+  const drag = useRef<{ y: number; dy: number } | null>(null);
+  const move = (dy: number) => { if (el.current) el.current.style.transform = dy > 0 ? `translateY(${dy}px)` : ""; };
+  const grabber = {
+    onPointerDown: (e: PointerEvent) => {
+      drag.current = { y: e.clientY, dy: 0 };
+      try { (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId); } catch { /* not capturable */ }
+    },
+    onPointerMove: (e: PointerEvent) => {
+      if (!drag.current) return;
+      drag.current.dy = e.clientY - drag.current.y;
+      move(drag.current.dy);
+    },
+    onPointerUp: () => {
+      const d = drag.current;
+      drag.current = null;
+      if (d && d.dy > SHEET_DRAG_PX) close.current?.(); else move(0);
+    },
+    onPointerCancel: () => { drag.current = null; move(0); },
+  };
   return (
     <div class="scrim" onClick={(e) => { if (e.target === e.currentTarget) onClose?.(); }}>
-      <div class="sheet" role="dialog" aria-modal="true" aria-label={label}>{children}</div>
+      <div class="sheet" role="dialog" aria-modal="true" aria-label={label} tabIndex={-1} ref={el}>
+        <div class="grabber" data-testid="grabber" {...grabber} />
+        {children}
+      </div>
+    </div>
+  );
+}
+
+/** Pull the grabber down this far (px) to close a sheet. */
+export const SHEET_DRAG_PX = 80;
+
+/** A value that copies on tap and toasts "Copied". */
+export function Copyable({ value, label }: { value: string; label?: string }) {
+  const { clipboard } = useServices();
+  return (
+    <button class="copyable" aria-label={`Copy ${label ?? value}`} onClick={() => { void clipboard.writeText(value).then(() => toast("Copied")); }}>
+      <span class="label">{label ?? value}</span>
+      {Icon.copy()}
+    </button>
+  );
+}
+
+/** Where toasts show: normal ones politely, errors assertively until dismissed. */
+export function Toasts() {
+  const list = toasts.value;
+  const row = (t: ToastItem) => (
+    <div class={`toast ${t.error ? "error" : ""}`} key={t.id}>
+      <span class="text">{t.text}</span>
+      {t.action ? <button onClick={() => { t.action!.run(); dismissToast(t.id); }}>{t.action.label}</button> : null}
+      {t.error ? <button aria-label="Dismiss" onClick={() => dismissToast(t.id)}>✕</button> : null}
+    </div>
+  );
+  return (
+    <div class="toasts">
+      <div aria-live="polite" role="status" class="toast-region">{list.filter((t) => !t.error).map(row)}</div>
+      <div aria-live="assertive" role="alert" class="toast-region">{list.filter((t) => t.error).map(row)}</div>
     </div>
   );
 }

@@ -142,3 +142,31 @@ describe("machines", () => {
     expect(byText(nokey, "button", "Copy public key")).not.toBeNull();
   });
 });
+
+describe("machine counts", () => {
+  it("shows spaces, agents and blocked, omitting blocked at zero", async () => {
+    const doc = { spaces: [
+      { id: "s1", name: "api", folder: "/a", tabs: [] }, { id: "s2", name: "web", folder: "/w", tabs: [] },
+    ] };
+    const rec = (a: string, st: string) => ({ address: a, state: "live", title: "", status: { state: st, app: "claude" }, turn: 1, cwd: "/a", labels: {} });
+    const env = makeServices({
+      mbp: { terminals: [rec("t1", "blocked"), rec("t2", "working")], doc },
+      nas: { terminals: [rec("t1", "working")] },
+    });
+    await until(() => env.services.machines.list().every((x) => x.state.status.kind === "connected" && x.state.epoch > 0), "connected");
+    await until(() => env.services.machines.get("mbp")!.state.layout.spaces.length === 2, "layout");
+    const m = await mount(env.services, <MachinesScreen />);
+    cleanup.push(m.unmount, () => env.services.machines.dispose());
+    const counts = (name: string) => $(m.root, `[aria-label=${name}] .counts`)?.textContent;
+    await until(() => !!counts("mbp") && counts("mbp") === "2 spaces · 2 agents · 1 blocked", `counts ${counts("mbp")}`);
+    expect(counts("nas")).toBe("0 spaces · 1 agent");
+  });
+
+  it("has a back button instead of a tab bar", async () => {
+    const env = makeServices({ lab: {} });
+    const m = await mount(env.services, <MachinesScreen />);
+    cleanup.push(m.unmount, () => env.services.machines.dispose());
+    expect($(m.root, ".back")!.getAttribute("href")).toBe("#/");
+    expect($(m.root, ".with-tabs")).toBeNull();
+  });
+});
