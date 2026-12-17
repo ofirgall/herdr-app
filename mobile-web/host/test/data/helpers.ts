@@ -33,6 +33,7 @@ import { Host } from "../../src/host.ts";
 import { createPairing, type Pairing } from "../../src/pairing/pair.ts";
 import { startData, type DataHandle, type DataOptions } from "../../src/data/index.ts";
 import type { CommandRunner, RunResult } from "../../src/runner.ts";
+import type { SpawnFn } from "../../src/spawn-transport.ts";
 import { State } from "../../src/state.ts";
 import { emptyMachine, fakeRunner, makeDist, tmpDir, tmpHome } from "../helpers.ts";
 import { fakeSsh } from "../pairing/helpers.ts";
@@ -138,6 +139,8 @@ export interface DataHostOptions extends DataOptions {
   scripts?: Record<string, Script>;
   runner?: CommandRunner | Record<string, Partial<RunResult> | string>;
   env?: NodeJS.ProcessEnv;
+  /** The host's `spawn` (the bridge to a remote machine's port). */
+  spawn?: SpawnFn;
 }
 
 export interface DataHostHarness {
@@ -177,6 +180,7 @@ export async function dataHost(opts: DataHostOptions = {}): Promise<DataHostHarn
     env: { HOME: home, PATH: process.env.PATH, ...(opts.env ?? {}) },
     runner: async (cmd, args, o) => (cmd === "ssh-keygen" ? ssh.runner(cmd, args, o) : runner(cmd, args, o)),
     coreTransport: core.connect,
+    ...(opts.spawn ? { spawn: opts.spawn } : {}),
     modules: [
       (h) => { pairing = createPairing(h, { listCore: async () => ({ machines: [] }), hostname: "testbox.local", username: "tester" }); },
       async (h) => { data = await startData(h, { machineName: "testbox", ...opts }); },

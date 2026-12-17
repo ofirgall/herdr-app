@@ -1,4 +1,4 @@
-import type { IncomingHttpHeaders, IncomingMessage } from "node:http";
+import type { IncomingHttpHeaders, IncomingMessage, ServerResponse } from "node:http";
 
 /** A paired phone, as pairing's `authenticateDevice` returns it. Pairing may add fields. */
 export interface Device {
@@ -57,12 +57,20 @@ export interface StreamSink {
  */
 export type StreamHandler = (req: ApiRequest, sink: StreamSink) => (() => void) | Promise<() => void>;
 
+/**
+ * A route that writes its own response (a pass-through: any status, headers and a streamed body).
+ * It runs after auth, with the JSON body parsed as for `add`. A thrown `HttpError` before the first
+ * byte is answered as JSON; after that the handler owns the response.
+ */
+export type RawHandler = (req: ApiRequest, res: ServerResponse) => void | Promise<void>;
+
 interface Route {
   method: string;
   matcher: (path: string) => Record<string, string> | null;
   handler: ApiHandler;
   auth: Auth;
   stream?: StreamHandler;
+  raw?: RawHandler;
 }
 
 function compile(pattern: string | RegExp): Route["matcher"] {
@@ -114,6 +122,11 @@ export class Router {
    */
   addStream(path: string | RegExp, handler: StreamHandler): void {
     this.routes.push({ method: "GET", matcher: compile(path), handler: () => undefined, auth: "device", stream: handler });
+  }
+
+  /** Like `add` with `auth: "device"`, for a handler that writes the response itself. */
+  addRaw(method: string, path: string | RegExp, handler: RawHandler): void {
+    this.routes.push({ method: method.toUpperCase(), matcher: compile(path), handler: () => undefined, auth: "device", raw: handler });
   }
 
   match(method: string, path: string): Match {

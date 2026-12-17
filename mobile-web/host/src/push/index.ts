@@ -10,6 +10,7 @@ import { addPushRoutes } from "./routes.ts";
 import { Sender, endpointTail, shortAgent, type PushPayload, type SendResult } from "./send.ts";
 import { PushStore } from "./store.ts";
 import { onDeviceRevoked } from "../pairing/pair";
+import { mdpOf } from "../mdp/index.ts";
 
 export interface PushTestResult extends SendResult { line: string }
 
@@ -34,6 +35,8 @@ export const pushModule: HostModule = (host: Host) => {
       return typeof a === "number" && a >= 0 ? a : DEFAULT_AWAY_MS;
     },
     idleMs: idleReader(host.runner),
+    // The viewer module starts after this one: look it up at each push.
+    conversation: (address) => mdpOf(host)?.conversations.of(address),
     log: host.log,
   });
 

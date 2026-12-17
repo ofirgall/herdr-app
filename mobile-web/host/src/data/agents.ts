@@ -16,6 +16,7 @@ import { statusWord, type TerminalRecord } from "../../../app/src/core";
 import { forksFile, reader as readerModel, shells as shellsModel, subagents as subModel } from "./conventions.ts";
 import type { DataContext } from "./features.ts";
 import { makeLineage, type Lineage } from "./lineage.ts";
+import { factsOf } from "../mdp/facts.ts";
 import { LABEL, makePeeker, registerPeek, transcriptPath, type FsLike, type Peeker } from "./peek.ts";
 
 export interface AgentsOptions {
@@ -156,7 +157,7 @@ export class AgentTracker {
     clearTimeout(t.timer);
     t.watcher?.close();
     this.tracked.delete(t.address);
-    this.ctx.hub.publish("agent", t.key, undefined);
+    factsOf(this.ctx.host, this.ctx.hub).setBase(t.key, undefined);
   }
 
   /** Refresh `t` now, or once the throttle allows; requests during a run fold into one more run. */
@@ -214,7 +215,7 @@ export class AgentTracker {
       running: { subagents: t.subagents.filter((s) => s.state === "running").length, shells: t.shells.filter((s) => s.state === "running").length },
       lineage: counts,
     };
-    if (this.tracked.get(t.address) === t) this.ctx.hub.publish("agent", t.key, summary);
+    if (this.tracked.get(t.address) === t) factsOf(this.ctx.host, this.ctx.hub).setBase(t.key, summary);
   }
 
   /**

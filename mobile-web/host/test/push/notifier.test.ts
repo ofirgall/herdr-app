@@ -315,3 +315,70 @@ describe("away from the computer", () => {
     expect(sent).toHaveLength(0);
   });
 });
+
+describe("conversations and asks (the viewer module)", () => {
+  type Info = ReturnType<NonNullable<ConstructorParameters<typeof Notifier>[0]["conversation"]>>;
+  const withConv = (info: Info) => ({ conversation: () => info });
+
+  async function blocked(info: Info | undefined, prefs: Record<string, object> = { phone: { finished: true } }) {
+    const core = new ScriptedCore([agentRecord("t1", "working", { title: "last line", turn: 1 })]);
+    setup(core, prefs, info === undefined ? {} : withConv(info));
+    core.status("t1", "blocked");
+    await wait(10_500);
+    return sent.at(-1)!;
+  }
+
+  it("a question push says the question and opens the conversation with its form", async () => {
+    const p = await blocked({ conversation: { available: true }, ask: { id: "toolu_1", summary: "Which auth method?" } });
+    expect(p.payload).toMatchObject({ b: "Which auth method?", u: "/#/c/mac/t1?ask=toolu_1", tag: "mac/t1" });
+  });
+
+  it("a Claude agent with a conversation and no open ask opens the conversation", async () => {
+    const p = await blocked({ conversation: { available: true } });
+    expect(p.payload.u).toBe("/#/c/mac/t1");
+    expect(p.payload.b).toBe("last line");
+  });
+
+  it("an agent without a conversation, or with no viewer module, opens its terminal", async () => {
+    expect((await blocked({ conversation: { available: false } })).payload.u).toBe("/#/t/mac/t1");
+    sent.length = 0; notifiers.splice(0).forEach((n) => n.stop());
+    expect((await blocked(undefined)).payload.u).toBe("/#/t/mac/t1");
+    sent.length = 0; notifiers.splice(0).forEach((n) => n.stop());
+    expect((await blocked(undefined)).payload.b).toBe("last line");
+  });
+
+  it("an ask without a conversation still gives its summary as the body, and the terminal as the screen", async () => {
+    const p = await blocked({ conversation: { available: false }, ask: { id: "x", summary: "Plan ready for review" } });
+    expect(p.payload).toMatchObject({ b: "Plan ready for review", u: "/#/t/mac/t1" });
+  });
+
+  it("long summaries are cut to 120 characters", async () => {
+    const p = await blocked({ conversation: { available: true }, ask: { id: "x", summary: "q".repeat(300) } });
+    expect(p.payload.b.length).toBeLessThanOrEqual(120);
+  });
+
+  it("Hide agent text carries no question, program or folder; the URL still opens the right screen", async () => {
+    const p = await blocked({ conversation: { available: true }, ask: { id: "toolu_1", summary: "Which secret auth method?" } }, { phone: { hideText: true } });
+    expect(p.payload).toEqual({ t: "An agent needs you", b: "", u: "/#/c/mac/t1?ask=toolu_1", tag: "mac/t1", n: 1 });
+    expect(JSON.stringify(p.payload)).not.toMatch(/secret|claude|proj/);
+  });
+
+  it("a finished push opens the conversation too (never with an ask), and keeps its tag", async () => {
+    const core = new ScriptedCore([agentRecord("t1", "working", { turn: 1 })]);
+    setup(core, { phone: { finished: true, needsYou: false } }, withConv({ conversation: { available: true }, ask: { id: "x", summary: "stale" } }));
+    core.status("t1", "idle");
+    core.turn("t1", 2);
+    await wait(10_500);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]!.payload).toMatchObject({ u: "/#/c/mac/t1", tag: "mac/t1" });
+    expect(sent[0]!.payload.b).not.toBe("stale");
+  });
+
+  it("a remote agent's address keeps its prefix in the URL", async () => {
+    const core = new ScriptedCore([agentRecord("devbox/t2", "working", { turn: 1 })]);
+    setup(core, { phone: {} }, withConv({ conversation: { available: true }, ask: { id: "a", summary: "ok?" } }));
+    core.status("devbox/t2", "blocked");
+    await wait(10_500);
+    expect(sent[0]!.payload).toMatchObject({ u: "/#/c/mac/devbox%2Ft2?ask=a", tag: "devbox/t2" });
+  });
+});

@@ -20,8 +20,10 @@ import { createsFeature } from "./actions/creates.ts";
 import { newSpaceFeature } from "./actions/new-space.ts";
 import { resumeFeature } from "./actions/resume.ts";
 import { jobPushFeature } from "../push/jobs.ts";
+import { mdpFeature } from "../mdp/index.ts";
+import type { MdpLinks } from "../mdp/link.ts";
 import type { Host } from "../host.ts";
-import type { ApiHandler } from "../router.ts";
+import type { ApiHandler, RawHandler } from "../router.ts";
 import type { Activation } from "./activation.ts";
 import type { ExecSeam } from "./exec.ts";
 import type { DataHub } from "./hub.ts";
@@ -36,6 +38,10 @@ export interface DataContext {
   tools: DataTools;
   /** A device-authenticated route (fail closed). */
   addRoute(method: string, path: string | RegExp, handler: ApiHandler): void;
+  /** A device-authenticated route that writes its own response (a pass-through). */
+  addRawRoute(method: string, path: string | RegExp, handler: RawHandler): void;
+  /** The viewer daemon links of every machine (mdp/link.ts). */
+  mdp: MdpLinks;
   /** Declares an action this host serves; the snapshot's `actions` is exactly these, in order. */
   addAction(name: string): void;
   /** Runs when the first event stream opens (trackers start). Runs at once if a stream is already open. */
@@ -62,4 +68,5 @@ export const features: DataFeature[] = [
   forkFeature,
   resumeFeature,
   watchFeature,
+  mdpFeature,
 ];

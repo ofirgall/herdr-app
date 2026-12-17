@@ -67,6 +67,7 @@ is not running. `stop` and `devices` work either way. `--port N` overrides the p
 | `HERDR_MOBILE_WEB_PORT` | The https port of the web origin on the tailnet (what `--web-port` sets). Default `8444`. |
 | `HERDR_MOBILE_WEB_LISTEN_PORT` | The local port of the web listener (127.0.0.1 only). Default: the app port + 1, `8078`. |
 | `HERDR_MOBILE_DIST` | The built app to serve. Default `../app/dist`. |
+| `HERDR_MOBILE_MDP_RUN_DIR` | Run `mdp daemon --ensure --run-dir <dir>` for this computer's viewer daemon (a scratch daemon for live checks). Default: `mdp`'s own run folder. |
 | `HERDR_MOBILE_HC` | The `hc` binary. Default: `hc` on `PATH`, else `~/.local/bin/hc`. Point it at a path that does not exist to be sure nothing reaches a real core (tests do). |
 
 `HOME` decides where `authorized_keys` is written. The service carries these
@@ -205,13 +206,26 @@ pages on `localhost` and pages on other addresses are not proxied.
 - Revoking removes the token, the subscriptions and the keys it added. Tokens
   and pairing codes are never logged.
 
+## Conversations
+
+Each machine's Claude viewer daemon (`mdp daemon --ensure`, on this computer or through the core's `machine.exec`)
+is proxied under `/api/mdp/:machine/:address/<path>`: the session data routes only, with the daemon's token added
+here, writes keyed by the header `X-Request-Id`. The routes, the snapshot's `conversation` and `asks` fields and the
+`mdp` tool state are in [../README.md](../README.md) ("Conversations (the viewer daemon)"). The code is `src/mdp/`:
+`link.ts` (discovery, backoff), `client.ts` (the tunnel and HTTP client), `proxy.ts` (the routes), `conversation.ts`
+and `asks.ts` (what the hub says per agent), `facts.ts` (the merge with the transcript tracker). A machine is only
+asked once one of its agents is a Claude agent with a session; `mdp` missing or a daemon that can't be reached
+leaves that machine's agents opening as terminals.
+
 ## Notifications
 
 On by default per device: **Needs you** (an agent is blocked and stays blocked
 for the grace period, 10 s, and nobody has seen it). Off by default: **Finished**
 (a turn ended that no one has seen, `herdr.seen`). One push per blocked episode;
 answering within the grace period sends nothing. Tapping a notification opens
-that agent in the app. Phones turn them on in the app's Settings (on iOS the app
+that agent in the app: on its conversation (with the open ask's form for a question) when it is a Claude agent whose
+conversation is available, else on its terminal. A needs-you push for an open ask says the ask's summary instead of
+the agent's last line. Phones turn them on in the app's Settings (on iOS the app
 must be added to the Home Screen first).
 
 While someone is using this computer, a due push waits: it goes out once the
@@ -226,6 +240,9 @@ out as before.
 ```sh
 cd mobile-web/host && npm test          # unit tests and test/e2e/host-walkthrough.test.ts
 ```
+
+`test/mdp/` covers the viewer proxy against a stub daemon (discovery and backoff, the tunnel through a fake `ssh`,
+the allow-list, request ids, streaming, asks and their choices, the conversation reasons); nothing starts a real `mdp`.
 
 `test/web/` covers the web origin (streaming, WebSocket, headers, tickets, revoke, remote machines through a fake
 `ssh` that runs the bridge locally); `test/e2e/web-walkthrough.test.ts` pairs a fake phone and opens a web pane.

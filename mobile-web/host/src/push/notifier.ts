@@ -29,6 +29,11 @@ export interface NotifierOptions {
   awayMs?: () => number;
   /** This computer's input idle time in ms, or null when unknown (then pushes go out as usual). */
   idleMs?: () => Promise<number | null>;
+  /**
+   * What the viewer module knows of an agent (by core address): whether its conversation is available, and its oldest
+   * open ask. Absent (no viewer module) or undefined: the agent opens its Terminal screen and the body is its last line.
+   */
+  conversation?: (address: string) => { conversation: { available: boolean }; ask?: { id: string; summary: string } } | undefined;
   log?: (line: string) => void;
 }
 
@@ -270,13 +275,17 @@ export class Notifier {
   /** The payload for one device (its hide-text choice and badge). */
   private payload(kind: "needs-you" | "finished", key: string, t: TerminalRecord, place: string, prefs: Prefs, n: number): PushPayload {
     const verb = kind === "needs-you" ? "needs you" : "finished";
-    const u = `/#/t/${encodeURIComponent(this.o.machineName())}/${encodeURIComponent(t.address)}`;
+    // A Claude agent with a conversation opens on it (with the open ask's form for a question); any other on its terminal.
+    const info = this.o.conversation?.(t.address);
+    const where = `${encodeURIComponent(this.o.machineName())}/${encodeURIComponent(t.address)}`;
+    const ask = kind === "needs-you" ? info?.ask : undefined;
+    const u = info?.conversation.available ? `/#/c/${where}${ask ? `?ask=${encodeURIComponent(ask.id)}` : ""}` : `/#/t/${where}`;
     if (prefs.hideText) return { t: kind === "needs-you" ? "An agent needs you" : "An agent finished", b: "", u, tag: key, n };
     const program = programOf(t) || "agent";
     const message = typeof t.status?.message === "string" ? t.status.message : "";
     return {
       t: `${program}${place ? ` · ${place}` : ""} ${verb}`,
-      b: truncate(message || t.title || ""),
+      b: truncate(ask?.summary || message || t.title || ""),
       u,
       tag: key,
       n,

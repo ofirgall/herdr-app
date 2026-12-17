@@ -18,8 +18,9 @@ export interface ToolFact {
   minimum?: string;
 }
 
-export interface Tools { ez: ToolFact; fr: ToolFact; gh: ToolFact; git: ToolFact }
-export interface MachineTool { reachable: boolean; fr: ToolFact | null }
+/** `mdp` (the viewer daemon) is absent in a host build without the conversation module. */
+export interface Tools { ez: ToolFact; fr: ToolFact; gh: ToolFact; git: ToolFact; mdp?: ToolFact }
+export interface MachineTool { reachable: boolean; fr: ToolFact | null; mdp?: ToolFact | null }
 export interface ToolsSnapshot { tools: Tools; machineTools: Record<string, MachineTool> }
 
 /** `git worktree list --porcelain` needs 2.7. */
@@ -42,6 +43,8 @@ export interface ToolsDeps {
   now?: () => number;
   /** The login shell's PATH is tried for gh and git when the plain name is not found. Default `$SHELL`, else `sh`. */
   shell?: string;
+  /** The viewer daemon links: `mdp` is reported for this computer and every connected machine. */
+  mdp?: { fact(machine: string): Promise<ToolFact> };
 }
 
 export interface DataTools {
@@ -103,15 +106,18 @@ export function makeDataTools(deps: ToolsDeps): DataTools {
   }
 
   async function snapshot(): Promise<ToolsSnapshot> {
-    const tools = await local();
-    const machineTools: Record<string, MachineTool> = { [seam.thisMachine]: { reachable: true, fr: tools.fr } };
+    const base = await local();
+    const mdpHere = deps.mdp ? await deps.mdp.fact(seam.thisMachine) : undefined;
+    const tools: Tools = { ...base, ...(mdpHere ? { mdp: mdpHere } : {}) };
+    const machineTools: Record<string, MachineTool> = { [seam.thisMachine]: { reachable: true, fr: tools.fr, ...(mdpHere ? { mdp: mdpHere } : {}) } };
     const remotes = (await seam.machines()).filter((m) => m.name !== seam.thisMachine);
     await Promise.all(remotes.map(async (m) => {
-      if (m.state !== "connected") return void (machineTools[m.name] = { reachable: false, fr: null });
+      if (m.state !== "connected") return void (machineTools[m.name] = { reachable: false, fr: null, ...(deps.mdp ? { mdp: null } : {}) });
+      const mdp = deps.mdp ? await deps.mdp.fact(m.name) : undefined;
       try {
-        machineTools[m.name] = { reachable: true, fr: toFact(await shared.get("fr", m.name)) };
+        machineTools[m.name] = { reachable: true, fr: toFact(await shared.get("fr", m.name)), ...(mdp ? { mdp } : {}) };
       } catch (e) {
-        machineTools[m.name] = { reachable: true, fr: { ok: false, state: "broken", reason: (e as Error).message } };
+        machineTools[m.name] = { reachable: true, fr: { ok: false, state: "broken", reason: (e as Error).message }, ...(mdp ? { mdp } : {}) };
       }
     }));
     return { tools, machineTools };

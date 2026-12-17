@@ -6,11 +6,12 @@
 import { thisMachineName } from "../machine-name.ts";
 import type { Host, HostModule } from "../host.ts";
 import { onDeviceRevoked } from "../pairing/pair.ts";
-import type { ApiHandler } from "../router.ts";
+import type { ApiHandler, RawHandler } from "../router.ts";
 import { Activation } from "./activation.ts";
 import { makeExec, type ExecSeam } from "./exec.ts";
 import { type DataContext, type DataFeature, features as defaultFeatures } from "./features.ts";
 import { DataHub } from "./hub.ts";
+import { MdpLinks } from "../mdp/link.ts";
 import { makeDataTools, type DataTools, TOOLS_TTL_MS } from "./tools.ts";
 
 export interface DataOptions {
@@ -39,7 +40,8 @@ export const dataOf = (host: Host): DataHandle | undefined => handles.get(host);
 export async function startData(host: Host, opts: DataOptions = {}): Promise<DataHandle> {
   const machine = opts.machineName ?? thisMachineName();
   const exec = makeExec({ runner: host.runner, core: host.core, thisMachine: machine, env: host.env, ...(opts.now ? { now: opts.now } : {}) });
-  const tools = makeDataTools({ seam: exec, ...(opts.home ? { home: opts.home } : host.env.HOME ? { home: host.env.HOME } : {}), ...(opts.now ? { now: opts.now } : {}) });
+  const mdp = new MdpLinks({ exec: exec.exec, thisMachine: machine, ...(host.env.HERDR_MOBILE_MDP_RUN_DIR ? { runDir: host.env.HERDR_MOBILE_MDP_RUN_DIR } : {}), log: host.log, ...(opts.now ? { now: opts.now } : {}) });
+  const tools = makeDataTools({ seam: exec, mdp, ...(opts.home ? { home: opts.home } : host.env.HOME ? { home: host.env.HOME } : {}), ...(opts.now ? { now: opts.now } : {}) });
   const actions: string[] = [];
   const routes: string[] = [];
   const hub = new DataHub({ base: () => ({ machine, actions: [...actions] }), log: host.log });
@@ -49,9 +51,14 @@ export async function startData(host: Host, opts: DataOptions = {}): Promise<Dat
     host.http.router.add(method, path, handler, { auth: "device" });
     routes.push(`${method.toUpperCase()} ${path}`);
   };
+  const rawRoute = (method: string, path: string | RegExp, handler: RawHandler) => {
+    host.http.router.addRaw(method, path, handler);
+    routes.push(`${method.toUpperCase()} ${path}`);
+  };
   const ctx: DataContext = {
-    host, hub, exec, tools,
+    host, hub, exec, tools, mdp,
     addRoute: route,
+    addRawRoute: rawRoute,
     addAction: (name) => { if (!actions.includes(name)) actions.push(name); },
     onActivate: (fn) => activation.onActivate(fn),
     onDeactivate: (fn) => activation.onDeactivate(fn),

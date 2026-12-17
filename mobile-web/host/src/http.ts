@@ -178,13 +178,15 @@ export class Http {
       }
       if (m.route.stream) return await this.stream(req, res, url, m.route.stream, m.params, device!);
       const body = method === "GET" || method === "HEAD" ? undefined : await readJson(req, this.bodyLimit);
-      const out = await m.route.handler({
+      const apiReq = {
         method, path: url.pathname, params: m.params, query: url.searchParams, headers: req.headers,
         body, device, remoteAddress: req.socket.remoteAddress, raw: req,
-      } satisfies ApiRequest);
+      } satisfies ApiRequest;
+      if (m.route.raw) return await m.route.raw(apiReq, res);
+      const out = await m.route.handler(apiReq);
       send(res, out instanceof Reply ? out : new Reply(200, out));
     } catch (e) {
-      if (e instanceof HttpError) send(res, new Reply(e.status, { error: e.message }, e.headers));
+      if (e instanceof HttpError && !res.headersSent) send(res, new Reply(e.status, { error: e.message }, e.headers));
       else throw e;
     }
   }

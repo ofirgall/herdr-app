@@ -163,6 +163,10 @@ export const myFeature: DataFeature = (ctx) => {          // ctx: DataContext
   `machine.exec` stdout is base64 on the wire; the seam decodes it. Names from the shared model go through `data/conventions.ts`.
 - Streams: `router.addStream(path, (req, sink) => unsubscribe)`; `sink.send(event, data)`, `sink.close()`. `http.closeStreamsOf(deviceId)`
   ends a revoked device's streams (the data module hooks `onDeviceRevoked`).
+- `ctx.addRawRoute(method, path, (req, res) => ...)` (`router.addRaw`) is a device-authenticated route that writes its own response
+  (status, headers, a streamed body); the viewer proxy (`mdp/proxy.ts`) is the one user. `ctx.mdp` is the per-machine viewer daemon links.
+- The hub's `agent` fact has two writers, merged by `mdp/facts.ts` (`factsOf(host, hub)`): the transcript tracker (`setBase`) and the
+  conversation tracker (`setExtra`: `conversation`, `asks`). Publish agent facts through it, not with `hub.publish("agent", ...)`.
 - Tests: `test/data/helpers.ts` (`scriptedCore`, `dataHost`; the API is described at its top).
 
 ### CoreLink (`core-link.ts`)
