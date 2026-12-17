@@ -7,17 +7,31 @@
  *   404                                                    a machine this computer does not know
  * fr's index refresh is rate-limited per machine (once a minute). The last 500 rows returned are
  * kept in `chatsCache`, keyed by `fr.sessionKey(machine, id)`, for the preview and for resume.
+ *
+ * `GET /api/chats/recent?machine&days` is the Chats tab's feed (shared model `conversations.build`): every
+ * session whose last turn is within `days` days (default 14), nothing filtered, from the same runner,
+ * cache and once-a-minute refresh. It answers `{machine, days, sessions, total, lineage, repos, at}`:
+ * `lineage` is that machine's `claude-forks.tsv` text ("" when it has none), `repos` maps each session folder
+ * that exists to its git common dir (one `git` shell per batch, cached 5 minutes; folders git cannot answer
+ * for, such as gone worktrees, are left out so the model's path rule decides). Same 503/404 as the search.
  */
+import { posix } from "node:path";
+import { readFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { HttpError, reply } from "../router.ts";
 import type { ApiRequest } from "../router.ts";
 import { withMachine } from "./address.ts";
-import { fr, resume } from "./conventions.ts";
+import { forksFile, fr, resume } from "./conventions.ts";
 import type { DataFeature } from "./features.ts";
 
 export const CHATS_PER_PAGE = 150;
 export const CHATS_LRU = 500;
 export const REFRESH_MS = 60_000;
 export const FR_TIMEOUT_MS = 20_000;
+/** Recent window: days accepted by `/api/chats/recent`, and the most folders asked of git in one call. */
+export const RECENT_MAX_DAYS = 3650;
+export const REPOS_TTL_MS = 5 * 60_000;
+export const REPOS_MAX_FOLDERS = 400;
 /** Preview text and row snippet limits (characters). */
 export const PREVIEW_CHARS = 8000;
 export const SNIPPET_CHARS = 400;
@@ -171,5 +185,69 @@ export const chatsFeature: DataFeature = (ctx) => {
       title: row.title ?? null, agent: row.agent ?? null, account: row.account, directory: row.directory ?? null, at: row.at,
       turns, truncated,
     };
+  });
+
+  // ---- /api/chats/recent -------------------------------------------------------------------
+
+  const repoCache = new Map<string, { at: number; repo: string | null }>();
+
+  /** The git common dir of each folder (this machine's), one shell for the folders not cached. Folders git cannot answer for are null. */
+  async function reposOf(on: string | undefined, machine: string, folders: string[]): Promise<Record<string, string>> {
+    const now = Date.now();
+    const out: Record<string, string> = {};
+    const todo: string[] = [];
+    for (const f of folders) {
+      const hit = repoCache.get(`${machine}\0${f}`);
+      if (hit && now - hit.at < REPOS_TTL_MS) { if (hit.repo) out[f] = hit.repo; } else todo.push(f);
+    }
+    for (let i = 0; i < todo.length; i += 100) {
+      const batch = todo.slice(i, i + 100);
+      // One line per folder, empty when git has no answer (not a repo, folder gone).
+      const r = await exec.exec(["sh", "-c", 'for d; do c=$(git -C "$d" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || c=; printf "%s\\n" "$c"; done', "sh", ...batch], { ...(on ? { machine: on } : {}), timeoutMs: 15_000 });
+      if (r.code !== 0) continue; // unsure: not cached, the path rule decides this time
+      const lines = r.stdout.split("\n");
+      batch.forEach((f, j) => {
+        const repo = (lines[j] ?? "").trim();
+        repoCache.set(`${machine}\0${f}`, { at: now, repo: repo.startsWith("/") ? repo : null });
+        if (repo.startsWith("/")) out[f] = repo;
+      });
+    }
+    if (repoCache.size > 5000) for (const k of repoCache.keys()) { repoCache.delete(k); if (repoCache.size <= 2500) break; }
+    return out;
+  }
+
+  /** The text of the machine's fork lineage file ("" when it has none or cannot be read). */
+  async function lineageText(on: string | undefined): Promise<string> {
+    try {
+      let stateDir: string;
+      if (!on) stateDir = host.env.XDG_STATE_HOME || posix.join(host.env.HOME || homedir(), ".local", "state");
+      else {
+        const env = await tools.machine(on);
+        if (!env) return "";
+        stateDir = env.stateDir;
+      }
+      const path = forksFile(stateDir);
+      return (on ? await exec.readRemoteFile(on, path) : readFileSync(path, "utf8")) ?? "";
+    } catch { return ""; }
+  }
+
+  ctx.addRoute("GET", "/api/chats/recent", async (req) => {
+    const rawDays = req.query.get("days");
+    const days = rawDays === null || rawDays === "" ? fr.RECENT_DAYS : Number(rawDays);
+    if (!Number.isInteger(days) || days < 1 || days > RECENT_MAX_DAYS) throw new HttpError(400, `days must be a whole number from 1 to ${RECENT_MAX_DAYS}`);
+    const { on, machine } = await target(req.query.get("machine"));
+    await refresh(on, machine);
+    const ran = await runFr(on, machine, fr.recentArgs(days));
+    if ("fail" in ran) return ran.fail;
+    const parsed = fr.parseSessions(ran.stdout);
+    const parseErr = fr.parseError(parsed);
+    if (parseErr) return unavailable("fr", machine, String(parseErr));
+    const terminals = (host.core.lines?.live() ?? []).map(withMachine);
+    const sessions: ChatRow[] = (parsed as any[]).map((s) => rowOf(s, machine, terminals));
+    // Newest first in fr's output: cache from the end so the newest rows are the last evicted.
+    for (let i = sessions.length - 1; i >= 0; i--) if (sessions[i]!.id) chatsCache.set(sessions[i]!);
+    const folders = [...new Set(sessions.map((s) => (typeof s.directory === "string" ? s.directory : "")).filter((d) => d.startsWith("/") && !d.includes("\n")))].slice(0, REPOS_MAX_FOLDERS);
+    const [repos, lineage] = await Promise.all([reposOf(on, machine, folders), lineageText(on)]);
+    return { machine, days, sessions, total: sessions.length, lineage, repos, at: Date.now() };
   });
 };

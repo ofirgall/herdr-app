@@ -177,6 +177,7 @@ a paired device (`Authorization: Bearer <device token>`); an old host answers
 | `GET /api/worktrees` | every checkout of the repo holding a folder |
 | `GET /api/new-space/options` | tiles, cards, a suggested branch and `ez` state for a machine |
 | `GET /api/chats` | past chats of one machine (`machine`, `q`, `agent`, `account`, `offset`) |
+| `GET /api/chats/recent` | the Chats tab's feed for one machine (`machine`, `days`): every session of the last `days` days (default 14) with the fork lineage and the git repo of each folder |
 | `GET /api/chats/:machine/:id` | a chat's preview |
 | `POST /api/actions/new-space` | a terminal in a new space, focus of an existing one, or `{creating}` for a new branch |
 | `POST /api/actions/agent` | start an agent beside a terminal |

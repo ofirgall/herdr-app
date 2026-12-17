@@ -241,3 +241,92 @@ describe("GET /api/chats/:machine/:id", () => {
     expect(r.json).toMatchObject({ unavailable: "fr", machine: "devbox" });
   });
 });
+
+describe("GET /api/chats/recent", () => {
+  const SH = "sh";
+  /** localRunner plus the git shell: answers one line per folder from `repos` (a folder not in it: no answer). */
+  function withGit(handler: (args: string[]) => string | null, repos: Record<string, string>) {
+    const inner = localRunner(handler);
+    const shells: string[][] = [];
+    const run: CommandRunner = async (cmd, args, opts) => {
+      if (cmd === SH && args[0] === "-c") {
+        shells.push(args.slice(3));
+        return { code: 0, stdout: args.slice(3).map((d) => repos[d] ?? "").join("\n") + "\n", stderr: "" };
+      }
+      return inner(cmd, args, opts);
+    };
+    return Object.assign(run, { calls: inner.calls, searches: inner.searches, refreshes: inner.refreshes, shells });
+  }
+
+  it("lists every session of the window with the repo of each existing folder, and refreshes first", async () => {
+    const runner = withGit(() => out([session("a", { directory: "/w/app" }), session("b", { directory: "/w/.ez/app/x" }), session("c", { agent: "codex", directory: "/tmp/scratch" })]), { "/w/app": "/w/app/.git" });
+    const h = await dataHost({ runner, features: [chatsFeature] });
+    const r = await h.get("/api/chats/recent");
+    expect(r.status).toBe(200);
+    expect(runner.refreshes()).toEqual([["--json", "--limit", "1"]]);
+    expect(runner.searches()).toEqual([["--json", "--no-refresh", "--all", "date:<14d"]]);
+    expect(r.json).toMatchObject({ machine: "testbox", days: 14, total: 3, lineage: "" });
+    expect(r.json.sessions.map((s: any) => [s.id, s.agent, s.machine])).toEqual([["a", "claude", "testbox"], ["b", "claude", "testbox"], ["c", "codex", "testbox"]]);
+    expect(r.json.repos).toEqual({ "/w/app": "/w/app/.git" });
+    expect(runner.shells).toHaveLength(1);
+    expect(chatsCache.get("testbox", "b")?.directory).toBe("/w/.ez/app/x");
+  });
+
+  it("passes days to fr, and rejects a bad one", async () => {
+    const runner = withGit(() => out([]), {});
+    const h = await dataHost({ runner, features: [chatsFeature] });
+    expect((await h.get("/api/chats/recent?days=45")).json.days).toBe(45);
+    expect(runner.searches().at(-1)).toEqual(["--json", "--no-refresh", "--all", "date:<45d"]);
+    for (const bad of ["0", "x", "1.5", "99999"]) expect((await h.get(`/api/chats/recent?days=${bad}`)).status).toBe(400);
+  });
+
+  it("is cached: the second call within a minute refreshes fr and asks git once", async () => {
+    const runner = withGit(() => out([session("a", { directory: "/w/app" })]), { "/w/app": "/w/app/.git" });
+    const h = await dataHost({ runner, features: [chatsFeature] });
+    await h.get("/api/chats/recent");
+    const again = await h.get("/api/chats/recent");
+    expect(again.json.repos).toEqual({ "/w/app": "/w/app/.git" });
+    expect(runner.refreshes()).toHaveLength(1);
+    expect(runner.searches()).toHaveLength(2);
+    expect(runner.shells).toHaveLength(1);
+    expect(REFRESH_MS).toBe(60_000);
+  });
+
+  it("503 for an unreachable machine and for a missing fr; 404 for an unknown machine", async () => {
+    const away = await dataHost({ machine: withRemote("unavailable"), features: [chatsFeature], runner: localRunner(() => out([])) });
+    const r = await away.get("/api/chats/recent?machine=devbox");
+    expect(r.status).toBe(503);
+    expect(r.json).toEqual({ unavailable: "machine", machine: "devbox", error: "devbox is not connected" });
+    expect((await away.get("/api/chats/recent?machine=nowhere")).status).toBe(404);
+    const noFr = await dataHost({ features: [chatsFeature], runner: localRunner(() => null, null) });
+    const n = await noFr.get("/api/chats/recent");
+    expect(n.status).toBe(503);
+    expect(n.json).toMatchObject({ unavailable: "fr", machine: "testbox" });
+  });
+
+  it("runs on a remote machine through machine.exec, with its lineage file and one git shell", async () => {
+    const tsv = "kid\tparent\t1700000000000\t\t\n";
+    const h = await dataHost({
+      machine: withRemote(), features: [chatsFeature], runner: localRunner(() => null),
+      scripts: {
+        "machine.exec": (p: any) => {
+          const k = `on:${p.on} ${p.argv.join(" ")}`;
+          if (k === "on:devbox fr --version") return FR_OK;
+          if (k === "on:devbox fr --json --limit 1") return "{}";
+          if (k === "on:devbox fr --json --no-refresh --all date:<14d") return out([session("kid", { directory: "/home/b/app" })]);
+          if (p.argv[0] === "sh" && p.argv[2]?.includes("XDG_STATE_HOME")) return "/home/b\n";
+          if (p.argv[0] === "sh") return "/home/b/app/.git\n";
+          return { code: 127, stdout: "", stderr: "" };
+        },
+        "file.read": (p: any) => (p.on === "devbox" && p.path.endsWith("claude-forks.tsv") ? tsv : ""),
+      },
+    });
+    const r = await h.get("/api/chats/recent?machine=devbox");
+    expect(r.status).toBe(200);
+    expect(r.json.repos).toEqual({ "/home/b/app": "/home/b/app/.git" });
+    expect(r.json.lineage).toBe(tsv);
+    expect(h.core.callsOf("file.read")).toEqual([{ path: "/home/b/.local/state/herdr-app/claude-forks.tsv", on: "devbox" }]);
+    expect(r.json.sessions[0]).toMatchObject({ id: "kid", machine: "devbox" });
+    expect(h.core.callsOf("machine.exec").filter((c) => c.argv[0] === "sh" && c.argv[1] === "-c" && c.argv.includes("/home/b/app"))).toHaveLength(1);
+  });
+});
