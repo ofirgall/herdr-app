@@ -10,8 +10,14 @@ import { usePhoneLayout } from "../phone-layout";
 import { hrefOf, navigate, terminalHref, webHref } from "../route";
 import { closeAllSheets, closeSheet, openSheet } from "../sheets";
 import { toast } from "../toasts";
+import { useFeature } from "../use-host";
+import { newAgentHref } from "../screens/NewAgent";
 import { openNameSheet } from "./GroupSheet";
 import { Pills, PrStrip, terminalLabel } from "./parts";
+import { viaHost } from "./host-call";
+import { openNewWorktreeSheet } from "./NewWorktreeSheet";
+import { openOpenWorktreeSheet } from "./OpenWorktreeSheet";
+import { openRemoveWorktreeSheet } from "./RemoveWorktreeSheet";
 import { groupsOfMachine, useSpaceData } from "./space-data";
 
 export interface SpaceSheetIds { machineId: string; spaceId: string }
@@ -24,6 +30,9 @@ export function SpaceSheet({ machineId, spaceId }: SpaceSheetIds) {
   const layout = usePhoneLayout();
   const now = useNow();
   const { session, space, node, where } = useSpaceData(machineId, spaceId);
+  const gitHost = useFeature("git").available;
+  const makeHost = useFeature("actions.new-space").available;
+  const removeHost = useFeature("actions.worktree-remove").available;
   if (!session || !node) {
     return (
       <Sheet label="Space" onClose={closeSheet}>
@@ -41,6 +50,9 @@ export function SpaceSheet({ machineId, spaceId }: SpaceSheetIds) {
   const groupName = where.group && !where.group.ungrouped ? where.group.name : undefined;
   const parentName = where.parent?.name;
   const connected = session.state.status.kind === "connected";
+  // Worktree entries: a git folder on a computer whose host makes spaces; Remove only when the host lists it (none does yet).
+  const worktrees = viaHost(session) && connected && gitHost && makeHost && node.branch !== undefined;
+  const removable = viaHost(session) && connected && removeHost && node.worktree;
 
   const tabsPlain = (space?.tabs ?? []).map((tab, i) => ({ tab, number: i + 1 })).filter(({ tab }) => !tab.terminals.some((a) => agentAddrs.has(a)));
   const tabEntry = (tab: TabInfo, number: number) => {
@@ -122,9 +134,11 @@ export function SpaceSheet({ machineId, spaceId }: SpaceSheetIds) {
       </section>
 
       <div class="sp-actions">
-        <button class="btn primary block" disabled={!connected} onClick={() => go("#/new")}>New agent</button>
-        {/* New worktree / Open worktree: after the host's worktree routes exist (phase 4). Rename, Close and Remove
-            worktree: only when the host reports it can carry them out; none does yet, so they are not drawn. */}
+        <button class="btn primary block" disabled={!connected} onClick={() => go(newAgentHref(scope, space?.id ?? spaceId))}>New agent</button>
+        {worktrees ? <button class="menu-item" onClick={() => openNewWorktreeSheet({ machineId, spaceId })}>New worktree</button> : null}
+        {worktrees ? <button class="menu-item" onClick={() => openOpenWorktreeSheet({ machineId, spaceId })}>Open worktree</button> : null}
+        {removable ? <button class="menu-item danger" onClick={() => openRemoveWorktreeSheet({ machineId, spaceId })}>Remove worktree</button> : null}
+        {/* Rename and Close: only when the host reports it can carry them out; none does yet, so they are not drawn. */}
         <button class="menu-item" onClick={() => go("#/arrange")}>Arrange on this phone</button>
         <button class="menu-item" onClick={toggleMinimized}>{minimized ? "Restore" : "Minimize on this phone"}</button>
         <button class="menu-item" onClick={() => openSheet(<MoveToGroupSheet machineId={machineId} spaceId={spaceId} />)}>Move to group{groupName ? ` · ${groupName}` : ""} {Icon.chevron()}</button>
