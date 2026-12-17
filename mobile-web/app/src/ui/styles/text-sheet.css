@@ -1,0 +1,5 @@
+/* Terminal text sheet: what the screen holds, each with Open / Copy / Paste. */
+.text-list { list-style: none; margin: 0 0 12px; padding: 0; }
+.text-item { display: flex; align-items: center; gap: 6px; min-height: 44px; border-bottom: 1px solid var(--hair); }
+.text-item .text-value { flex: 1; min-width: 0; font-family: ui-monospace, monospace; font-size: 13px; overflow-wrap: anywhere; }
+.text-item button { min-height: 36px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface); color: var(--text); font: inherit; font-size: 13px; }

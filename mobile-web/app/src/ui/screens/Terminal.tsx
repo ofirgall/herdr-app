@@ -6,6 +6,7 @@ import { Icon, StatusMark } from "../components";
 import { agentBranch } from "../git";
 import { openAgentSheet, useWatching } from "../sheets/AgentSheet";
 import { openPrSheet } from "../sheets/PrSheet";
+import { openTextSheet } from "../sheets/TextSheet";
 import { useSubscription } from "../hooks";
 import { QUICK_REPLIES, type BarKey } from "../keys";
 import type { Route } from "../route";
@@ -14,7 +15,28 @@ import { useServices } from "../services";
 import { TerminalController, type ControllerState, type TermView } from "../terminal-controller";
 
 /** Makes the drawing side; the app uses xterm.js, tests a fake. */
-export type ViewFactory = (parent: HTMLElement) => TermView & { dispose(): void; onData?(cb: (d: string) => void): void; onBinary?(cb: (d: string) => void): void; focus?(): void };
+export type ViewFactory = (parent: HTMLElement) => TermView & { dispose(): void; onData?(cb: (d: string) => void): void; onBinary?(cb: (d: string) => void): void; focus?(): void; visibleText?(): string };
+
+/** Long-press on the output (ms) and how far a finger may drift before it is a scroll or a selection. */
+export const TEXT_PRESS_MS = 500;
+const TEXT_PRESS_SLOP = 10;
+
+/** The text of the screen as shown (wrapped rows joined), from the view or, for xterm, its buffer. */
+export function visibleText(view: ReturnType<ViewFactory>): string {
+  if (view.visibleText) return view.visibleText();
+  const term = (view as unknown as { term?: { buffer: { active: any }; rows: number } }).term;
+  const buf = term?.buffer.active;
+  if (!term || !buf) return "";
+  const rows = term.rows;
+  const out: string[] = [];
+  for (let y = buf.viewportY; y < buf.viewportY + rows; y++) {
+    const line = buf.getLine(y);
+    if (!line) continue;
+    const text = line.translateToString(true);
+    if (line.isWrapped && out.length) out[out.length - 1] += text; else out.push(text);
+  }
+  return out.join("\n");
+}
 
 export interface TerminalScreenProps {
   machineId: string;
@@ -85,6 +107,31 @@ export function TerminalScreen({ machineId, address, back, createView, visibilit
     const mark = () => c.userActivity();
     const kinds = ["keydown", "beforeinput", "input", "compositionend", "paste", "pointerdown", "wheel"];
     for (const k of kinds) el.addEventListener(k, mark, true);
+    // Long-press on the output: URLs, paths and lines of the screen in a sheet.
+    let press: ReturnType<typeof setTimeout> | undefined;
+    let from: { x: number; y: number } | null = null;
+    const cancelPress = () => { clearTimeout(press); press = undefined; from = null; };
+    const openText = () => {
+      cancelPress();
+      const lay = machines.get(machineId)?.state.layout;
+      openTextSheet({ text: visibleText(view), machineId, ...(lay ? { layout: lay } : {}), onPaste: (t) => c.paste(t) });
+    };
+    const onDown = (e: Event) => {
+      const p = e as PointerEvent;
+      if (p.isPrimary === false) return;
+      cancelPress();
+      from = { x: p.clientX ?? 0, y: p.clientY ?? 0 };
+      press = setTimeout(openText, TEXT_PRESS_MS);
+    };
+    const onMove = (e: Event) => {
+      const p = e as PointerEvent;
+      if (from && Math.hypot((p.clientX ?? 0) - from.x, (p.clientY ?? 0) - from.y) > TEXT_PRESS_SLOP) cancelPress();
+    };
+    const onMenu = (e: Event) => { e.preventDefault(); openText(); };
+    el.addEventListener("pointerdown", onDown);
+    el.addEventListener("pointermove", onMove);
+    for (const k of ["pointerup", "pointercancel", "pointerleave"]) el.addEventListener(k, cancelPress);
+    el.addEventListener("contextmenu", onMenu);
     c.start();
     const stopVv = trackViewport(() => c.viewportChanged());
     // The terminal's box changes with rotation, the keyboard, and the bars below it.
@@ -93,6 +140,11 @@ export function TerminalScreen({ machineId, address, back, createView, visibilit
     return () => {
       ro?.disconnect();
       stopVv();
+      cancelPress();
+      el.removeEventListener("pointerdown", onDown);
+      el.removeEventListener("pointermove", onMove);
+      for (const k of ["pointerup", "pointercancel", "pointerleave"]) el.removeEventListener(k, cancelPress);
+      el.removeEventListener("contextmenu", onMenu);
       for (const k of kinds) el.removeEventListener(k, mark, true);
       c.dispose();
       ctl.current = null;

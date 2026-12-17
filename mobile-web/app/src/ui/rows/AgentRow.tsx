@@ -4,6 +4,7 @@
  * terminal; long-press and `⋯` open the agent sheet.
  */
 import { rowTiming } from "@herdr/agent-model/timing.js";
+import { useContext } from "preact/hooks";
 import type { AgentRow as InboxRow, Group } from "../../core";
 import { rowMachine } from "../../core";
 import type { AgentNode, PrInfo, Review } from "../../model/tree-types";
@@ -11,7 +12,12 @@ import { Icon, StatusMark } from "../components";
 import { ago } from "../format";
 import { longPress } from "../hooks";
 import { navigate, terminalHref } from "../route";
-import { openAgentSheet, type AgentSheetIds } from "../sheets/AgentSheet";
+import { ServicesContext } from "../services";
+import { openAgentSheet, sendInput, type AgentSheetIds } from "../sheets/AgentSheet";
+import { useSwipe, type SwipeDir } from "../swipe";
+import { QUICK_REPLIES } from "../keys";
+import { toast } from "../toasts";
+import "../styles/swipe.css";
 import { activity, activityKey, running, visibleLines, type ActivityLine } from "./activity";
 import { LinkTokens, PrTokens, stop } from "./Tokens";
 
@@ -117,6 +123,27 @@ export function AgentRow({ view, now, variant, open = false, onToggleLines, flas
   const origin = from ?? (variant === "inbox" ? "inbox" : "spaces");
   const sheet = () => openAgentSheet({ machineId: view.machineId, address: view.address, from: origin });
   const press = longPress(sheet);
+  // Inbox only: swipe left pins, right marks seen (done) or unread (idle). Needs the machine connected.
+  const session = useContext(ServicesContext)?.machines.get(view.machineId);
+  const connected = session?.state.status.kind === "connected";
+  const inbox = variant === "inbox";
+  const rightLabel = view.group === "done" ? "Seen" : view.group === "idle" ? "Unread" : "";
+  const leftLabel = view.pinned ? "Unpin" : "Pin";
+  const swipe = useSwipe({
+    can: (d) => inbox && connected && (d === "left" || rightLabel !== ""),
+    onStart: () => press.onPointerCancel(),
+    fire: (d: SwipeDir) => {
+      if (!session) return;
+      const fail = (e: unknown) => toast(e instanceof Error ? e.message : String(e), { error: true });
+      if (d === "left") void (view.pinned ? session.seen.unpin(view.address) : session.seen.pin(view.address)).catch(fail);
+      else if (view.group === "done") session.seen.markSeen(view.address);
+      else if (view.group === "idle") session.seen.markUnread(view.address);
+    },
+  });
+  const reply = (text: string) => {
+    if (!session) return;
+    sendInput(session, view.address, text).catch((e) => toast(e instanceof Error ? e.message : String(e), { error: true }));
+  };
   const all = activity.value.get(activityKey(view.machineId, view.address));
   const lines = visibleLines(all, now);
   const subs = view.subagents ?? running(lines, "subagent");
@@ -136,18 +163,26 @@ export function AgentRow({ view, now, variant, open = false, onToggleLines, flas
   };
   return (
     <div class={`arow-wrap ${variant}`}>
+      {inbox ? (
+        <div class="swipe-under" aria-hidden="true">
+          <span class={`swipe-hint right ${rightLabel ? "" : "off"}`}>{rightLabel === "Seen" ? "Mark seen" : rightLabel === "Unread" ? "Mark unread" : ""}</span>
+          <span class="swipe-hint left">{leftLabel}</span>
+        </div>
+      ) : null}
       <div
+        style={swipe.dx ? { transform: `translateX(${swipe.dx}px)` } : undefined}
         class={`arow ${view.group} ${status} ${view.focused ? "focused" : ""} ${flash ? "flash" : ""}`}
         role="link"
         tabIndex={0}
         data-address={view.address}
         data-agent-key={`${view.machineId}/${view.address}`}
-        onClick={() => { if (!press.consumed()) go(); }}
+        onClick={() => { const swiped = inbox && swipe.handlers.consumed(); if (!press.consumed() && !swiped) go(); }}
         onKeyDown={(e) => { if (e.key === "Enter") go(); }}
-        onPointerDown={press.onPointerDown}
-        onPointerUp={press.onPointerUp}
+        onPointerDown={(e) => { press.onPointerDown(); if (inbox) swipe.handlers.onPointerDown(e); }}
+        onPointerMove={inbox ? swipe.handlers.onPointerMove : undefined}
+        onPointerUp={(e) => { press.onPointerUp(); if (inbox) swipe.handlers.onPointerUp(e); }}
         onPointerLeave={press.onPointerLeave}
-        onPointerCancel={press.onPointerCancel}
+        onPointerCancel={(e) => { press.onPointerCancel(); if (inbox) swipe.handlers.onPointerCancel(e); }}
         onContextMenu={press.onContextMenu}
       >
         <StatusMark group={view.group} seed={view.address} />
@@ -179,6 +214,13 @@ export function AgentRow({ view, now, variant, open = false, onToggleLines, flas
           {Icon.more()}
         </button>
       </div>
+      {inbox && view.group === "needs-you" ? (
+        <div class="qreplies" role="group" aria-label={`Reply to ${view.name}`}>
+          {QUICK_REPLIES.map((q) => (
+            <button key={q} class="qreply" disabled={!connected} onClick={() => reply(q)}>{q}</button>
+          ))}
+        </div>
+      ) : null}
       {variant === "tree" && open ? <Lines lines={lines} now={now} view={view} /> : null}
     </div>
   );

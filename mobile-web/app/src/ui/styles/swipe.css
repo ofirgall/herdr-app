@@ -1,0 +1,11 @@
+/* Inbox swipes: the row slides over two hints; quick replies sit under a needs-you row. */
+.arow-wrap.inbox { overflow: hidden; }
+.arow-wrap.inbox .arow { touch-action: pan-y; background: var(--surface); will-change: transform; }
+.swipe-under { position: absolute; inset: 0; display: flex; justify-content: space-between; align-items: center; padding: 0 16px; font-size: 13px; font-weight: 600; color: var(--text-strong); pointer-events: none; }
+.swipe-hint.right { color: var(--done); }
+.swipe-hint.left { color: var(--accent); }
+.swipe-hint.off { visibility: hidden; }
+.qreplies { display: flex; gap: 8px; padding: 0 12px 10px; position: relative; background: var(--surface); }
+.qreplies .qreply { min-height: 36px; min-width: 44px; padding: 0 14px; border-radius: 18px; border: 1px solid var(--border); background: var(--bg); color: var(--text); font: inherit; font-family: ui-monospace, monospace; }
+.qreplies .qreply:disabled { opacity: 0.4; }
+@media (prefers-reduced-motion: reduce) { .arow-wrap.inbox .arow { transition: none; will-change: auto; } }
