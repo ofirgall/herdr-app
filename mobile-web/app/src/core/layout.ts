@@ -1,6 +1,6 @@
 /**
  * The machine's `herdr-app` layout document: spaces → tabs → a tree of nodes
- * whose blocks point at terminal addresses. Read only: this app never calls `doc.set`.
+ * whose blocks point at terminal addresses. Read only: the app never writes the layout.
  */
 import type { Core } from "./core";
 

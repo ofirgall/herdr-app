@@ -1,6 +1,6 @@
 /**
- * The phone never writes a shared document (layout, space-meta, pull requests): the computer and the
- * host own them. Wrap a fake core with `guardNoDocSet(peer)`: its `doc.set` and `doc.update` throw,
+ * The phone never writes the layout, space-meta or pull-requests documents: the computer and the
+ * host own them. Its one write is `herdr.conversations` (core/doc-write.ts), which this guard lets through. Wrap a fake core with `guardNoDocSet(peer)`: its `doc.set` and `doc.update` throw,
  * and the call is also recorded, so a test fails even when the app catches the error.
  */
 import type { FakePeer } from "../core/helpers";
@@ -25,7 +25,9 @@ export function guardNoDocSet<P extends FakePeer>(peer: P): P {
   const get = peer.handlers.get.bind(peer.handlers);
   peer.handlers.get = (method: string) => {
     if (!DOC_WRITE_METHODS.includes(method)) return get(method);
-    return (params: unknown) => {
+    const handler = get(method);
+    return (params: any, p: FakePeer) => {
+      if (params?.name === "herdr.conversations" && handler) return handler(params, p);
       const e = new DocSetError(method, params);
       violations.push(e);
       throw e;

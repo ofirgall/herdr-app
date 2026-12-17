@@ -1,6 +1,6 @@
 /**
- * The shared `herdr.space-meta` and `herdr.pull-requests` documents, read only (the phone never
- * calls `doc.set`). `herdr.*` is read first; the legacy `ofir.*` name is read while `herdr.*` was
+ * The shared `herdr.space-meta`, `herdr.pull-requests` and `herdr.conversations` documents, read (the phone
+ * writes only herdr.conversations). `herdr.*` is read first; the legacy `ofir.*` name is read while `herdr.*` was
  * never written (`@herdr/agent-model` docs.pick).
  */
 import { DOCS, pick } from "@herdr/agent-model/docs.js";
@@ -28,3 +28,12 @@ export const readSpaceMeta = (core: Pick<Core, "call">, on?: string | null) => r
 
 /** The pull-requests document value (`undefined` when missing or not an object). A core error rejects. */
 export const readPrDoc = (core: Pick<Core, "call">) => readDoc(core, DOCS.pullRequests);
+
+/**
+ * A machine's `herdr.conversations` document and its version (`null` value: never written). It has no legacy
+ * name, so only the current one is read. `on`: another machine's core, null: this one's.
+ */
+export async function readConversations(core: Pick<Core, "call">, on?: string | null): Promise<{ value: unknown | null; version: number }> {
+  const r = asRead(await core.call("doc.get", { name: DOCS.conversations.name, on: on ?? null }));
+  return { value: r.value && typeof r.value === "object" && !Array.isArray(r.value) ? r.value : null, version: r.version };
+}

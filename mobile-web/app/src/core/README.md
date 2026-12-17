@@ -17,6 +17,8 @@ Import from `src/core` (the `index.ts` barrel).
 | `events.ts` | `EventLines`: the event stream applied to a terminal list (port of `hc::EventLines`). |
 | `labels.ts` | `groupOf`, `agentRows`, `sortRows`, `SeenWriter` (seen / mark unread / pin). |
 | `layout.ts` | `readLayout`: the machine's `herdr-app` document as spaces, tabs, terminal addresses. Read only. |
+| `meta.ts` | `readSpaceMeta`, `readPrDoc`, `readConversations`: shared documents, read. |
+| `doc-write.ts` | `writeConversations(core, on, write, now)` / `updateDoc`: compare-and-set `doc.get`/`doc.set` (3 tries, refuses a higher `v`) with the shared `with*` writers. The only document the phone writes. |
 | `machines.ts` | `MachineStore` (device storage), `MachineSession` (one machine kept connected), `MachineManager` (all). |
 | `reconnect.ts` | `Backoff`, `VisibilitySource` / `documentVisibility`. |
 | `agents.ts` | `checkInstalled`, `launchArgv`, `startAgent`. |
@@ -72,7 +74,7 @@ probes a socket that looks connected.
   `session.seen.markUnread(address)`, `.pin(address)`, `.unpin(address)`.
 - **Spaces browser**: `session.state.layout.spaces[].tabs[].terminals` (addresses), joined to
   `session.state.terminals` by `address` (agents have a status word; plain terminals do not). `locate(layout, address)`.
-  The app never writes the layout (`doc.set` is not called anywhere).
+  The app never writes the layout; its one document write is `herdr.conversations` (`doc-write.ts`).
 - **New agent**: `store.recentFolders(id)`; `await checkInstalled(session, ["claude","codex","pi"])` ->
   names found; `startAgent(session, {program, cwd, prompt?, cols, rows})` -> address, then
   `store.rememberFolder(id, cwd)` and open the terminal. Errors are `RpcError` with the core's message.
