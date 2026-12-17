@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { LABELS, adoptionLabels, freshSpaces, isFresh, newAdoptionId, seenFresh } from "../adoption.js";
+import { LABELS, adoptionLabels, adoptionNesting, freshSpaces, isFresh, newAdoptionId, pendingSpaces, seenFresh } from "../adoption.js";
 
 describe("LABELS", () => {
   test("names", () => {
@@ -107,5 +107,94 @@ describe("freshSpaces / seenFresh", () => {
   });
   test("no terminals", () => {
     expect(freshSpaces([])).toEqual({});
+  });
+});
+
+const term = (address, labels, extra = {}) => ({ address, labels, ...extra });
+const spaces = [{ id: "s1", tabs: [{ id: "t1" }] }, { id: "w9", tabs: [{ id: "t9" }] }, { id: "mac/r1", machine: "mac", tabs: [] }, { id: "mac/w2", machine: "mac", tabs: [] }];
+
+describe("adoptionNesting", () => {
+  const ask = (labels, extra) => term("tm1", { "herdr.space": "w9", ...labels }, extra);
+  test("a new entry for a space with no meta entry and an existing parent", () => {
+    expect(adoptionNesting({ v: 1, spaces: {} }, spaces, [ask({ "herdr.space.parent": "s1" })])).toEqual([{ id: "w9", parent: "s1" }]);
+    expect(adoptionNesting(null, spaces, [ask({ "herdr.space.parent": "s1" })])).toEqual([{ id: "w9", parent: "s1" }]);
+  });
+  test("none when an entry exists (root, another parent, anything)", () => {
+    const t = [ask({ "herdr.space.parent": "s1" })];
+    expect(adoptionNesting({ spaces: { w9: { root: true } } }, spaces, t)).toEqual([]);
+    expect(adoptionNesting({ spaces: { w9: { parent: "mac/r1" } } }, spaces, t)).toEqual([]);
+    expect(adoptionNesting({ spaces: { w9: { skip: true } } }, spaces, t)).toEqual([]);
+  });
+  test("none for a missing parent, itself, or a parent on another machine", () => {
+    expect(adoptionNesting({}, spaces, [ask({ "herdr.space.parent": "gone" })])).toEqual([]);
+    expect(adoptionNesting({}, spaces, [ask({ "herdr.space.parent": "w9" })])).toEqual([]);
+    expect(adoptionNesting({}, spaces, [ask({ "herdr.space.parent": "r1" })])).toEqual([]);
+  });
+  test("none for a space that isn't there yet, or without the label", () => {
+    expect(adoptionNesting({}, [spaces[0]], [ask({ "herdr.space.parent": "s1" })])).toEqual([]);
+    expect(adoptionNesting({}, spaces, [ask({})])).toEqual([]);
+    expect(adoptionNesting({}, spaces, [ask({ "herdr.space.parent": "" })])).toEqual([]);
+  });
+  test("only the space's first terminal counts", () => {
+    const t = [ask({}), term("tm2", { "herdr.space": "w9", "herdr.space.parent": "s1" })];
+    expect(adoptionNesting({}, spaces, t)).toEqual([]);
+  });
+  test("a remote space nests under a space of its machine, with machine ids", () => {
+    const t = [term("mac/tm5", { "herdr.space": "w2", "herdr.space.parent": "r1" }, { machine: "mac" })];
+    expect(adoptionNesting({}, spaces, t)).toEqual([{ id: "mac/w2", parent: "mac/r1" }]);
+    const here = [term("mac/tm5", { "herdr.space": "w2", "herdr.space.parent": "s1" }, { machine: "mac" })];
+    expect(adoptionNesting({}, spaces, here)).toEqual([]);
+  });
+  test("folder is the linked worktree the terminal stands in", () => {
+    const checkouts = [{ path: "/r", main: true }, { path: "/r-w9", main: false }, { path: "/r-w9/deep", main: false }];
+    const labels = { "herdr.space.parent": "s1" };
+    expect(adoptionNesting({}, spaces, [ask(labels, { cwd: "/r-w9/src" })], checkouts)).toEqual([{ id: "w9", parent: "s1", folder: "/r-w9" }]);
+    expect(adoptionNesting({}, spaces, [ask(labels, { foreground: { cwd: "/r-w9/deep/x" }, cwd: "/r" })], checkouts)).toEqual([{ id: "w9", parent: "s1", folder: "/r-w9/deep" }]);
+    expect(adoptionNesting({}, spaces, [ask(labels, { cwd: "/r/sub" })], checkouts)).toEqual([{ id: "w9", parent: "s1" }]);
+    expect(adoptionNesting({}, spaces, [ask(labels, { cwd: "/r-w90" })], checkouts)).toEqual([{ id: "w9", parent: "s1" }]);
+  });
+});
+
+describe("pendingSpaces", () => {
+  const layout = { spaces: [{ id: "s1", tabs: [{ id: "t1", panes: [{ terminal: "tm0" }] }] }] };
+  test("an unknown space is made: named from the label, else unnamed with the folder", () => {
+    const named = term("tm1", { "herdr.space": "n1", "herdr.space.name": "Work", "herdr.tab": "x1", "herdr.tab.name": "main" }, { cwd: "/p" });
+    const bare = term("tm2", { "herdr.space": "n2" }, { cwd: "/q", foreground: { cwd: "/q/sub" } });
+    expect(pendingSpaces(layout, [named, bare])).toEqual([
+      { id: "n1", machine: null, exists: false, name: "Work", folder: "/p", tabs: [{ id: "x1", exists: false, name: "main", terminals: ["tm1"] }] },
+      { id: "n2", machine: null, exists: false, name: null, folder: "/q/sub", tabs: [{ id: "adopt:tb:tm2", exists: false, name: null, terminals: ["tm2"] }] },
+    ]);
+  });
+  test("names apply only where something is made, from the first terminal in address order", () => {
+    const a = term("tmb", { "herdr.space": "n1", "herdr.space.name": "B", "herdr.tab": "x1", "herdr.tab.name": "B" });
+    const b = term("tma", { "herdr.space": "n1", "herdr.space.name": "A", "herdr.tab": "x1", "herdr.tab.name": "A" });
+    expect(pendingSpaces(layout, [a, b])).toEqual([
+      { id: "n1", machine: null, exists: false, name: "A", folder: "", tabs: [{ id: "x1", exists: false, name: "A", terminals: ["tma", "tmb"] }] },
+    ]);
+  });
+  test("a known space gets no name or folder; an unknown tab is a new unselected tab", () => {
+    const t = term("tm1", { "herdr.space": "s1", "herdr.space.name": "Ignored", "herdr.tab": "x2", "herdr.tab.name": "fork" }, { cwd: "/p" });
+    expect(pendingSpaces(layout, [t])).toEqual([
+      { id: "s1", machine: null, exists: true, name: null, folder: "", tabs: [{ id: "x2", exists: false, name: "fork", terminals: ["tm1"] }] },
+    ]);
+  });
+  test("a known tab means a split: no name", () => {
+    const t = term("tm1", { "herdr.space": "s1", "herdr.tab": "t1", "herdr.tab.name": "nope" });
+    expect(pendingSpaces(layout, [t])[0].tabs).toEqual([{ id: "t1", exists: true, name: null, terminals: ["tm1"] }]);
+  });
+  test("placed terminals, unlabeled terminals and empty labels are skipped", () => {
+    const ts = [term("tm0", { "herdr.space": "s1" }), term("tm1", {}), term("tm2", { "herdr.space": "" }), term("tm3", null)];
+    expect(pendingSpaces(layout, ts)).toEqual([]);
+    expect(pendingSpaces({ spaces: [], panes: [{ terminal: "tm0" }] }, ts)).toEqual([]);
+    expect(pendingSpaces(null, [])).toEqual([]);
+  });
+  test("an array of spaces is a layout; remote ids carry the machine", () => {
+    const t = term("mac/tm7", { "herdr.space": "m1", "herdr.tab": "x1" }, { machine: "mac", cwd: "/r" });
+    expect(pendingSpaces([], [t])).toEqual([
+      { id: "mac/m1", machine: "mac", exists: false, name: null, folder: "/r", tabs: [{ id: "mac/x1", exists: false, name: null, terminals: ["mac/tm7"] }] },
+    ]);
+    const known = pendingSpaces([{ id: "mac/m1", machine: "mac", tabs: [{ id: "mac/x1" }] }], [t]);
+    expect(known[0].exists).toBe(true);
+    expect(known[0].tabs[0].exists).toBe(true);
   });
 });

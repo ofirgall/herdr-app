@@ -68,7 +68,7 @@ this package only.
 | `ez.js` | ez arguments and parsers, job list |
 | `new-space.js` | new-space planning, project merge, fuzzy ranking |
 | `worktrees.js` | `git worktree` parsing, `place`, `spaceOf` |
-| `adoption.js` | adoption labels and ids, fresh mark |
+| `adoption.js` | adoption labels and ids, fresh mark, `adoptionNesting`, `pendingSpaces` |
 | `fr.js` | fr search arguments and parsing, `mergeMachines`, `sessionKey` |
 | `resume.js` | resume planning, session modes |
 | `fork.js` | fork and resume argv, session ids |

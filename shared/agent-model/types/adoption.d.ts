@@ -66,3 +66,73 @@ export declare function freshSpaces(terminals: TerminalLike[]): {
 export declare function seenFresh(fresh: {
     [space: string]: string[];
 }, activeSpace: string | null | undefined): string[];
+export type SpaceRow = {
+    id?: string;
+    machine?: string | null;
+    tabs?: {
+        id?: string;
+    }[];
+};
+export type TerminalAt = TerminalLike & {
+    cwd?: string | null;
+    foreground?: {
+        cwd?: string | null;
+    } | null;
+};
+/**
+ * Parent requests to record in `herdr.space-meta` (`withWorktreeSpace`): one entry for each space
+ * that has no meta entry (a user's `root: true`, re-parent or earlier write wins), whose first
+ * terminal carries `herdr.space.parent`, and whose parent is a listed space on the same machine.
+ * Ids are the app's space ids (`<machine>/<id>` on another machine). `folder` is the linked
+ * worktree the terminal stands in, when `checkouts` (`worktrees.parseWorktrees` of its repo) say
+ * so; the entry then has it, as the worktree moves write it.
+ * @param {any} meta the `herdr.space-meta` value
+ * @param {SpaceRow[]} spaces the app's spaces
+ * @param {TerminalAt[]} terminals every terminal, in the app's order
+ * @param {{ path: string, main?: boolean }[]} [checkouts]
+ * @returns {{ id: string, parent: string, folder?: string }[]}
+ */
+export declare function adoptionNesting(meta: any, spaces: SpaceRow[], terminals: TerminalAt[], checkouts?: {
+    path: string;
+    main?: boolean;
+}[]): {
+    id: string;
+    parent: string;
+    folder?: string;
+}[];
+/**
+ * The spaces and tabs a labeled terminal will make once a desktop adopts it, by the rule of
+ * `adopt_layout`: a terminal with a non-empty `herdr.space` and no pane yet joins that space; an
+ * unknown space is made, named from `herdr.space.name` (else unnamed, called after `folder`, the
+ * terminal's live folder); an unknown tab is made unselected, named from `herdr.tab.name` (else
+ * unnamed); a known tab is split. Names come from the first terminal in address order (the order
+ * reconcile adopts in) and only where something is made. A terminal with no `herdr.tab` is a tab
+ * of its own, `adopt:tb:<terminal>`. Ids are the app's (`<machine>/<id>` on another machine).
+ * @param {{ spaces?: (SpaceRow & { tabs?: { id?: string, panes?: any[] }[] })[], panes?: { terminal?: string | null }[] } | SpaceRow[] | null | undefined} layout
+ *   the app's spaces (an array, or `{ spaces, panes }`); a terminal in `panes` is already placed
+ * @param {TerminalAt[]} terminals
+ * @returns {{ id: string, machine: string | null, exists: boolean, name: string | null, folder: string, tabs: { id: string, exists: boolean, name: string | null, terminals: string[] }[] }[]}
+ */
+export declare function pendingSpaces(layout: {
+    spaces?: (SpaceRow & {
+        tabs?: {
+            id?: string;
+            panes?: any[];
+        }[];
+    })[];
+    panes?: {
+        terminal?: string | null;
+    }[];
+} | SpaceRow[] | null | undefined, terminals: TerminalAt[]): {
+    id: string;
+    machine: string | null;
+    exists: boolean;
+    name: string | null;
+    folder: string;
+    tabs: {
+        id: string;
+        exists: boolean;
+        name: string | null;
+        terminals: string[];
+    }[];
+}[];
