@@ -84,7 +84,7 @@ export class ScriptedCore {
   }
   private change(p: any) {
     this.lines!.apply(p);
-    this.emit({ type: "changes", lines: this.lines!, pushed: { docs: false, terminals: true } });
+    this.emit({ type: "changes", lines: this.lines!, pushed: { docs: false, docNames: [], docsUnnamed: false, terminals: true } });
   }
   status(address: string, state: string, more: Record<string, unknown> = {}) {
     this.change({ type: "status", terminal: address, data: { status: { state, app: "claude", ...more } } });
