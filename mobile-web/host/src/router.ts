@@ -41,11 +41,28 @@ export class Reply {
 }
 export const reply = (status: number, body?: unknown, headers?: Record<string, string>): Reply => new Reply(status, body, headers);
 
+/** Where a stream handler writes. `send` returns false once the stream is closed. */
+export interface StreamSink {
+  /** One SSE event: `event: <name>` and `data: <JSON>`. */
+  send(event: string, data: unknown): boolean;
+  /** Ends the response. */
+  close(): void;
+  /** Bytes written but not yet taken by the client (the slow-consumer check). */
+  buffered(): number;
+}
+
+/**
+ * Runs once per stream, after auth. Send events through `sink` (also right away) and return the
+ * unsubscribe, which runs when the client or the host closes the stream. Throw `HttpError` to refuse.
+ */
+export type StreamHandler = (req: ApiRequest, sink: StreamSink) => (() => void) | Promise<() => void>;
+
 interface Route {
   method: string;
   matcher: (path: string) => Record<string, string> | null;
   handler: ApiHandler;
   auth: Auth;
+  stream?: StreamHandler;
 }
 
 function compile(pattern: string | RegExp): Route["matcher"] {
@@ -89,6 +106,14 @@ export class Router {
    */
   add(method: string, path: string | RegExp, handler: ApiHandler, opts: { auth?: Auth } = {}): void {
     this.routes.push({ method: method.toUpperCase(), matcher: compile(path), handler, auth: opts.auth ?? "device" });
+  }
+
+  /**
+   * A GET route that answers `text/event-stream` and stays open. It goes through the same
+   * device auth as `add` (fetch with `Authorization: Bearer`, never a token in the URL).
+   */
+  addStream(path: string | RegExp, handler: StreamHandler): void {
+    this.routes.push({ method: "GET", matcher: compile(path), handler: () => undefined, auth: "device", stream: handler });
   }
 
   match(method: string, path: string): Match {

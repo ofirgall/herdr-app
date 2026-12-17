@@ -136,6 +136,35 @@ control command `set-web {origin, reason?}` (what `start` tells the host after `
 (`host.spawn`, injectable), `layout.ts` finds `@web` blocks. The web origin is: the injected/`set-web` origin, else the url
 in `serve-web.json`, else the local listener when no URL is published, else unavailable (with a reason).
 
+### Data (`data/`)
+
+The data module (`data/index.ts`, `dataModule` in `modules/index.ts`) serves `GET /api/data/snapshot` and the SSE stream
+`GET /api/data/events` (first event `snapshot`, then change events with a growing `seq`, a `: ping` comment every 25 s). Features
+(agent insight, project data, actions, push extensions) plug in without touching the module: write one function and add
+**one import and one array entry** in `data/features.ts` (the only shared file).
+
+```ts
+export const myFeature: DataFeature = (ctx) => {          // ctx: DataContext
+  ctx.addRoute("GET", "/api/places", async (req) => ...);   // device auth, fail closed
+  ctx.addAction("fork");                                     // the snapshot's `actions` is exactly what features add
+  ctx.hub.publish("agent", "mac/t3", summary);               // kinds: agent place create jobs watches tools pr-poller
+  ctx.hub.emit("job-done", { id });                          // an event the snapshot does not keep
+  ctx.onActivate(() => start());  ctx.onDeactivate(() => stop());   // first stream opens / 60 s after the last closes
+  await ctx.exec.exec(["git", "status"], { machine: "devbox", cwd, timeoutMs });   // this computer: host.runner; else core machine.exec
+  await ctx.tools.get("fr", machine);                        // shared-model detection, cached 5 min per machine
+};
+```
+
+- `hub.publish(kind, key, value)` sends only when the JSON changed; `undefined` removes a keyed fact (`agent-gone`). Every
+  (re)connect starts with a full `snapshot`; a client more than 1 MiB behind is closed.
+- Trackers run only while a stream is open (`onActivate`/`onDeactivate`). Things that must always run (ez jobs, command-done)
+  start from the feature function itself.
+- `exec.resolve(name)` throws a 404 `<name> is not a machine this computer knows`; `exec.modExec` is the mods' `exec(cmd, args, {on})` shape.
+  `machine.exec` stdout is base64 on the wire; the seam decodes it. Names from the shared model go through `data/conventions.ts`.
+- Streams: `router.addStream(path, (req, sink) => unsubscribe)`; `sink.send(event, data)`, `sink.close()`. `http.closeStreamsOf(deviceId)`
+  ends a revoked device's streams (the data module hooks `onDeviceRevoked`).
+- Tests: `test/data/helpers.ts` (`scriptedCore`, `dataHost`; the API is described at its top).
+
 ### CoreLink (`core-link.ts`)
 
 ```ts

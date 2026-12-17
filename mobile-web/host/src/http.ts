@@ -1,7 +1,7 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { startRelay, type RelayHandle } from "../../relay/src/relay.ts";
-import { HttpError, Reply, Router, type ApiRequest, type Device } from "./router.ts";
+import { HttpError, Reply, Router, type ApiRequest, type Device, type StreamHandler, type StreamSink } from "./router.ts";
 import { serveStatic } from "./static.ts";
 
 export const DEFAULT_PORT = 8077;
@@ -17,6 +17,8 @@ export interface HttpOptions {
   /** Request body limit for JSON, bytes. Default 64 KiB. */
   bodyLimit?: number;
   connectTimeoutMs?: number;
+  /** Comment line on every open event stream, ms. Default 25 s. */
+  heartbeatMs?: number;
   log?: (line: string) => void;
 }
 
@@ -32,6 +34,7 @@ export class Http {
   private bodyLimit: number;
   private dist: string;
   private opts: HttpOptions;
+  private streams = new Set<{ deviceId: string; end: () => void }>();
 
   constructor(opts: HttpOptions) {
     this.opts = opts;
@@ -82,7 +85,15 @@ export class Http {
 
   get port(): number { return (this.server.address() as AddressInfo | null)?.port ?? 0; }
 
+  /** Ends every open event stream of a device (it was revoked). Returns how many. */
+  closeStreamsOf(deviceId: string): number {
+    let n = 0;
+    for (const s of [...this.streams]) if (s.deviceId === deviceId) { s.end(); n++; }
+    return n;
+  }
+
   async close(): Promise<void> {
+    for (const s of [...this.streams]) s.end();
     await this.relay?.close();
     this.relay = undefined;
     if (!this.server.listening) return;
@@ -102,6 +113,56 @@ export class Http {
     await serveStatic(this.dist, req, res, path);
   }
 
+  /** An event stream: headers once the handler accepted, a heartbeat comment, cleanup on close. */
+  private async stream(req: IncomingMessage, res: ServerResponse, url: URL, handler: StreamHandler, params: Record<string, string>, device: Device): Promise<void> {
+    let started = false;
+    let closed = false;
+    const queue: string[] = [];
+    let unsubscribe: (() => void) | undefined;
+    let timer: ReturnType<typeof setInterval> | undefined;
+    const entry = { deviceId: device.id, end: () => end() };
+    const end = () => {
+      if (closed) return;
+      closed = true;
+      clearInterval(timer);
+      this.streams.delete(entry);
+      try { unsubscribe?.(); } catch (e) { this.opts.log?.(`http: stream cleanup: ${e}`); }
+      if (!res.writableEnded) res.end();
+    };
+    const write = (text: string) => { if (started) res.write(text); else queue.push(text); };
+    const sink: StreamSink = {
+      send: (event, data) => {
+        if (closed) return false;
+        write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+        return true;
+      },
+      close: end,
+      buffered: () => res.writableLength + queue.reduce((n, q) => n + q.length, 0),
+    };
+    res.on("close", end);
+    this.streams.add(entry);
+    try {
+      unsubscribe = await handler({
+        method: "GET", path: url.pathname, params, query: url.searchParams, headers: req.headers,
+        body: undefined, device, remoteAddress: req.socket.remoteAddress, raw: req,
+      } satisfies ApiRequest, sink);
+    } catch (e) {
+      closed = true;
+      this.streams.delete(entry);
+      throw e;
+    }
+    if (closed) { try { unsubscribe(); } catch { /* already closing */ } return; }
+    started = true;
+    res.writeHead(200, {
+      "Content-Type": "text/event-stream; charset=utf-8", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff",
+      Connection: "keep-alive", "X-Accel-Buffering": "no",
+    });
+    res.flushHeaders();
+    for (const q of queue.splice(0)) res.write(q);
+    timer = setInterval(() => { if (!closed) res.write(": ping\n\n"); }, this.opts.heartbeatMs ?? 25_000);
+    timer.unref?.();
+  }
+
   private async api(req: IncomingMessage, res: ServerResponse, url: URL): Promise<void> {
     const method = req.method ?? "GET";
     try {
@@ -115,6 +176,7 @@ export class Http {
         device = token ? await this.authenticateDevice(token) : null;
         if (!device) throw new HttpError(401, "unauthorized", { "WWW-Authenticate": "Bearer" });
       }
+      if (m.route.stream) return await this.stream(req, res, url, m.route.stream, m.params, device!);
       const body = method === "GET" || method === "HEAD" ? undefined : await readJson(req, this.bodyLimit);
       const out = await m.route.handler({
         method, path: url.pathname, params: m.params, query: url.searchParams, headers: req.headers,
