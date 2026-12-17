@@ -397,7 +397,9 @@ layout's look and a block can differ:
   while it covers at least 70% of the visible cells or 80% of the perimeter.
   A different color reaches the padding where it runs for four or more
   consecutive cells along the edge or straight inward from it. A short colored
-  accent inside that band or at its end leaves the band continuous.
+  accent inside that band or at its end leaves the band continuous. A top or
+  bottom row drawn with Powerline separators (U+E0B0–U+E0D7: arrow or rounded
+  caps, as in a bubble statusline) isn't extended: that edge keeps the base fill.
   A terminal also displayed in an agent block keeps its existing padding colors.
 - `terminal_scroll_speed`: wheel and trackpad multiplier (default 1, clamped
   to 0.1..5), including mouse reports to programs. Small moves accumulate.

@@ -2339,6 +2339,13 @@ fn padding_background(frame: &vt::Frame, previous: Option<Option<Rgb>>) -> Optio
     (matches >= BAND_CELLS && matches * 5 >= total * 4).then_some(candidate)
 }
 
+/// Powerline's separators and Nerd Fonts' Powerline Extra ones (arrows,
+/// rounded caps, slants, flames, pixels, trapezoids). The icons before them
+/// (U+E0A0..U+E0A3: branch, line number, lock) sit inside plain bars.
+fn powerline_separator(cell: &vt::Cell) -> bool {
+    cell.text.chars().next().is_some_and(|c| ('\u{e0b0}'..='\u{e0d7}').contains(&c))
+}
+
 fn padding_runs(frame: &vt::Frame, base: Option<Rgb>, mut paint: impl FnMut(GridEdge, std::ops::Range<usize>, Hsla)) {
     use GridEdge::*;
     let Some(first) = frame.rows.first().filter(|row| !row.is_empty()) else { return };
@@ -2371,6 +2378,16 @@ fn padding_runs(frame: &vt::Frame, base: Option<Rgb>, mut paint: impl FnMut(Grid
             }
             pending = Some((i, color));
         };
+        // A top or bottom row drawn with Powerline separators (a bubble or arrow
+        // statusline) can't be extended: its caps are glyphs on another
+        // background. That edge takes the base and leaves its corners to the sides.
+        if matches!(edge, Top | Bottom)
+            && frame.rows[if edge == Top { 0 } else { rows - 1 }].iter().any(powerline_separator)
+        {
+            (0..len).for_each(|i| fill_cell(i, base));
+            fill_cell(len, None);
+            continue;
+        }
         let mut from = 0;
         let mut previous_band = None;
         while from < len {
@@ -5497,6 +5514,85 @@ mod tests {
             (GridEdge::Right, 0..1, hsla(vt::theme().palette16[2])),
             (GridEdge::Right, 5..6, hsla(vt::theme().palette16[1])),
         ]);
+    }
+
+    /// The runs `padding_runs` paints for a 40×12 alternate screen on the
+    /// editor background (29,32,38), after `draw` has written to it.
+    fn editor_padding_runs(draw: &[u8]) -> Vec<(super::GridEdge, std::ops::Range<usize>, gpui::Hsla)> {
+        use super::*;
+        let mut vt = Vt::new(40, 12);
+        vt.write(b"\x1b[?1049h\x1b[48;2;29;32;38m\x1b[2J\x1b[0m");
+        vt.write(draw);
+        let frame = vt.frame();
+        let base = padding_background(&frame, None).flatten();
+        assert_eq!(base, Some(Rgb(29, 32, 38)));
+        let mut runs = Vec::new();
+        padding_runs(&frame, base, |edge, cells, color| runs.push((edge, cells, color)));
+        runs
+    }
+
+    /// A lualine "bubbles" statusline (cmdheight=0), as captured from Neovim:
+    /// rounded caps on the editor background around " NORMAL ", the branch,
+    /// the file name and the position.
+    const BUBBLE_STATUSLINE: &str = concat!(
+        "\x1b[12;1H",
+        "\x1b[48;2;29;32;38;38;2;104;138;168m\u{e0b6}",
+        "\x1b[48;2;104;138;168;38;2;29;32;38m NORMAL ",
+        "\x1b[48;2;5;57;87;38;2;200;200;200m \u{e0a0} main ",
+        "\x1b[48;2;5;24;41;38;2;5;57;87m\u{e0b4}",
+        "\x1b[48;2;5;24;41;38;2;200;200;200msrc/terminal.rs",
+        "\x1b[48;2;5;24;41;38;2;104;138;168m\u{e0b6}",
+        "\x1b[48;2;104;138;168;38;2;29;32;38m 1:1 ",
+        "\x1b[48;2;29;32;38;38;2;104;138;168m\u{e0b4}",
+        "\x1b[0m",
+    );
+
+    #[test]
+    fn a_bubble_statusline_on_the_bottom_row_leaves_the_bottom_padding_to_the_base() {
+        use super::*;
+        use GridEdge::*;
+        let base = hsla(Rgb(29, 32, 38));
+        assert_eq!(editor_padding_runs(BUBBLE_STATUSLINE.as_bytes()), [
+            (Top, 0..40, base), (Bottom, 0..40, base), (Left, 0..12, base), (Right, 0..12, base),
+        ]);
+    }
+
+    #[test]
+    fn a_bubble_statusline_leaves_a_plain_tab_line_on_the_other_edge_alone() {
+        use super::*;
+        use GridEdge::*;
+        let base = hsla(Rgb(29, 32, 38));
+        let tabs = hsla(Rgb(173, 55, 79));
+        let draw = format!("\x1b[1;1H\x1b[48;2;173;55;79m\x1b[2K buffers \x1b[0m{BUBBLE_STATUSLINE}");
+        assert_eq!(editor_padding_runs(draw.as_bytes()), [
+            (Top, 0..40, tabs), (Bottom, 0..40, base),
+            (Left, 0..1, tabs), (Left, 1..12, base),
+            (Right, 0..1, tabs), (Right, 1..12, base),
+        ]);
+        // The same tab line drawn with rounded caps keeps the base on top too.
+        let draw = format!("\x1b[1;1H\x1b[48;2;173;55;79m\x1b[2K\u{e0b6} buffers \u{e0b4}\x1b[0m{BUBBLE_STATUSLINE}");
+        assert_eq!(editor_padding_runs(draw.as_bytes()), [
+            (Top, 0..40, base), (Bottom, 0..40, base),
+            (Left, 0..1, tabs), (Left, 1..12, base),
+            (Right, 0..1, tabs), (Right, 1..12, base),
+        ]);
+    }
+
+    #[test]
+    fn a_plain_colored_bottom_bar_still_reaches_the_padding() {
+        use super::*;
+        use GridEdge::*;
+        let base = hsla(Rgb(29, 32, 38));
+        let bar = hsla(Rgb(5, 24, 41));
+        // The branch icon (U+E0A0) is a Powerline glyph but not a separator.
+        for text in [" NORMAL  main  src/terminal.rs", " NORMAL \u{e0a0} main  src/terminal.rs"] {
+            let draw = format!("\x1b[12;1H\x1b[48;2;5;24;41m\x1b[2K{text}\x1b[0m");
+            assert_eq!(editor_padding_runs(draw.as_bytes()), [
+                (Top, 0..40, base), (Bottom, 0..40, bar),
+                (Left, 0..11, base), (Left, 11..12, bar),
+                (Right, 0..11, base), (Right, 11..12, bar),
+            ], "{text:?}");
+        }
     }
 
     #[test]
