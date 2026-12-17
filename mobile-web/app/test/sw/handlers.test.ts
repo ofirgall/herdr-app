@@ -90,3 +90,31 @@ describe("notification click", () => {
     expect(openWindow).toHaveBeenCalledWith(`${SCOPE}#/t/studio/mb-air%2Ft3`);
   });
 });
+
+describe("the host's command and worktree kinds", () => {
+  const kinds: [string, string][] = [
+    ["command finished", "/#/t/studio/t14"],
+    ["worktree ready", "/#/space/studio/s-new-1"],
+    ["worktree failed", "/#/"],
+  ];
+
+  it("shows each with its tap URL and tag", async () => {
+    for (const [t, u] of kinds) {
+      const { s, showNotification } = scope();
+      await onPush(s, data({ t, b: "x", u, tag: `k/${u}` }));
+      expect(showNotification).toHaveBeenCalledWith(t, expect.objectContaining({ data: { url: u }, tag: `k/${u}`, renotify: true }));
+    }
+  });
+
+  it("a tap focuses the open window and tells it the URL; with none open it opens one", async () => {
+    for (const [, u] of kinds) {
+      const c = client(`${SCOPE}#/`, { focused: true });
+      const a = scope([c]);
+      await onNotificationClick(a.s, { data: { url: u }, close: vi.fn() });
+      expect(c.postMessage).toHaveBeenCalledWith({ type: OPEN_MESSAGE, url: new URL(u, SCOPE).href });
+      const b = scope([]);
+      await onNotificationClick(b.s, { data: { url: u }, close: vi.fn() });
+      expect(b.openWindow).toHaveBeenCalledWith(new URL(u, SCOPE).href);
+    }
+  });
+});

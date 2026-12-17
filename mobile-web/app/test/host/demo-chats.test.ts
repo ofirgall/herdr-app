@@ -33,3 +33,23 @@ describe("demo chats", () => {
     expect((await err.json()).error).toBe("fr has no resume command for pi");
   });
 });
+
+describe("demo resume makes the terminal", () => {
+  it("spawns the resumed chat's terminal in its machine's fake core, marked new, once per request", async () => {
+    const { demoCore } = await import("../../src/demo/index");
+    const post = (machine: string, id: string, requestId: string) => host("/api/actions/resume", { method: "POST", headers: auth, body: JSON.stringify({ requestId, machine, id }) }).then((r) => r.json());
+    const a = await post("studio", "c-pair-1", "req-1");
+    const core = demoCore("127.0.0.1");
+    const t = core.m.terminals.find((x) => x.address === a.terminal);
+    expect(t?.labels).toMatchObject({ "herdr.fresh": "phone", "herdr.space": a.space });
+    expect(core.m.spaces.some((s) => s.id === a.space)).toBe(true);
+    expect(await post("studio", "c-pair-1", "req-1")).toEqual(a);
+    const b = await post("vps", "v-pair-1", "req-2");
+    expect(demoCore("vps.example.net").m.terminals.some((x) => x.address === b.terminal)).toBe(true);
+  });
+
+  it("the snapshot lets Past chats search studio too", async () => {
+    const { demoSnapshot } = await import("../../src/demo/host-data");
+    expect(Object.keys(demoSnapshot().machineTools)).toEqual(["studio", "vps", "mac"]);
+  });
+});

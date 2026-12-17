@@ -230,6 +230,32 @@ describe("settings", () => {
     expect(e.host.prefs).toEqual({ needsYou: true, finished: true, hideText: true, commandDone: true, ezJobs: true });
   });
 
+  it("Command finished and Worktrees switches show when the host has those prefs, and are saved", async () => {
+    const e = await settings();
+    await until(() => !sw(e.root, "Finished").disabled, "prefs");
+    expect(sw(e.root, "Command finished").getAttribute("aria-checked")).toBe("true");
+    expect(sw(e.root, "Worktrees").getAttribute("aria-checked")).toBe("true");
+    expect(byText(e.root, "*", "Pull request")).toBeNull();
+    await click(sw(e.root, "Command finished"));
+    await click(sw(e.root, "Worktrees"));
+    await until(() => e.host.calls("/api/push/prefs", "PUT").length === 2, "puts");
+    expect(e.host.calls("/api/push/prefs", "PUT").map((c) => c.body)).toEqual([{ commandDone: false }, { ezJobs: false }]);
+    expect(sw(e.root, "Command finished").getAttribute("aria-checked")).toBe("false");
+  });
+
+  it("a host without those prefs shows neither switch", async () => {
+    const e = await settings();
+    e.unmount();
+    e.host.prefs = { needsYou: true, finished: false, hideText: false } as typeof e.host.prefs;
+    e.services.host.pairing.patch({ prefs: undefined });
+    const m = await mount(e.services, <SettingsScreen />);
+    cleanup.push(m.unmount);
+    await until(() => e.host.calls("/api/push/prefs", "GET").length >= 2 && !sw(m.root, "Finished").disabled, "old prefs");
+    expect(sw(m.root, "Command finished")).toBeUndefined();
+    expect(sw(m.root, "Worktrees")).toBeUndefined();
+    expect(sw(m.root, "Needs you")).toBeDefined();
+  });
+
   it("shows this device's name and key fingerprint; Unpair forgets the token and host machines and says how to revoke", async () => {
     const e = await screen(<SettingsScreen />, { paired: true }, { "host:studio": {}, lab: {} }, [config("host:studio", { name: "studio", source: "host" }), config("lab")]);
     await until(() => $(e.root, "[data-testid=device-fingerprint]")!.textContent === fakeKey.fingerprint, "fingerprint");

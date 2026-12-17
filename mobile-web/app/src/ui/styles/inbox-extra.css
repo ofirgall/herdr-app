@@ -1,0 +1,9 @@
+/* Inbox rows that are not agents: failed ez jobs and watched commands (ux-spec 2.3). */
+.rows .arow-wrap.xrow { display: flex; align-items: center; gap: 10px; padding: 10px 12px; }
+.rows .arow-wrap.xrow.needs-you { border-color: var(--blocked); }
+.xrow-main { flex: 1; min-width: 0; }
+.xrow-line1 { display: flex; align-items: center; gap: 8px; font-weight: 600; color: var(--text); }
+.xrow-line2 { margin-top: 2px; font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
+.xmark.bad { color: var(--blocked); }
+.xmark.ok { color: #3fb97f; }
+.xrow-actions { display: flex; gap: 6px; flex-shrink: 0; }

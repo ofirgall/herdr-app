@@ -33,7 +33,8 @@ export type PairPoll =
 /** `GET /api/web`: whether the host's web origin is up (design D1). */
 export interface WebStatus { available: boolean; origin?: string; reason?: string }
 
-export interface PushPrefs { needsYou: boolean; finished: boolean; hideText: boolean; commandDone: boolean; ezJobs: boolean }
+/** `commandDone` and `ezJobs` are absent from a host that predates those kinds. */
+export interface PushPrefs { needsYou: boolean; finished: boolean; hideText: boolean; commandDone?: boolean; ezJobs?: boolean }
 
 export interface PushSubscriptionBody { endpoint: string; keys: { p256dh: string; auth: string } }
 

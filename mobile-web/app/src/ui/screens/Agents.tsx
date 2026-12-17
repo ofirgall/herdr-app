@@ -1,4 +1,4 @@
-import { useMemo } from "preact/hooks";
+import { useEffect, useMemo } from "preact/hooks";
 import { GROUP_ORDER, groupRows, targetKey, type AgentRow as InboxRow, type MachineSession } from "../../core";
 import { MachineBanners } from "../components";
 import { AgentRow, viewOfInbox } from "../rows/AgentRow";
@@ -7,8 +7,12 @@ import { gitSource } from "../git";
 import { useTree } from "../use-tree";
 import { GROUP_LABEL } from "../format";
 import { useNow, useSubscription } from "../hooks";
-import { hrefOf } from "../route";
+import { hrefOf, navigate, terminalHref } from "../route";
 import { useServices } from "../services";
+import { estimateTermSize } from "../format";
+import { toast } from "../toasts";
+import { startAgent } from "../../core";
+import { commandLine, dismiss, dismissedKeys, failedNow, rememberJobs, storedJobs, watchedDone, type FailedJob, type WatchedDone } from "../inbox-extra";
 
 export const FILTER_PREF = "inbox.machine";
 
@@ -37,10 +41,49 @@ export function machineChips(sessions: readonly MachineSession[], rows: readonly
 const inChip = (c: MachineChip) => (r: InboxRow) =>
   c.on ? r.machineId === c.sessionId && r.origin === c.on : (r.machineId === c.sessionId && !r.origin) || r.origin === c.name;
 
+/** A failed ez job as a Needs-you row: the error, View log (only with a log path), Dismiss. */
+function JobRow({ job, onViewLog, onDismiss }: { job: FailedJob; onViewLog: () => void; onDismiss: () => void }) {
+  return (
+    <div class="arow-wrap inbox xrow needs-you" data-testid="job-row">
+      <div class="xrow-main">
+        <div class="xrow-line1"><span class="xmark bad" aria-hidden="true">✕</span><span class="xname">Couldn't create {job.name}</span></div>
+        <div class="xrow-line2">{job.error || "The ez job failed."}</div>
+      </div>
+      <div class="xrow-actions">
+        {job.log ? <button class="btn small" onClick={onViewLog}>View log</button> : null}
+        <button class="btn small" onClick={onDismiss}>Dismiss</button>
+      </div>
+    </div>
+  );
+}
+
+/** A watched command that finished: non-zero is Needs you, zero is Done. */
+function CommandRow({ w, onOpen, onDismiss }: { w: WatchedDone; onOpen: () => void; onDismiss: () => void }) {
+  const bad = w.exit !== 0;
+  return (
+    <div class={`arow-wrap inbox xrow ${bad ? "needs-you" : "done"}`} data-testid="command-row">
+      <div class="xrow-main">
+        <div class="xrow-line1"><span class={`xmark ${bad ? "bad" : "ok"}`} aria-hidden="true">{bad ? "✕" : "✓"}</span><span class="xname">{w.title}</span></div>
+        <div class="xrow-line2 mono">{commandLine(w)}</div>
+      </div>
+      <div class="xrow-actions">
+        <button class="btn small" onClick={onOpen}>Open</button>
+        <button class="btn small" onClick={onDismiss}>Dismiss</button>
+      </div>
+    </div>
+  );
+}
+
 export function AgentsScreen() {
-  const { machines, store } = useServices();
+  const { machines, store, hostData } = useServices();
   useSubscription(machines);
   useSubscription(store);
+  // Failed ez jobs stay on this device until dismissed (a toast is missed in a pocket).
+  const failedCreates = hostData?.creates.value;
+  const lastJob = hostData?.lastJob.value;
+  useEffect(() => {
+    rememberJobs(store, failedNow(failedCreates ?? [], lastJob, Date.now()));
+  }, [store, failedCreates, lastJob]);
   const now = useNow();
   const sessions = machines.list();
   const tree = useTree(sessions, { git: gitSource.value });
@@ -52,6 +95,24 @@ export function AgentsScreen() {
   const filter = chip?.key;
   const rows = chip ? all.filter(inChip(chip)) : all;
   const groups = groupRows(rows);
+  const dismissed = dismissedKeys(store);
+  const jobs = chip ? [] : storedJobs(store).filter((j) => !dismissed.has(`job:${j.id}`));
+  const watched = watchedDone(chip ? sessions.filter((x) => x.config.id === chip.sessionId) : sessions, dismissed);
+  const extra: Record<"needs-you" | "done", { jobs: FailedJob[]; cmds: WatchedDone[] }> = {
+    "needs-you": { jobs, cmds: watched.filter((w) => w.exit !== 0) },
+    done: { jobs: [], cmds: watched.filter((w) => w.exit === 0) },
+  };
+  const hasExtra = jobs.length + watched.length > 0;
+  const viewLog = async (j: FailedJob) => {
+    const s = sessions.find((x) => x.config.name === hostData?.machine.value && x.state.status.kind === "connected") ?? sessions.find((x) => x.state.status.kind === "connected");
+    if (!s || !j.log) return toast("Connect to your computer to open the log.", { error: true });
+    try {
+      const address = await startAgent(s, { program: "less", prompt: j.log, cwd: j.repo ?? "", ...estimateTermSize(window.innerWidth, window.innerHeight) });
+      navigate(terminalHref(s.config.id, address));
+    } catch (e) {
+      toast(e instanceof Error ? e.message : String(e), { error: true });
+    }
+  };
   const shown = chip ? sessions.filter((s) => s.config.id === chip.sessionId) : sessions;
 
   if (!sessions.length) {
@@ -81,7 +142,7 @@ export function AgentsScreen() {
         </div>
       ) : null}
       <MachineBanners sessions={shown} />
-      {!rows.length ? (
+      {!rows.length && !hasExtra ? (
         <div class="empty">
           <div class="big">No agents running</div>
           <div>Agents started on {chip ? chip.name : "your machines"} show up here.</div>
@@ -90,16 +151,22 @@ export function AgentsScreen() {
       ) : (
         GROUP_ORDER.map((g) => {
           const list = groups[g];
-          if (!list.length) return null;
+          const more = g === "needs-you" || g === "done" ? extra[g] : undefined;
+          const nExtra = (more?.jobs.length ?? 0) + (more?.cmds.length ?? 0);
+          if (!list.length && !nExtra) return null;
           const pinned = list.filter((r) => r.pinned).length;
           return (
             <section class="group" key={g} aria-label={GROUP_LABEL[g]}>
               <div class="group-head">
                 <span>{GROUP_LABEL[g]}</span>
-                <span class="count">{list.length}</span>
+                <span class="count">{list.length + nExtra}</span>
                 {pinned ? <span class="pins">{pinned} pinned</span> : null}
               </div>
               <div class="rows">
+                {more?.jobs.map((j) => <JobRow key={`job:${j.id}`} job={j} onViewLog={() => void viewLog(j)} onDismiss={() => dismiss(store, `job:${j.id}`)} />)}
+                {more?.cmds.map((w) => (
+                  <CommandRow key={w.key} w={w} onOpen={() => { dismiss(store, w.key); navigate(terminalHref(w.machineId, w.address)); }} onDismiss={() => dismiss(store, w.key)} />
+                ))}
                 {list.map((r) => <AgentRow key={`${r.machineId}/${r.address}`} variant="inbox" now={now} view={viewOfInbox(r, nodes.get(`${r.machineId}/${r.address}`))} />)}
               </div>
             </section>

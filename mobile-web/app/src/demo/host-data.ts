@@ -41,7 +41,7 @@ export function demoSnapshot(now = Date.now()): Snapshot {
       gh: { ok: true, state: "available", version: "2.60.0" },
       git: { ok: true, state: "available", version: "2.46.0" },
     },
-    machineTools: { vps: { reachable: true, fr: fr(true, "vps") }, mac: { reachable: true, fr: fr(false, "mac") } },
+    machineTools: { studio: { reachable: true, fr: fr(true, "studio") }, vps: { reachable: true, fr: fr(true, "vps") }, mac: { reachable: true, fr: fr(false, "mac") } },
     agents: {
       "vps/t1": summary({ folder: "/home/me/code/api", branch: "mobile-tree", title: "Edit src/middleware/limit.ts?",
         subagents: [unit("sa1", "general-purpose", "Find where limits are read", "running", ago(80)), unit("sa2", "Explore", "List the users routes", "done", ago(200), ago(60))],
@@ -81,7 +81,7 @@ export function demoScript(now = Date.now()): [number, DataEvent][] {
     [2500, { type: "agent", seq: 2, key: "vps/t1", value: upd(t1, [...t1.subagents, unit("sa5", "general-purpose", "Check the rate-limit tests", "running", now + 2500)], t1.shells) }],
     [4500, { type: "create", seq: 3, key: "cr2", value: cr2 }],
     [7000, { type: "agent", seq: 4, key: "vps/t7", value: upd(t7, t7.subagents.map((s) => (s.id === "sa4" ? { ...s, state: "done", endedAt: now + 7000 } : s)), t7.shells) }],
-    [9000, { type: "create", seq: 5, key: "cr2", value: { ...cr2, state: "failed", error: "ez: branch dark-mode already exists", log: "ez: creating worktree\nfatal: a branch named 'dark-mode' already exists" } }],
+    [9000, { type: "create", seq: 5, key: "cr2", value: { ...cr2, state: "failed", error: "ez: branch dark-mode already exists", log: "/home/me/.local/state/ez/jobs/dark-mode.log" } }],
     [13000, { type: "create", seq: 6, key: "cr1", value: create({ id: "cr1", branch: "cart-rewrite", repo: "/home/me/code/web", state: "ready", space: "s-cart", terminal: "t20" }) }],
     [16000, { type: "create", seq: 7, key: "cr2", gone: true }],
   ];

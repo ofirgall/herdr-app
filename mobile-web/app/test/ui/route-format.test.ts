@@ -53,6 +53,14 @@ describe("routes", () => {
     }
   });
 
+  it("opens the URLs the host's notification kinds carry", () => {
+    // command finished: the terminal; worktree ready: the Space screen (pending until adopted); failed: the Inbox.
+    expect(parseRoute("/#/t/studio/mb-air%2Ft3".replace(/^\//, ""))).toEqual({ name: "terminal", machineId: "studio", address: "mb-air/t3" });
+    expect(parseRoute("#/space/studio/s-new-1")).toEqual({ name: "space", machineId: "studio", spaceId: "s-new-1" });
+    expect(parseRoute("#/")).toEqual({ name: "agents" });
+    expect(new URL("/#/space/studio/s-new-1", "https://phone.example/").hash).toBe("#/space/studio/s-new-1");
+  });
+
   it("only the four tabs are top-level", () => {
     const top = (r: Route) => isTopLevel(r);
     expect([{ name: "agents" }, { name: "spaces" }, { name: "prs" }, { name: "search" }].every((r) => top(r as Route))).toBe(true);

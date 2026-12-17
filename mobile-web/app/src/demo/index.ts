@@ -117,10 +117,11 @@ function vps(): DemoMachine {
         sinceMin: 1, turn: 1, labels: { "herdr.seen": "0", "herdr.space": "s-pay", "herdr.space.name": "payments", "herdr.space.parent": "s-api", "herdr.tab": "tab-pay", "herdr.fresh": "phone", keep: "true" },
         screen: claudeScreen("/home/me/code/payments", "scaffold the payments service", ["Read package.json"]),
       }),
-      agent("t11", "claude-code", "/home/me/code/api-fix", "done", { sinceMin: 12, turn: 2, labels: { "herdr.seen": "1", "herdr.link.preview": "http://localhost:3000/login", "herdr.watch": "1", "notify.done": "npm test" }, screen: claudeScreen("/home/me/code/api-fix", "fix the login redirect", ["Edit src/login.ts"], `${C.green}⏺${C.reset} Redirect fixed, tests pass.\r\n\r\n${C.gray}>${C.reset} `) }),
+      agent("t11", "claude-code", "/home/me/code/api-fix", "done", { sinceMin: 12, turn: 2, labels: { "herdr.seen": "1", "herdr.link.preview": "http://localhost:3000/login", "herdr.watch": "1", "notify.done": "1:1", "notify.cmd": "npm test" }, screen: claudeScreen("/home/me/code/api-fix", "fix the login redirect", ["Edit src/login.ts"], `${C.green}⏺${C.reset} Redirect fixed, tests pass.\r\n\r\n${C.gray}>${C.reset} `) }),
       agent("t12", "claude-code", "/home/me/code/api", "idle", { sinceMin: 50, turn: 3, labels: { "herdr.seen": "3", "claude.transcript": "/home/me/.claude/projects/api/abc.jsonl" }, screen: claudeScreen("/home/me/code/api", "add the tree endpoint", ["Write src/tree.ts"]) }),
       plain("t5", "server", "/home/me/code/web", "npm run dev", serverScreen()),
-      plain("t6", "shell", "/home/me/code/api", "bash", `${shellPrompt("~/code/api")}git status\r\nOn branch main\r\nnothing to commit, working tree clean\r\n${shellPrompt("~/code/api")}`),
+      // A watched command that finished fine (Inbox: Done) next to t11's failed one (Needs you).
+      { ...plain("t6", "shell", "/home/me/code/api", "bash", `${shellPrompt("~/code/api")}git status\r\nOn branch main\r\nnothing to commit, working tree clean\r\n${shellPrompt("~/code/api")}`), labels: { "herdr.watch": "1", "notify.done": "1:0", "notify.cmd": "just build" } },
     ],
     spaces: [
       { id: "s-api", name: "api", folder: "/home/me/code/api", tabs: [
@@ -214,7 +215,12 @@ function coreFor(host: string): FakeCore {
   return c;
 }
 
-setDemoSpawn((o) => coreFor("127.0.0.1").spawnSpace(o));
+/** The demo's host: which fake core makes a space for each machine name the phone knows. */
+const HOST_OF: Record<string, string> = { studio: "127.0.0.1", vps: "vps.example.net", mac: "mac-mini.local" };
+/** The fake core of a host (tests look at what the demo host made). */
+export const demoCore = coreFor;
+
+setDemoSpawn(({ machine, ...o }) => coreFor(HOST_OF[machine ?? "studio"] ?? "127.0.0.1").spawnSpace(o));
 
 /** A transport for a machine without `hc`: the login shell says so on stderr and exits. */
 function missingCore(): Transport {

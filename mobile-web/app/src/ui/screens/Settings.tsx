@@ -104,6 +104,12 @@ export function SettingsScreen() {
         <Switch label="Notifications" checked={on} disabled={busy || !usable} onChange={(v) => void toggle(v)} note={notifyNote(state)} />
         <Switch label="Needs you" checked={prefs?.needsYou ?? true} disabled={prefsOff} onChange={(v) => void setPref("needsYou", v)} note="An agent is blocked or hit an error." />
         <Switch label="Finished" checked={prefs?.finished ?? false} disabled={prefsOff} onChange={(v) => void setPref("finished", v)} note="An agent finished a turn you haven't seen." />
+        {prefs && prefs.commandDone !== undefined ? (
+          <Switch label="Command finished" checked={prefs.commandDone} disabled={prefsOff} onChange={(v) => void setPref("commandDone", v)} note="A command you're watching ended." />
+        ) : null}
+        {prefs && prefs.ezJobs !== undefined ? (
+          <Switch label="Worktrees" checked={prefs.ezJobs} disabled={prefsOff} onChange={(v) => void setPref("ezJobs", v)} note="A worktree you started is ready, or couldn't be made." />
+        ) : null}
         <Switch label="Hide agent text" checked={prefs?.hideText ?? false} disabled={prefsOff} onChange={(v) => void setPref("hideText", v)} note="Notifications say only “An agent needs you”." />
         <div class="setting-foot" data-testid="subscription">
           {paired ? (on ? "This phone is subscribed. Test it with herdr-mobile push-test on the computer." : "This phone is not subscribed.") : "Pair with your computer to get notifications."}

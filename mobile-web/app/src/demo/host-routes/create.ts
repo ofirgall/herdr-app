@@ -7,10 +7,13 @@ import type { HostCreate } from "../../host/api";
 import { emitDemoEvent } from "./jobs";
 import { reply, type DemoHandler } from "./index";
 
-export interface DemoSpawn { (o: { folder: string; name?: string; terminal?: boolean; space?: string }): { address: string; space: string } }
+/** `machine`: the phone's name for the machine whose core makes the space (default: the paired computer). */
+export interface DemoSpawn { (o: { folder: string; name?: string; terminal?: boolean; space?: string; machine?: string }): { address: string; space: string } }
 let spawn: DemoSpawn | undefined;
 /** The demo's fake core makes the space (set by `demo/index.ts`). */
 export const setDemoSpawn = (fn: DemoSpawn): void => { spawn = fn; };
+/** Resume makes its space through the same spawner. */
+export const demoSpawn: DemoSpawn = (o) => (spawn ? spawn(o) : { address: "t1", space: o.space ?? "s-site" });
 
 const REPOS = [
   { path: "/Users/me/code/site", name: "site", branch: "main", repo: "r-site", is_git: true, default_branch: "main", tags: ["open"] },
@@ -77,7 +80,7 @@ export const routes: DemoHandler[] = [
     const fact: HostCreate = { id: cid, branch, repo: folder, space, state: "creating", name: String(body.name || branch) };
     emitDemoEvent({ type: "create", key: cid, value: fact });
     if (/^fail/.test(branch)) {
-      setTimeout(() => emitDemoEvent({ type: "create", key: cid, value: { ...fact, state: "failed", error: `ez: could not make ${branch}`, log: "fatal: demo failure" } }), 4000);
+      setTimeout(() => emitDemoEvent({ type: "create", key: cid, value: { ...fact, state: "failed", error: `ez: could not make ${branch}`, log: "/home/me/.local/state/ez/jobs/demo-failure.log" } }), 4000);
       setTimeout(() => emitDemoEvent({ type: "create", key: cid, gone: true }), 16000);
     } else {
       setTimeout(() => {

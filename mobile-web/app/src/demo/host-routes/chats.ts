@@ -7,6 +7,7 @@
 import type { ChatPreview, ChatRow } from "../../host/api";
 import type { DemoHandler } from "./index";
 import { reply } from "./index";
+import { demoSpawn } from "./create";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -89,8 +90,15 @@ export const routes: DemoHandler[] = [
     if (seed.agent === "pi") return reply(409, { error: "fr has no resume command for pi" });
     if (seed.running) return reply(200, { machine, focus: seed.running });
     // A new terminal in a new space the desktop marks `herdr.fresh=phone`, one per requestId (a retry gets the same).
-    return reply(200, { machine, terminal: `t${20 + (hash(String(requestId)) % 70)}`, space: `s-resume-${String(requestId).slice(0, 6)}` });
+    // The terminal is made in that machine's fake core, so the pending space has a terminal to become.
+    const key = `${machine}:${requestId}`;
+    let made = resumed.get(key);
+    if (!made) {
+      made = demoSpawn({ machine, folder: seed.dir, ...(seed.title ? { name: seed.title } : {}), space: `s-resume-${String(requestId).slice(0, 6)}` });
+      resumed.set(key, made);
+    }
+    return reply(200, { machine, terminal: made.address, space: made.space });
   },
 ];
 
-const hash = (s: string) => [...s].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7);
+const resumed = new Map<string, { address: string; space: string }>();

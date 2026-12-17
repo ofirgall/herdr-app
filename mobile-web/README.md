@@ -101,6 +101,64 @@ the row disabled; a restarted host or a taken web port shows web panes as
 unavailable until `start` runs again (with another `--web-port` if needed);
 two pages open at once in separate browser tabs share one cookie.
 
+## On the phone
+
+Four tabs: **Inbox** (who needs you, by urgency), **Spaces** (the computer's
+sidebar as a tree), **PRs** and **Search**. A machine chip in every header opens
+Machines (connection state, counts); Settings is behind the gear.
+
+- **Inbox.** Agents grouped Needs you / Working / Done / Idle, across machines,
+  with quick replies on blocked ones. Also a failed worktree job ("Couldn't
+  create <name>", the error, View log, Dismiss) and a watched command that
+  finished: exit 0 under Done, non-zero under Needs you. Dismissals are kept on
+  this phone.
+- **Spaces tree.** Groups, nesting (worktrees under their repo's space), "+N
+  more", blocked counts that climb to folded parents, PR tokens, subagent and
+  shell chips, review progress, the dashed creating row of a worktree being made
+  and the green "new" card of a space made from the phone.
+- **Agent sheet** (long-press a row or `⋯`): the agent's recent turns, status,
+  model, branch, activity and lineage, then Open terminal, Show in Spaces, Pin,
+  Fork (Claude), and Notify when its command finishes. Text needs the host.
+- **Space screen** (`#/space/<machine>/<space>`): a space's tabs, terminals and
+  web panes; tap a tab for its sheet, `+` starts an agent there.
+- **Sheets.** Space, tab, PR and review-thread sheets; New (`+`: New space, New
+  agent, Resume a past chat, New worktree, Open a worktree, Add a machine);
+  reset phone layout.
+- **PRs.** Every open PR on your repos grouped by repo (checks, review, threads,
+  conflicts) with the poller's state; a PR's sheet lists checks and threads.
+- **Phone layout** (Arrange): reorder, group, pin, minimize or hide spaces for
+  this phone. **These changes are stored on the phone and never touch the PC**:
+  nothing is written to the desktop's layout, and Settings → Reset to PC layout
+  drops them.
+- **Watching.** "Notify when its command finishes" on the agent sheet or the
+  terminal header watches a terminal (needs the host and the desktop's notify
+  shell hook). The bell marks watched rows; the finish is a push, an Inbox row
+  and, on a failure, a Needs-you row.
+- **New space.** `+` → New space: pick an agent tile (or Terminal), a machine and
+  a folder, an optional first message, and for a git repo a branch (made through
+  `ez` in the background: a creating row, then the new space; a failure is a push
+  and an Inbox row). Nothing changes the desktop's selected space, tab or focus,
+  and the new space is marked new there until you open it.
+- **Worktrees.** New worktree of a repo (`ez`), or open an existing checkout;
+  worktree spaces nest under their repo.
+- **Fork.** The agent sheet's Fork opens a copy of a Claude chat as a new tab of
+  the same space on the desktop, with an optional first message.
+- **Past chats.** Search → Past chats searches every machine's chats (`fr`) and
+  Resume opens a space on the chat's own machine.
+
+### What the desktop must run
+
+Spaces, tabs and terminals the phone starts become real desktop spaces only if
+the desktop runs a Herdr app that adopts labeled terminals into its layout (the
+`desktop-adopt-phone-spaces` change: it reads `herdr.space`, `herdr.tab`,
+`herdr.space.name`, `herdr.space.parent` and `herdr.fresh`, and its sidebar mod
+clears the "new" mark when the space is first selected there). Without it a
+started agent still runs and shows in the Inbox, but no space appears on the
+desktop. The host service (see below) must run on the paired computer for agent
+text, git facts, `ez` and `fr` features, past chats, watching and the new push
+kinds; without it the app still shows spaces, the Inbox, PRs and Open now, and
+each missing feature says why.
+
 ## Data from the host
 
 Besides the relay and pairing, the host service reads what the phone cannot
@@ -220,7 +278,7 @@ blocked agent, revoke.
   it forwards), and only while the host runs; on iOS the app must be on the Home
   Screen. The push services (Apple, Google) see only encrypted payloads, and
   "Hide agent text" keeps agent text out of notifications entirely.
-- No layout editing: spaces and tabs are read only; create them on the desktop.
+- The phone never edits the desktop's layout: spaces and tabs are made through adoption by the desktop, and renaming, closing or moving them is done there. Phone layout changes stay on the phone.
 - iOS drops sockets when the app is in the background. The app reconnects and
   resubscribes when you return to it.
 - The SSH layer, pairing and push are tested end to end in Node (and the host
