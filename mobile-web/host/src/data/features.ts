@@ -5,19 +5,23 @@
  *
  *   import { agentsFeature } from "./agents.ts";   ...   features = [agentsFeature, ...]
  */
+import { agentsFeature } from "./agents.ts";
+import { gitFeature } from "./git.ts";
 import { ezFeature } from "./ez.ts";
 import { ezJobsFeature } from "./ez-jobs.ts";
-import { gitFeature } from "./git.ts";
 import { newSpaceOptionsFeature } from "./new-space-options.ts";
 import { worktreesFeature } from "./worktrees.ts";
+import { chatsFeature } from "./chats.ts";
+import { prPollerFeature } from "./pr-poller.ts";
+import { agentFeature } from "./actions/agent.ts";
+import { forkFeature } from "./actions/fork.ts";
+import { watchFeature } from "./notify-watch.ts";
 import type { Host } from "../host.ts";
 import type { ApiHandler } from "../router.ts";
 import type { Activation } from "./activation.ts";
 import type { ExecSeam } from "./exec.ts";
 import type { DataHub } from "./hub.ts";
 import type { DataTools } from "./tools.ts";
-import { chatsFeature } from "./chats.ts";
-import { prPollerFeature } from "./pr-poller.ts";
 
 export interface DataContext {
   host: Host;
@@ -38,8 +42,6 @@ export interface DataContext {
 
 export type DataFeature = (ctx: DataContext) => void | Promise<void>;
 
-import { agentsFeature } from "./agents.ts";
-
 export const features: DataFeature[] = [
   agentsFeature,
   gitFeature,
@@ -49,4 +51,7 @@ export const features: DataFeature[] = [
   worktreesFeature,
   chatsFeature,
   prPollerFeature,
+  agentFeature,
+  forkFeature,
+  watchFeature,
 ];
