@@ -1,11 +1,15 @@
 /** Services over scripted cores (FakePeer), for the screen tests. */
-import { vi } from "vitest";
+import { afterEach, expect, vi } from "vitest";
 import type { MachineConfig } from "../../src/transport";
 import { MachineStore, type KeyValueStorage, type VisibilitySource } from "../../src/core";
 import type { DeviceKey } from "../../src/ssh/keys";
 import type { OpenOptions } from "../../src/ssh/ssh";
 import { createServices, type CreateOptions, type OpenFn } from "../../src/ui/services";
 import { FakePeer, FakeTransport, goodHello } from "../core/helpers";
+import { guardNoDocSet, takeDocWrites } from "../helpers/no-doc-set";
+
+// Every fake core made here refuses doc.set, and a test that tried fails even if the app caught the error.
+afterEach(() => { expect(takeDocWrites().map((e) => e.message)).toEqual([]); });
 
 export class MemoryStorage implements KeyValueStorage {
   data = new Map<string, string>();
@@ -56,7 +60,7 @@ export function makeServices(machines: Record<string, MachineScript>, o: { stora
   const open: OpenFn = o.open ?? (async (m: MachineConfig, _k: DeviceKey, _opts: OpenOptions) => {
     const script = machines[m.id] ?? {};
     const transport = new FakeTransport();
-    const peer = new FakePeer(transport, goodHello({ version: "0.1.12" }));
+    const peer = guardNoDocSet(new FakePeer(transport, goodHello({ version: "0.1.12" })));
     peer.on("events.subscribe", () => ({ channel: 1, seq: 0, terminals: script.terminals ?? [] }));
     peer.on("doc.get", () => ({ value: script.doc ?? null, version: 1 }));
     peer.on("server.status", () => ({}));

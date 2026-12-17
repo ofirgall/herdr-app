@@ -143,6 +143,27 @@ describe("seen writer", () => {
     expect(s.calls.map((c) => [c.params.terminal, c.params.labels["herdr.seen"]])).toEqual([["t3", "0"], ["t4", "3"]]);
   });
 
+  it("markSeen writes herdr.seen = turn, raising only, even for a terminal nobody has open", () => {
+    const s = setup([agent("t1", "idle", 5, 2), agent("t2", "idle", 7, 9), agent("t3", "idle", 0), agent("t4", "idle", 3)]);
+    expect(s.writer.markSeen("t1")).toBe(true);
+    expect(s.calls).toEqual([{ method: "terminal.label", params: { terminal: "t1", labels: { "herdr.seen": "5" } } }]);
+    expect(agentRows(machine, s.lines.live(), { pendingSeen: s.writer.pendingSeen })[0].group).toBe("idle"); // at once
+    expect(s.writer.markSeen("t1")).toBe(true); // already pending at 5: no second write
+    expect(s.writer.markSeen("t2")).toBe(true); // seen 9 >= turn 7: nothing to raise
+    expect(s.calls.length).toBe(1);
+    expect(s.writer.markSeen("t3")).toBe(false); // turn 0
+    expect(s.writer.markSeen("nope")).toBe(false);
+    expect(s.writer.markSeen("t4")).toBe(true); // no label yet: written
+    expect(s.writes()).toEqual(["5", "3"]);
+  });
+
+  it("markSeen then markUnread: the latter is the one lower write", () => {
+    const s = setup([agent("t1", "idle", 5, 2)]);
+    s.writer.markSeen("t1");
+    s.writer.markUnread("t1");
+    expect(s.writes()).toEqual(["5", "4"]);
+  });
+
   it("decides on the turn event, once per turn", () => {
     const s = setup([agent("t1", "working", 1, 1)]);
     s.writer.open("t1");

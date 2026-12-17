@@ -14,7 +14,7 @@ describe("the event stream", () => {
     expect(addresses(lines)).toEqual(["t1"]);
     expect(lines.push(bytes(event(5, "title", "t1", { title: "old" }))).terminals).toBe(false); // not newer than the snapshot
     const got = lines.push(bytes(event(6, "created", "t2", rec("t2")) + event(7, "title", "t1", { title: "hi" })));
-    expect(got).toEqual({ terminals: true, docs: false });
+    expect(got).toEqual({ terminals: true, docs: false, docNames: [], docsUnnamed: false });
     expect(addresses(lines)).toEqual(["t1", "t2"]);
     expect(lines.live()[0].title).toBe("hi");
     lines.push(bytes(event(8, "status", "t2", { status: { state: "working" }, records: {}, reported: true })));
@@ -27,7 +27,7 @@ describe("the event stream", () => {
     lines.push(bytes(event(11, "removed", "t2")));
     expect(addresses(lines)).toEqual([]);
     const missed = JSON.stringify({ method: "missed", params: { seq: 20, terminals: [rec("t9")] } }) + "\n";
-    expect(lines.push(bytes(missed))).toEqual({ terminals: true, docs: true });
+    expect(lines.push(bytes(missed))).toEqual({ terminals: true, docs: true, docNames: [], docsUnnamed: true });
     expect(addresses(lines)).toEqual(["t9"]);
     expect(lines.push(bytes(JSON.stringify({ method: "event", params: { seq: 21, type: "doc" } }) + "\n")).docs).toBe(true);
   });
@@ -158,4 +158,12 @@ describe("the event stream", () => {
     lines.push(bytes(JSON.stringify({ method: "event", params: { type: "title", terminal: "t1", data: { title: "yes" } } }) + "\n"));
     expect(lines.live()[0].title).toBe("yes");
   });
+
+  it("reports the names of changed documents, and when a change names none", () => {
+    const lines = new EventLines({ seq: 0, terminals: [] });
+    const doc = (seq: number, data?: unknown) => JSON.stringify({ method: "event", params: { seq, type: "doc", data } }) + "\n";
+    expect(lines.push(bytes(doc(1, { name: "herdr.space-meta", version: 2 })))).toEqual({ terminals: false, docs: true, docNames: ["herdr.space-meta"], docsUnnamed: false });
+    expect(lines.push(bytes(doc(2, { name: "ofir.pull-requests" }) + doc(3)))).toEqual({ terminals: false, docs: true, docNames: ["ofir.pull-requests"], docsUnnamed: true });
+  });
 });
+

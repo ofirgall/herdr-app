@@ -27,6 +27,10 @@ export interface TerminalRecord {
 export interface Pushed {
   /** A layout document changed, or events were missed: read them again. */
   docs: boolean;
+  /** The names of the documents that changed, as the events named them. */
+  docNames: string[];
+  /** With `docs`: some change is not named (events were missed, or an event had no name), so any document may have changed. */
+  docsUnnamed: boolean;
   terminals: boolean;
 }
 
@@ -123,7 +127,7 @@ export class EventLines {
     joined.set(this.pending, 0);
     joined.set(bytes, this.pending.length);
     this.pending = joined;
-    const pushed: Pushed = { docs: false, terminals: false };
+    const pushed: Pushed = { docs: false, docNames: [], docsUnnamed: false, terminals: false };
     let consumed = 0;
     const lines: any[] = [];
     for (let i = 0; i < this.pending.length; i++) {
@@ -142,11 +146,15 @@ export class EventLines {
         this.seq = u64(p.seq) ?? this.seq;
         this.resynced = true;
         pushed.docs = true;
+        pushed.docsUnnamed = true;
         pushed.terminals = true;
       } else if (method === "event" && (u64(p.seq) === undefined || p.seq > this.seq)) {
         this.seq = u64(p.seq) ?? this.seq;
-        if (p.type === "doc") pushed.docs = true;
-        else pushed.terminals = this.apply(p) || pushed.terminals;
+        if (p.type === "doc") {
+          pushed.docs = true;
+          const name = p.data?.name ?? p.name;
+          if (typeof name === "string" && name) pushed.docNames.push(name); else pushed.docsUnnamed = true;
+        } else pushed.terminals = this.apply(p) || pushed.terminals;
       }
     }
     return pushed;

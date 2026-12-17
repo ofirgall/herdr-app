@@ -9,9 +9,25 @@ export interface TabInfo {
   name: string;
   /** Terminal addresses in tree order (blocks, then floating blocks), no duplicates. */
   terminals: string[];
+  /** The focused pane's block id, as the document has it. */
   focused?: string;
+  /** The terminal address in the focused block, when it holds one (what the phone marks). */
+  focusedTerminal?: string;
+  /** The zoomed pane or group (the document's `zoomed`, `outer`), when the tab has one. */
+  zoom?: Zoom;
+  /** Terminals the computer put away (a hidden or minimized pane, or under one), still running. Absent when none. */
+  hidden?: string[];
+  /** Terminals behind another child of a stack (not the shown one). Absent when none. */
+  behind?: string[];
   /** Web panes (`@web` blocks) in tree order, floating ones included. Absent when the tab has none. */
   webs?: WebBlock[];
+}
+
+/** A tab's zoom: a pane (`kind: "pane"`) or a split group; `outer` is the group a pane was zoomed inside. */
+export interface Zoom {
+  id: string;
+  kind: "pane" | "group";
+  outer?: string;
 }
 
 /** A web pane: an `@web` block (`content: {mod: "@web", props: {url}}`, `props.path` also read, as webview.rs). */
@@ -19,6 +35,8 @@ export interface WebBlock {
   /** The block's id (qualified `mb-air/<id>` for another machine's document). */
   id: string;
   url: string;
+  /** Put away on the computer (hidden or minimized); absent when shown. */
+  hidden?: true;
 }
 
 /** A web pane with where it sits: its tab, its space, and the machine of another machine's space. */
@@ -94,6 +112,37 @@ export function nodeWebs(node: any, out: WebBlock[] = []): WebBlock[] {
   return out;
 }
 
+/** A node put away by `pane.minimize` or hidden (`minimized: true`, or an older build's shrunk form, counts too). */
+const putAway = (n: any): boolean => n?.hidden === true || (n?.minimized !== undefined && n.minimized !== null && n.minimized !== false);
+
+interface Pane { id: string; terminal?: string; web?: boolean; hidden: boolean; behind: boolean }
+
+/** The blocks of a tree in tree order with whether they are put away or behind another stack child; also finds a node by id. */
+function paneStates(root: any): { panes: Pane[]; nodes: Map<string, any> } {
+  const panes: Pane[] = [];
+  const nodes = new Map<string, any>();
+  const visit = (n: any, hidden: boolean, behind: boolean, isFloat: boolean) => {
+    if (!n || typeof n !== "object") return;
+    if (typeof n.id === "string" && n.id && !nodes.has(n.id)) nodes.set(n.id, n);
+    const away = hidden || putAway(n);
+    if (n.type === "block" || (isFloat && n.type !== "row" && n.type !== "column" && n.type !== "stack")) {
+      const terminal = typeof n.content?.terminal === "string" && n.content.terminal ? n.content.terminal : undefined;
+      panes.push({ id: str(n.id), terminal, web: !!webUrlOf(n.content), hidden: away, behind });
+    }
+    if (Array.isArray(n.children)) {
+      let shown: any;
+      if (n.type === "stack") {
+        const open = n.children.filter((c: any) => c && typeof c === "object" && !putAway(c));
+        shown = open.find((c: any) => c.id === n.active) ?? open[0];
+      }
+      for (const c of n.children) visit(c, away, behind || (n.type === "stack" && c !== shown), false);
+    }
+    if (Array.isArray(n.floating)) for (const f of n.floating) visit(f, away, behind, true);
+  };
+  visit(root, false, false, false);
+  return { panes, nodes };
+}
+
 /** Parses a document value; unknown fields are ignored, `null`/garbage gives an empty layout. */
 export function parseLayout(value: unknown, version = 0): Layout {
   const spaces: SpaceInfo[] = [];
@@ -105,9 +154,23 @@ export function parseLayout(value: unknown, version = 0): Layout {
       for (const t of Array.isArray(s.tabs) ? s.tabs : []) {
         if (!t || typeof t !== "object") continue;
         const tab: TabInfo = { id: str(t.id), name: str(t.name) || str(t.root?.title), terminals: nodeTerminals(t.root) };
-        if (typeof t.focused === "string") tab.focused = t.focused;
+        const { panes, nodes } = paneStates(t.root);
+        if (typeof t.focused === "string") {
+          tab.focused = t.focused;
+          const at = panes.find((p) => p.id === t.focused)?.terminal;
+          if (at) tab.focusedTerminal = at;
+        }
+        if (typeof t.zoomed === "string" && t.zoomed) {
+          const node = nodes.get(t.zoomed);
+          tab.zoom = { id: t.zoomed, kind: node && node.type !== "block" ? "group" : "pane", ...(typeof t.outer === "string" && t.outer ? { outer: t.outer } : {}) };
+        }
+        const hidden = panes.filter((p) => p.terminal && p.hidden).map((p) => p.terminal!);
+        if (hidden.length) tab.hidden = [...new Set(hidden)];
+        const behind = panes.filter((p) => p.terminal && p.behind && !p.hidden).map((p) => p.terminal!);
+        if (behind.length) tab.behind = [...new Set(behind)];
         const webs = nodeWebs(t.root);
-        if (webs.length) tab.webs = webs;
+        const hiddenWebs = new Set(panes.filter((p) => p.web && p.hidden).map((p) => p.id));
+        if (webs.length) tab.webs = webs.map((w) => (hiddenWebs.has(w.id) ? { ...w, hidden: true as const } : w));
         tabs.push(tab);
       }
       spaces.push({ id: str(s.id), name: str(s.name), folder: str(s.folder), tabs });
@@ -139,6 +202,9 @@ export function qualifyLayout(layout: Layout, machine: string): Layout {
       ...s, id: q(s.id), machine,
       tabs: s.tabs.map((t) => ({
         ...t, id: q(t.id), terminals: t.terminals.map(q), ...(t.focused ? { focused: q(t.focused) } : {}),
+        ...(t.focusedTerminal ? { focusedTerminal: q(t.focusedTerminal) } : {}),
+        ...(t.zoom ? { zoom: { ...t.zoom, id: q(t.zoom.id), ...(t.zoom.outer ? { outer: q(t.zoom.outer) } : {}) } } : {}),
+        ...(t.hidden ? { hidden: t.hidden.map(q) } : {}), ...(t.behind ? { behind: t.behind.map(q) } : {}),
         ...(t.webs ? { webs: t.webs.map((w) => ({ ...w, id: q(w.id) })) } : {}),
       })),
     })),

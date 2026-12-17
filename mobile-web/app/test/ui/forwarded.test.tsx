@@ -74,7 +74,7 @@ describe("the machines a computer's core reaches", () => {
     cleanup.push(() => env.services.machines.dispose());
     const s = env.services.machines.get("host:studio")!;
     await until(() => s.state.layout.spaces.length === 2, "both layouts");
-    expect(env.peers.get("host:studio")!.calls.filter((c) => c.method === "doc.get").map((c) => c.params.on)).toEqual([null, "mb-air"]);
+    expect(env.peers.get("host:studio")!.calls.filter((c) => c.method === "doc.get" && c.params.name === "herdr-app").map((c) => c.params.on)).toEqual([null, "mb-air"]);
     expect(s.state.layout.spaces.map((x) => [x.id, x.machine ?? "", x.tabs[0]!.terminals])).toEqual([
       ["s-site", "", ["t1"]],
       ["mb-air/s-ios", "mb-air", ["mb-air/t3"]],
@@ -87,7 +87,7 @@ describe("the machines a computer's core reaches", () => {
     const env = await connected({ "host:studio": studioScript() });
     cleanup.push(() => env.services.machines.dispose());
     const peer = env.peers.get("host:studio")!;
-    const reads = () => peer.calls.filter((c) => c.method === "doc.get" && c.params.on === "mb-air").length;
+    const reads = () => peer.calls.filter((c) => c.method === "doc.get" && c.params.name === "herdr-app" && c.params.on === "mb-air").length;
     await until(() => reads() === 1, "first read");
     peer.event(1, 5, "doc", "", { name: "herdr-app", version: 2 });
     await until(() => reads() === 2, "read again");

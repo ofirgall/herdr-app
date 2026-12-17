@@ -12,6 +12,9 @@ const agent = (address: string, state: string, turn = 0, seen?: number) => ({
   address, state: "live", title: "", status: { state, app: "claude" }, turn, labels: seen === undefined ? {} : { "herdr.seen": String(seen) },
 });
 
+/** The names asked of `doc.get`, in order. */
+const docNamesAsked = (peer: FakePeer) => peer.calls.filter((c) => c.method === "doc.get").map((c) => c.params.name);
+
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => vi.useRealTimers());
 
@@ -150,7 +153,8 @@ describe("a machine session", () => {
     expect(s.state.layout.spaces.map((x) => x.name)).toEqual(["api", "web"]);
     expect(s.state.rows[0]).toMatchObject({ address: "t1", machineName: "vps", place: "api", group: "working" });
     expect(seen).toContain("connecting");
-    expect(peers[0].methods()).toEqual(["events.subscribe", "doc.get", "machine.list"]);
+    // the layout, then space-meta and pull-requests (the fake answers version 3, so no legacy read)
+    expect(docNamesAsked(peers[0])).toEqual(["herdr-app", "herdr.space-meta", "herdr.pull-requests"]);
     s.stop();
   });
 
@@ -166,6 +170,65 @@ describe("a machine session", () => {
     const credits = peer.sent(1, CREDIT).map((f) => new DataView(f.payload.buffer, f.payload.byteOffset, 4).getUint32(0, true));
     // The first grant opens the stream; after that, one grant per DATA frame read, equal to its size.
     expect(credits.slice(1)).toContain(new TextEncoder().encode(line).length);
+    s.stop();
+  });
+
+  it("reads space-meta and pull-requests (own, and each reached machine's), and re-reads them on their doc events only", async () => {
+    const { connect, peers } = ssh((p) => {
+      p.on("machine.list", () => ({ machines: [{ name: "mb-air", state: "connected" }] }));
+      p.on("doc.get", (params: any) => {
+        const v = { "herdr-app": documentFixture, "herdr.space-meta": { v: 1, tag: params.on ?? "own" }, "herdr.pull-requests": { v: 1, prs: [] } }[params.name as string];
+        return { value: v ?? null, version: 1 };
+      });
+    });
+    const s = session(connect);
+    s.start();
+    await settle();
+    expect(s.state.meta).toEqual({ "": { v: 1, tag: "own" }, "mb-air": { v: 1, tag: "mb-air" } });
+    expect(s.state.prs).toEqual({ v: 1, prs: [] });
+    const peer = peers[0];
+    const asked = (name: string) => peer.calls.filter((c) => c.method === "doc.get" && c.params.name === name && !c.params.on).length;
+    const before = [asked("herdr.space-meta"), asked("herdr.pull-requests")];
+    let changes = 0;
+    s.subscribe(() => changes++);
+    // A layout doc event leaves meta and prs alone (layout reads are as before)...
+    peer.event(1, 2, "doc", "", { name: "herdr-app", version: 4 });
+    await settle();
+    expect([asked("herdr.space-meta"), asked("herdr.pull-requests")]).toEqual(before);
+    // ...a space-meta doc event re-reads it and tells subscribers...
+    let tag = "own";
+    peer.on("doc.get", (params: any) => ({ value: params.name === "herdr.space-meta" ? { v: 1, tag: params.on ?? (tag = "changed") } : params.name === "herdr-app" ? documentFixture : null, version: 2 }));
+    changes = 0;
+    peer.event(1, 3, "doc", "", { name: "herdr.space-meta", version: 5 });
+    await settle();
+    expect(s.state.meta[""]).toEqual({ v: 1, tag: "changed" });
+    expect(tag).toBe("changed");
+    expect(changes).toBeGreaterThan(0);
+    // ...and the legacy name counts as well; pull-requests read as nothing when the doc is gone.
+    peer.event(1, 4, "doc", "", { name: "ofir.pull-requests", version: 2 });
+    await settle();
+    expect(s.state.prs).toBeUndefined();
+    expect(peer.methods()).not.toContain("doc.set");
+    s.stop();
+  });
+
+  it("a doc event that names no document, and a missed one, re-read space-meta and prs too; a failed read keeps the last value", async () => {
+    const { connect, peers } = ssh((p) => {
+      p.on("doc.get", (params: any) => ({ value: params.name === "herdr.space-meta" ? { v: 1, n: 1 } : null, version: 1 }));
+    });
+    const s = session(connect);
+    s.start();
+    await settle();
+    expect(s.state.meta).toEqual({ "": { v: 1, n: 1 } });
+    const peer = peers[0];
+    peer.on("doc.get", (params: any) => ({ value: params.name === "herdr.space-meta" ? { v: 1, n: 2 } : null, version: 1 }));
+    peer.data(1, JSON.stringify({ method: "event", params: { seq: 2, type: "doc" } }) + "\n");
+    await settle();
+    expect(s.state.meta[""]).toEqual({ v: 1, n: 2 });
+    peer.on("doc.get", (params: any) => { if (params.name !== "herdr-app") throw new Error("boom"); return { value: documentFixture, version: 1 }; });
+    peer.data(1, JSON.stringify({ method: "missed", params: { seq: 9, terminals: [] } }) + "\n");
+    await settle();
+    expect(s.state.meta[""]).toEqual({ v: 1, n: 2 });
     s.stop();
   });
 
@@ -185,7 +248,7 @@ describe("a machine session", () => {
     peer.data(1, JSON.stringify({ method: "missed", params: { seq: 9, terminals: [agent("t9", "idle", 0)] } }) + "\n");
     await settle();
     expect(s.state.terminals.map((t) => t.address)).toEqual(["t9"]);
-    expect(peer.calls.filter((c) => c.method === "doc.get").length).toBe(3);
+    expect(docNamesAsked(peer).filter((n) => n === "herdr-app").length).toBe(3);
     expect(peer.methods()).not.toContain("doc.set");
     s.stop();
   });
@@ -266,7 +329,8 @@ describe("a machine session", () => {
     await vi.advanceTimersByTimeAsync(1);
     expect(connect).toHaveBeenCalledTimes(2);
     expect(s.state.status.kind).toBe("connected");
-    expect(peers[1].methods()).toEqual(["events.subscribe", "doc.get", "machine.list"]);
+    expect(peers[1].methods().filter((m) => m !== "doc.get")).toEqual(["events.subscribe", "machine.list"]);
+    expect(docNamesAsked(peers[1])[0]).toBe("herdr-app");
     expect(s.state.terminals.map((t) => t.address)).toEqual(["t1", "t7"]);
     expect(s.state.epoch).toBe(epoch + 1);
     expect(reattach).toHaveBeenCalledOnce();

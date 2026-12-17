@@ -3,6 +3,7 @@ import { Core, CoreMismatchError, MissingCoreError, RpcError, UnreachableError }
 import { EventLines, type TerminalRecord } from "./events";
 import { EMPTY_LAYOUT, qualifyLayout, readLayout, type Layout } from "./layout";
 import { SeenWriter, agentRows, originOf, sortRows, type AgentRow } from "./labels";
+import { META_DOCS, PR_DOCS, readPrDoc, readSpaceMeta } from "./meta";
 import { Backoff, documentVisibility, type VisibilitySource } from "./reconnect";
 
 // ---------------------------------------------------------------- the store
@@ -187,6 +188,14 @@ export interface SessionState {
    * (their spaces carry `machine`; last known while not connected).
    */
   layout: Layout;
+  /**
+   * The `space-meta` document (`herdr.space-meta`, else the legacy `ofir.space-meta`) of this
+   * machine (key `""`) and of the machines its core reaches (key: their name). A machine without
+   * one has no key. Last known while not connected.
+   */
+  meta: Readonly<Record<string, unknown>>;
+  /** The `pull-requests` document (`herdr.pull-requests`, else `ofir.pull-requests`) of this machine; undefined when it has none. */
+  prs: unknown;
   /** Machines this core reaches (`machine.list`; empty for a core without it). */
   remotes: readonly RemoteMachine[];
   /** Agents of this machine, sorted for the inbox (see labels.ts). */
@@ -234,6 +243,10 @@ export class MachineSession {
   /** The core's own document, and the other machines' (qualified), combined into `state.layout`. */
   private ownLayout: Layout = EMPTY_LAYOUT;
   private remoteLayouts = new Map<string, Layout>();
+  private ownMeta: unknown;
+  private remoteMetas = new Map<string, unknown>();
+  private metaPending = { meta: false, prs: false };
+  private metaReading = false;
   private remotesBusy = false;
   private remotesDocs = false;
   private remotesAgain = false;
@@ -244,7 +257,7 @@ export class MachineSession {
     this.opts = { attemptTimeoutMs: 30000, probeOnVisible: true, ...opts };
     this.backoff = new Backoff(1000, 30000, opts.random);
     this.visibility = opts.visibility ?? documentVisibility();
-    this._state = { status: { kind: "connecting" }, terminals: [], layout: EMPTY_LAYOUT, remotes: [], rows: [], epoch: 0 };
+    this._state = { status: { kind: "connecting" }, terminals: [], layout: EMPTY_LAYOUT, meta: {}, prs: undefined, remotes: [], rows: [], epoch: 0 };
     this.seen = new SeenWriter(
       (method, params) => this.call(method, params),
       (what, e) => console.warn(what, e),
@@ -364,7 +377,8 @@ export class MachineSession {
       this.everConnected = true;
       this.seen.reset();
       this.ownLayout = done.layout;
-      this._state = { ...this._state, terminals: done.lines.live(), layout: this.combined(), version: String(done.core.hello?.version ?? ""), epoch: this._state.epoch + 1 };
+      this.ownMeta = done.meta;
+      this._state = { ...this._state, terminals: done.lines.live(), layout: this.combined(), meta: this.combinedMeta(), prs: done.prs, version: String(done.core.hello?.version ?? ""), epoch: this._state.epoch + 1 };
       this.patch({ status: { kind: "connected" } });
       this.seen.update(this._state.terminals);
       this.refresh();
@@ -384,7 +398,7 @@ export class MachineSession {
     }
   }
 
-  private async establish(attempt: { token: number; abandoned: boolean }, got: (c: Core) => void): Promise<{ core: Core; lines: EventLines; layout: Layout }> {
+  private async establish(attempt: { token: number; abandoned: boolean }, got: (c: Core) => void): Promise<{ core: Core; lines: EventLines; layout: Layout; meta: unknown; prs: unknown }> {
     const cancelled = () => attempt.abandoned || attempt.token !== this.token;
     const transport = await this.opts.connect();
     if (cancelled()) { transport.close(); throw new UnreachableError("cancelled"); }
@@ -411,9 +425,11 @@ export class MachineSession {
     this.core = core; // from here on, events apply and doc changes re-read the layout
     // Layout failures don't fail the connection: the inbox works without it.
     const layout = await readLayout(core).catch(() => EMPTY_LAYOUT);
+    // The same for the space-meta and pull-requests documents: missing ones only mean fewer fields.
+    const [meta, prs] = await Promise.all([readSpaceMeta(core).catch(() => undefined), readPrDoc(core).catch(() => undefined)]);
     if (cancelled()) { core.close(); throw new UnreachableError("cancelled"); }
     for (const bytes of queue) this.onEvents(core, lines, bytes, true);
-    return { core, lines, layout };
+    return { core, lines, layout, meta, prs };
   }
 
   private onEvents(core: Core, lines: EventLines, bytes: Uint8Array, quiet = false): void {
@@ -428,6 +444,10 @@ export class MachineSession {
     }
     if (pushed.docs) {
       void this.rereadLayout(core);
+      const unnamed = pushed.docsUnnamed;
+      const meta = unnamed || pushed.docNames.some((n) => META_DOCS.includes(n));
+      const prs = unnamed || pushed.docNames.some((n) => PR_DOCS.includes(n));
+      if (meta || prs) void this.rereadDocs(core, { meta, prs });
       void this.readRemotes(core, true);
     }
   }
@@ -437,6 +457,14 @@ export class MachineSession {
     const spaces = [...this.ownLayout.spaces];
     for (const m of this._state.remotes) spaces.push(...(this.remoteLayouts.get(m.name)?.spaces ?? []));
     return { version: this.ownLayout.version, spaces };
+  }
+
+  /** `state.meta`: this core's document under `""`, then each reached machine's under its name. */
+  private combinedMeta(): Record<string, unknown> {
+    const out: Record<string, unknown> = {};
+    if (this.ownMeta !== undefined) out[""] = this.ownMeta;
+    for (const m of this._state.remotes) if (this.remoteMetas.get(m.name) !== undefined) out[m.name] = this.remoteMetas.get(m.name);
+    return out;
   }
 
   private selfNames(core: Core): string[] {
@@ -471,12 +499,19 @@ export class MachineSession {
         const read = remotes.filter((m) => m.connected && (readDocs || !before.get(m.name) || !this.remoteLayouts.has(m.name)));
         for (const name of [...this.remoteLayouts.keys()]) if (!remotes.some((m) => m.name === name)) this.remoteLayouts.delete(name);
         const layouts = await Promise.all(read.map((m) => readLayout(core, m.name).then((l) => qualifyLayout(l, m.name), () => undefined)));
+        const metas = await Promise.all(read.map((m) => readSpaceMeta(core, m.name).then((v) => ({ v }), () => undefined)));
         if (core !== this.core) return;
-        read.forEach((m, i) => { const l = layouts[i]; if (l) this.remoteLayouts.set(m.name, l); });
+        read.forEach((m, i) => {
+          const l = layouts[i];
+          if (l) this.remoteLayouts.set(m.name, l);
+          const x = metas[i]; // a failed read keeps the last known
+          if (x) { if (x.v === undefined) this.remoteMetas.delete(m.name); else this.remoteMetas.set(m.name, x.v); }
+        });
+        for (const name of [...this.remoteMetas.keys()]) if (!remotes.some((m) => m.name === name)) this.remoteMetas.delete(name);
         const changed = JSON.stringify(remotes) !== JSON.stringify(this._state.remotes) || read.length > 0;
         if (changed) {
           this._state = { ...this._state, remotes };
-          this.patch({ layout: this.combined() });
+          this.patch({ layout: this.combined(), meta: this.combinedMeta() });
         }
         readDocs = false;
       } while (this.remotesAgain && core === this.core);
@@ -490,6 +525,31 @@ export class MachineSession {
     this.remotesTimer = undefined;
     clearInterval(this.remotesPoll);
     this.remotesPoll = undefined;
+  }
+
+  /** Reads this core's space-meta and/or pull-requests document again, one read at a time; a failed read keeps the last value. */
+  private async rereadDocs(core: Core, want: { meta: boolean; prs: boolean }): Promise<void> {
+    this.metaPending.meta ||= want.meta;
+    this.metaPending.prs ||= want.prs;
+    if (this.metaReading) return;
+    this.metaReading = true;
+    try {
+      while ((this.metaPending.meta || this.metaPending.prs) && core === this.core) {
+        const { meta, prs } = this.metaPending;
+        this.metaPending = { meta: false, prs: false };
+        const [m, p] = await Promise.all([
+          meta ? readSpaceMeta(core).then((v) => ({ v }), () => undefined) : undefined,
+          prs ? readPrDoc(core).then((v) => ({ v }), () => undefined) : undefined,
+        ]);
+        if (core !== this.core) break;
+        const next: Partial<SessionState> = {};
+        if (m) { this.ownMeta = m.v; next.meta = this.combinedMeta(); }
+        if (p) next.prs = p.v;
+        if (m || p) this.patch(next);
+      }
+    } finally {
+      this.metaReading = false;
+    }
   }
 
   private async rereadLayout(core: Core): Promise<void> {

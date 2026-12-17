@@ -254,6 +254,20 @@ export class SeenWriter {
     return true;
   }
 
+  /**
+   * Mark seen: `herdr.seen = turn`, raising only. False when there is nothing to mark (turn 0 or unknown);
+   * true also when the label already says seen. An open terminal is not written over again for this turn.
+   */
+  markSeen(address: string): boolean {
+    const t = this.latest.get(address);
+    const turn = typeof t?.turn === "number" ? t.turn : 0;
+    if (!t || turn <= 0) return false;
+    if (this.opened.has(address)) this.decided.set(address, turn);
+    const seen = this.pending.get(address)?.value ?? seenLabel(t);
+    if (seen === undefined || seen < turn) this.write(address, turn);
+    return true;
+  }
+
   pin(address: string): Promise<unknown> {
     return this.call("terminal.label", { terminal: address, labels: { [PINNED]: "1" } });
   }

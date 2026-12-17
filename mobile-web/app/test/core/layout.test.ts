@@ -9,7 +9,7 @@ describe("layout", () => {
     expect(layout.version).toBe(7);
     expect(layout.spaces.map((s) => [s.id, s.name, s.folder])).toEqual([["s-api", "api", "/home/me/code/api"], ["s-web", "web", "/home/me/code/web"]]);
     expect(layout.spaces[0].tabs).toEqual([
-      { id: "c1", name: "work", terminals: ["t1", "t2", "t3", "t4"], focused: "p2" },
+      { id: "c1", name: "work", terminals: ["t1", "t2", "t3", "t4"], focused: "p2", focusedTerminal: "t2", zoom: { id: "p2", kind: "pane" } },
       { id: "c2", name: "logs", terminals: ["t5"] }, // a nameless tab takes its root's title
     ]);
     expect(layout.spaces[1].tabs[0].terminals).toEqual([]);
@@ -102,5 +102,62 @@ describe("web panes", () => {
     ]);
     expect(findWeb(layout, "mb-air/w1")).toMatchObject({ url: "http://localhost:5174/", machine: "mb-air" });
     expect(findWeb(layout, "w1")).toBeUndefined();
+  });
+});
+
+describe("layout: focus, zoom and hidden panes", () => {
+  const tab = (t: object) => parseLayout({ spaces: [{ id: "s", tabs: [{ id: "c", name: "w", ...t }] }] }).spaces[0].tabs[0];
+  const blk = (id: string, terminal: string, extra: object = {}) => ({ id, type: "block", content: { terminal }, ...extra });
+
+  it("resolves the focused block to its terminal; the document has no active space, so only focus is read", () => {
+    const t = tab({ focused: "p2", root: { id: "r", type: "row", children: [blk("p1", "t1"), blk("p2", "t2")] } });
+    expect(t).toMatchObject({ focused: "p2", focusedTerminal: "t2" });
+    expect(tab({ root: blk("p1", "t1") }).focusedTerminal).toBeUndefined();
+    expect(tab({ focused: "gone", root: blk("p1", "t1") }).focusedTerminal).toBeUndefined();
+    expect("active" in parseLayout({ active: "s", spaces: [{ id: "s", active: "c", tabs: [] }] })).toBe(false);
+  });
+
+  it("reads a zoomed pane, a zoomed group, and the group a pane was zoomed inside", () => {
+    const root = { id: "r", type: "row", children: [blk("p1", "t1"), { id: "g", type: "column", children: [blk("p2", "t2"), blk("p3", "t3")] }] };
+    expect(tab({ zoomed: "p1", root }).zoom).toEqual({ id: "p1", kind: "pane" });
+    expect(tab({ zoomed: "g", root }).zoom).toEqual({ id: "g", kind: "group" });
+    expect(tab({ zoomed: "p2", outer: "g", root }).zoom).toEqual({ id: "p2", kind: "pane", outer: "g" });
+    expect(tab({ root }).zoom).toBeUndefined();
+  });
+
+  it("lists hidden and minimized terminals (and those under a hidden group), and the ones behind a stack's shown child", () => {
+    const t = tab({
+      root: {
+        id: "r", type: "row",
+        children: [
+          blk("p1", "t1"),
+          blk("p2", "t2", { hidden: true }),
+          blk("p3", "t3", { minimized: true }),
+          blk("p4", "t4", { minimized: false }),
+          { id: "g", type: "column", hidden: true, children: [blk("p5", "t5")] },
+          { id: "st", type: "stack", active: "p7", children: [blk("p6", "t6"), blk("p7", "t7"), blk("p8", "t8", { hidden: true })] },
+        ],
+        floating: [blk("f1", "t9", { hidden: true })],
+      },
+    });
+    expect(t.hidden).toEqual(["t2", "t3", "t5", "t8", "t9"]);
+    expect(t.behind).toEqual(["t6"]);
+    expect(t.terminals).toHaveLength(9);
+    expect(tab({ root: blk("p1", "t1") }).hidden).toBeUndefined();
+  });
+
+  it("a stack shows its first open child when `active` is missing or hidden", () => {
+    const st = (active?: string) => tab({ root: { id: "st", type: "stack", ...(active ? { active } : {}), children: [blk("a", "ta", { hidden: true }), blk("b", "tb"), blk("c", "tc")] } });
+    expect(st().behind).toEqual(["tc"]);
+    expect(st("a").behind).toEqual(["tc"]);
+    expect(st("c").behind).toEqual(["tb"]);
+  });
+
+  it("marks hidden web panes, and qualifies the new fields for another machine's document", () => {
+    const web = { id: "w1", type: "block", hidden: true, content: { mod: "@web", props: { url: "http://x" } } };
+    const t = tab({ focused: "p1", zoomed: "p1", outer: "g", root: { id: "r", type: "row", children: [blk("p1", "t1", { hidden: true }), web] } });
+    expect(t.webs).toEqual([{ id: "w1", url: "http://x", hidden: true }]);
+    const q = qualifyLayout({ version: 1, spaces: [{ id: "s", name: "", folder: "", tabs: [{ ...t, behind: ["t6"] }] }] }, "mb-air").spaces[0].tabs[0];
+    expect(q).toMatchObject({ focusedTerminal: "mb-air/t1", zoom: { id: "mb-air/p1", kind: "pane", outer: "mb-air/g" }, hidden: ["mb-air/t1"], behind: ["mb-air/t6"] });
   });
 });
