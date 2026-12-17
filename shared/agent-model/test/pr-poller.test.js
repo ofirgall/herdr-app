@@ -262,3 +262,32 @@ test("one cycle with a fake exec, doc and now runs git and gh only and writes on
   expect(new Set(f.calls.map((c) => c.cmd))).toEqual(new Set(["git", "gh"]));
   expect(Object.keys(inner.value).sort()).toEqual(["details_full_at", "error", "lease", "polled_at", "rate", "repos", "v"]);
 });
+
+test("a cycle keeps unknown top-level and per-repo fields of the doc", async () => {
+  const d = fakeDoc();
+  const f = fakeExec({ remotes });
+  let now = T0;
+  const p = makePoller({ exec: f.exec, doc: d, now: () => now });
+  await p.cycle({ me: "w1", spaces, props });
+  const seeded = JSON.parse(JSON.stringify(d.value));
+  seeded.future = { x: 1 };
+  seeded.repos["o/r"].extra = "keep";
+  const d2 = fakeDoc(seeded);
+  const p2 = makePoller({ exec: f.exec, doc: d2, now: () => now });
+  now += 60000;
+  const r = await p2.cycle({ me: "w1", spaces, props });
+  expect(r.polled).toBe(true);
+  expect(d2.value.future).toEqual({ x: 1 });
+  expect(d2.value.repos["o/r"].extra).toBe("keep");
+  expect(d2.value.repos["o/r"].open).toHaveLength(2);
+});
+
+test("a doc with a newer v is not written", async () => {
+  const stored = { v: 2, lease: { owner: "w1", expires: T0 + 600000 }, repos: {}, future: true };
+  const d = fakeDoc(stored);
+  const f = fakeExec({ remotes });
+  const p = makePoller({ exec: f.exec, doc: d, now: () => T0 });
+  const r = await p.cycle({ me: "w1", spaces, props });
+  expect(r.error == null || typeof r.error === "string").toBe(true);
+  expect(d.value).toEqual(stored);
+});
