@@ -12,10 +12,11 @@ import { QUICK_REPLIES, type BarKey } from "../keys";
 import type { Route } from "../route";
 import { hrefOf } from "../route";
 import { useServices } from "../services";
+import { FONT_MAX, FONT_MIN } from "../xterm-view";
 import { TerminalController, type ControllerState, type TermView } from "../terminal-controller";
 
 /** Makes the drawing side; the app uses xterm.js, tests a fake. */
-export type ViewFactory = (parent: HTMLElement) => TermView & { dispose(): void; onData?(cb: (d: string) => void): void; onBinary?(cb: (d: string) => void): void; focus?(): void; visibleText?(): string };
+export type ViewFactory = (parent: HTMLElement) => TermView & { dispose(): void; onData?(cb: (d: string) => void): void; onBinary?(cb: (d: string) => void): void; focus?(): void; visibleText?(): string; fontSize?: number; setFontSize?(px: number): number };
 
 /** Long-press on the output (ms) and how far a finger may drift before it is a scroll or a selection. */
 export const TEXT_PRESS_MS = 500;
@@ -90,6 +91,9 @@ export function TerminalScreen({ machineId, address, back, createView, visibilit
   const watch = useWatching(machineId, address);
   const host = useRef<HTMLDivElement>(null);
   const ctl = useRef<TerminalController | null>(null);
+  const zoomView = useRef<ReturnType<ViewFactory> | null>(null);
+  const [fontPx, setFontPx] = useState<number | null>(null);
+  const zoomPx = useRef<number | null>(null);
   const [cs, setCs] = useState<ControllerState>({ attached: false, ctrl: false });
   const vis = useMemo(() => visibility ?? documentVisibility(), [visibility]);
   // What it was called while live: the header keeps it after the program ends.
@@ -100,6 +104,8 @@ export function TerminalScreen({ machineId, address, back, createView, visibilit
     const view = createView(host.current);
     const c = new TerminalController({ session, address, view, visibility: vis, onChange: setCs });
     ctl.current = c;
+    zoomView.current = view;
+    setFontPx(view.setFontSize ? view.fontSize ?? null : null);
     view.onData?.((d) => c.fromTerminal(d));
     view.onBinary?.((d) => c.fromTerminalBinary(d));
     // Typing on the terminal: what it emits now is the person's, not an engine reply.
@@ -128,6 +134,23 @@ export function TerminalScreen({ machineId, address, back, createView, visibilit
       if (from && Math.hypot((p.clientX ?? 0) - from.x, (p.clientY ?? 0) - from.y) > TEXT_PRESS_SLOP) cancelPress();
     };
     const onMenu = (e: Event) => { e.preventDefault(); openText(); };
+    // Pinch: two fingers change the text size in step with their distance; the terminal refits when it changes.
+    let pinch: { dist: number; size: number } | null = null;
+    const gap = (t: TouchList) => Math.hypot(t[0]!.clientX - t[1]!.clientX, t[0]!.clientY - t[1]!.clientY);
+    const onTouchStart = (e: TouchEvent) => {
+      if (e.touches.length === 2 && view.setFontSize) { cancelPress(); pinch = { dist: gap(e.touches), size: view.fontSize ?? 13 }; } else pinch = null;
+    };
+    const onTouchMove = (e: TouchEvent) => {
+      if (!pinch || e.touches.length !== 2 || !view.setFontSize) return;
+      e.preventDefault();
+      const n = view.setFontSize(pinch.size * (gap(e.touches) / pinch.dist));
+      if (n !== zoomPx.current) { zoomPx.current = n; setFontPx(n); c.viewportChanged(); }
+    };
+    const onTouchEnd = () => { pinch = null; };
+    el.addEventListener("touchstart", onTouchStart, { passive: true });
+    el.addEventListener("touchmove", onTouchMove, { passive: false });
+    el.addEventListener("touchend", onTouchEnd);
+    el.addEventListener("touchcancel", onTouchEnd);
     el.addEventListener("pointerdown", onDown);
     el.addEventListener("pointermove", onMove);
     for (const k of ["pointerup", "pointercancel", "pointerleave"]) el.addEventListener(k, cancelPress);
@@ -141,6 +164,11 @@ export function TerminalScreen({ machineId, address, back, createView, visibilit
       ro?.disconnect();
       stopVv();
       cancelPress();
+      el.removeEventListener("touchstart", onTouchStart);
+      el.removeEventListener("touchmove", onTouchMove);
+      el.removeEventListener("touchend", onTouchEnd);
+      el.removeEventListener("touchcancel", onTouchEnd);
+      zoomView.current = null;
       el.removeEventListener("pointerdown", onDown);
       el.removeEventListener("pointermove", onMove);
       for (const k of ["pointerup", "pointercancel", "pointerleave"]) el.removeEventListener(k, cancelPress);
@@ -151,6 +179,15 @@ export function TerminalScreen({ machineId, address, back, createView, visibilit
       view.dispose();
     };
   }, [session, address, createView, vis]);
+
+  const zoom = (delta: number) => {
+    const v = zoomView.current;
+    if (!v?.setFontSize) return;
+    const n = v.setFontSize((v.fontSize ?? 13) + delta);
+    zoomPx.current = n;
+    setFontPx(n);
+    ctl.current?.viewportChanged();
+  };
 
   if (!session) {
     return (
@@ -226,6 +263,12 @@ export function TerminalScreen({ machineId, address, back, createView, visibilit
       </header>
       <div class="term-body" ref={host}>
         {note ? <div class="term-note" role="status">{note}</div> : null}
+        {fontPx !== null ? (
+          <div class="term-zoom" role="group" aria-label="Text size">
+            <button aria-label="Smaller text" disabled={fontPx <= FONT_MIN} onPointerDown={(e) => e.preventDefault()} onClick={() => zoom(-1)}>A−</button>
+            <button aria-label="Larger text" disabled={fontPx >= FONT_MAX} onPointerDown={(e) => e.preventDefault()} onClick={() => zoom(1)}>A+</button>
+          </div>
+        ) : null}
       </div>
       {closed ? <div class="term-closed" role="status"><span class="dot" />{closed}</div> : null}
       {needsYou ? (

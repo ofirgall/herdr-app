@@ -1,6 +1,6 @@
 import { isWatched } from "@herdr/agent-model/notify.js";
 import { newPhoneGroupId } from "../../layout-overrides/types";
-import { programOf, targetKey, type TabInfo } from "../../core";
+import { targetKey, type TabInfo } from "../../core";
 import { classifyWebUrl } from "../../host/web";
 import type { AgentNode } from "../../model/tree-types";
 import { Copyable, Icon, Sheet, StatusMark } from "../components";
@@ -13,7 +13,7 @@ import { toast } from "../toasts";
 import { useFeature } from "../use-host";
 import { newAgentHref } from "../screens/NewAgent";
 import { openNameSheet } from "./GroupSheet";
-import { Pills, PrStrip, terminalLabel } from "./parts";
+import { Pills, PrStrip, ProgramIcon, tabName, terminalProgram } from "./parts";
 import { viaHost } from "./host-call";
 import { openNewWorktreeSheet } from "./NewWorktreeSheet";
 import { openOpenWorktreeSheet } from "./OpenWorktreeSheet";
@@ -44,7 +44,6 @@ export function SpaceSheet({ machineId, spaceId }: SpaceSheetIds) {
   const scope = targetKey(machineId, node.machine);
   const machineName = node.machine ?? session.config.name;
   const agents = node.rows.filter((r): r is AgentNode => r.kind === "agent");
-  const agentAddrs = new Set(agents.map((a) => a.address));
   const folded = !!where.node?.folded;
   const watching = (space?.tabs ?? []).flatMap((t) => t.terminals).filter((a) => isWatched(session.state.terminals.find((r) => r.address === a)?.labels)).length;
   const groupName = where.group && !where.group.ungrouped ? where.group.name : undefined;
@@ -54,18 +53,22 @@ export function SpaceSheet({ machineId, spaceId }: SpaceSheetIds) {
   const worktrees = viaHost(session) && connected && gitHost && makeHost && node.branch !== undefined;
   const removable = viaHost(session) && connected && removeHost && node.worktree;
 
-  const tabsPlain = (space?.tabs ?? []).map((tab, i) => ({ tab, number: i + 1 })).filter(({ tab }) => !tab.terminals.some((a) => agentAddrs.has(a)));
+  // Every tab, with the program of its first terminal; the tab the computer has focused (through its focused agent) is marked.
+  const focusedAddrs = new Set(agents.filter((a) => a.focused).map((a) => a.address));
   const tabEntry = (tab: TabInfo, number: number) => {
-    const progs = [...new Set(tab.terminals.map((a) => session.state.terminals.find((t) => t.address === a)).filter((t) => !!t).map((t) => programOf(t!)))];
+    const progs = [...new Set(tab.terminals.map((a) => terminalProgram(session, a)).filter(Boolean))];
     const first = tab.terminals[0];
-    const name = tab.name || (first ? terminalLabel(session, first) : tab.webs?.[0] ? classifyWebUrl(tab.webs[0].url).label : `Tab ${number}`);
     const rec = first ? session.state.terminals.find((t) => t.address === first) : undefined;
     const cwd = rec?.foreground?.cwd ?? rec?.cwd ?? "";
     const href = first ? terminalHref(machineId, first) : tab.webs?.[0] ? webHref(machineId, tab.webs[0].id) : hrefOf({ name: "space", machineId, spaceId });
     const webs = (tab.webs ?? []).map((w) => classifyWebUrl(w.url).label);
-    return { key: tab.id || String(number), number, name, other: [...progs.slice(first ? 1 : 0), ...webs].join(" · "), folder: cwd ? folderName(cwd) : "", href };
+    return {
+      key: tab.id || String(number), number, name: tabName(session, tab), program: progs[0] ?? (webs.length ? "web" : "terminal"),
+      other: [...progs.slice(1), ...webs].join(" · "), folder: cwd ? folderName(cwd) : "", href,
+      focused: tab.terminals.some((a) => focusedAddrs.has(a)),
+    };
   };
-  const tabs = tabsPlain.map(({ tab, number }) => tabEntry(tab, number));
+  const tabs = (space?.tabs ?? []).map((tab, i) => tabEntry(tab, i + 1));
 
   const go = (hash: string) => { closeAllSheets(); navigate(hash); };
   const minimized = where.minimized;
@@ -109,9 +112,11 @@ export function SpaceSheet({ machineId, spaceId }: SpaceSheetIds) {
         <section class="sp-block" aria-label="Tabs">
           <h3>Tabs · {tabs.length}</h3>
           {tabs.slice(0, LIST_MAX).map((t) => (
-            <a class="sp-line" key={t.key} href={t.href} onClick={closeAllSheets}>
+            <a class={`sp-line${t.focused ? " focused" : ""}`} key={t.key} href={t.href} onClick={closeAllSheets} aria-current={t.focused ? "true" : undefined}>
               <span class="sp-num">{t.number}</span>
+              <ProgramIcon program={t.program} />
               <span class="sp-main"><b>{t.name}</b><span class="sp-detail">{[t.other, t.folder].filter(Boolean).join(" · ")}</span></span>
+              {t.focused ? <span class="sp-focus" role="img" aria-label="focused" /> : null}
             </a>
           ))}
           {tabs.length > LIST_MAX ? <a class="sp-more" href={hrefOf({ name: "space", machineId, spaceId })} onClick={closeAllSheets}>+{tabs.length - LIST_MAX} more</a> : null}

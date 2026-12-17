@@ -151,15 +151,22 @@ describe("tabs and panes", () => {
     expect(heads[0]!.textContent).toContain("2 of 3 panes hidden");
     expect(heads[0]!.textContent).toContain("zoomed");
     expect(heads[0]!.querySelector(".sp-bell")).not.toBeNull();
-    expect(heads[1]!.querySelector(".sp-tab-name")!.textContent).toBe("Tab 2");
+    expect(heads[1]!.querySelector(".sp-tab-name")!.textContent).toBe("Terminal"); // no live title or program: the word, not "Tab 2"
     const rows = $$(m.root, '[data-tab="c1"] .term-row:not(.web-row)');
     expect(rows.map((r) => r.classList.contains("sp-dim"))).toEqual([false, true]);
     expect($$(m.root, '[data-tab="c1"] div.sp-dim .web-row').length).toBe(1);
     const ended = $(m.root, '[data-tab="c2"] .term-row')!;
     expect(ended.querySelector(".st")!.textContent).toBe("ended");
-    expect($(m.root, '[data-tab="c3"]')!.textContent).toContain("No terminals");
+    expect($(m.root, '[data-tab="c3"]')!.textContent).toContain("empty");
     expect(heads[0]!.querySelector(".sp-review")!.textContent).toBe("2/5");
     expect(rows[0]!.getAttribute("href")).toBe("#/t/vps/t1");
+    // review progress is the review glyph and the count; the heading carries the most urgent status
+    expect(heads[0]!.querySelector(".sp-review svg")).not.toBeNull();
+    expect(heads[0]!.classList.contains("needs-you")).toBe(true);
+    expect(heads[0]!.querySelector(".mark.needs-you")).not.toBeNull();
+    // program icon on every terminal row; the focused pane is marked
+    expect(rows.map((r) => r.querySelector(".pi")?.getAttribute("aria-label"))).toEqual(["claude", "npm"]);
+    expect(rows.map((r) => !!r.querySelector(".sp-focus"))).toEqual([true, false]);
   });
 
   it("the header + opens New agent prefilled with this machine and space", async () => {

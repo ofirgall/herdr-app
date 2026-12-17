@@ -66,3 +66,22 @@ button.sp-pr { cursor: pointer; }
 .sp-confirm p { color: var(--text); margin-bottom: 8px; }
 .sp-confirm .actions { display: flex; gap: 10px; }
 .sp-confirm .actions .btn { flex: 1; }
+
+/* Program icon, tab heading status, focused marks (parity 7.2, 7.9). */
+.pi { flex: none; width: 20px; height: 20px; border-radius: 6px; background: var(--selected); color: var(--muted); font-family: var(--mono); font-size: 11px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; }
+.pi-claude { color: var(--accent); }
+.sp-tab-head { border-bottom: 2px solid transparent; }
+.sp-tab-head.needs-you { border-bottom-color: var(--blocked); }
+.sp-tab-head.working { border-bottom-color: var(--working); }
+.sp-tab-head.done { border-bottom-color: var(--done); }
+.sp-tab-head.needs-you .sp-tab-name { color: var(--blocked); }
+.sp-tab-head.working .sp-tab-name { color: var(--working); }
+.sp-tab-head.done .sp-tab-name { color: var(--done); }
+.sp-review { display: inline-flex; align-items: center; gap: 4px; }
+.sp-review svg { width: 14px; height: 14px; }
+.sp-focus { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
+.sp-line.focused .sp-main b { color: var(--accent); }
+.pr-create { border-top: 1px dashed var(--border); }
+.ns-tip { margin: 4px 0 0; font-size: 13px; color: var(--muted); }
+.term-zoom { position: absolute; right: 8px; top: 8px; z-index: 2; display: flex; gap: 4px; }
+.term-zoom button { width: 36px; height: 36px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface); color: var(--text); font: inherit; font-weight: 700; opacity: 0.85; }

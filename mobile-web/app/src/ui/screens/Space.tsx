@@ -15,7 +15,7 @@ import { newAgentHref } from "./NewAgent";
 import { openAgentSheet } from "../sheets/AgentSheet";
 import { openSpaceSheet } from "../sheets/SpaceSheet";
 import { openTabSheet } from "../sheets/TabSheet";
-import { PrStrip, paneCount, terminalLabel, terminalWord } from "../sheets/parts";
+import { PrStrip, ProgramIcon, paneCount, tabGroup, tabName, terminalLabel, terminalProgram, terminalWord } from "../sheets/parts";
 import { useSpaceData } from "../sheets/space-data";
 
 /** One space: its tabs in order, each with its terminals and web panes (ux-spec 2.2). */
@@ -92,19 +92,21 @@ function TabBlock({ session, machineId, spaceId, tab, number, machine, blocked }
   const hiddenTerms = new Set(tab.hidden ?? []);
   const hidden = hiddenTerms.size + (tab.webs ?? []).filter((w) => w.hidden).length;
   const lp = longPress(() => openTabSheet({ machineId, spaceId, tabId: tab.id }));
+  const group = tabGroup(session, tab);
   return (
     <section class="sp-tab" data-tab={tab.id}>
-      <div class="sp-tab-head" {...lp}>
+      <div class={`sp-tab-head ${group ?? ""}`} {...lp}>
         <span class="sp-num">{number}</span>
-        <span class="sp-tab-name">{tab.name || `Tab ${number}`}</span>
-        {review.total ? <span class="sp-review">{review.left}/{review.total}</span> : null}
+        {group ? <StatusMark group={group} seed={tab.id} /> : null}
+        <span class="sp-tab-name">{tabName(session, tab)}</span>
+        {review.total ? <span class="sp-review" aria-label={`${review.left} of ${review.total} files left to review`}>{Icon.review()}{review.left}/{review.total}</span> : null}
         {bell ? <span class="sp-bell" role="img" aria-label="watching a command">{Icon.bell()}</span> : null}
         {hidden ? <span class="sp-flag">{hidden} of {panes} panes hidden</span> : null}
         {tab.zoom ? <span class="sp-flag">zoomed</span> : null}
         <button class="icon-btn small" aria-label={`Tab ${number} options`} onClick={() => { if (!lp.consumed()) openTabSheet({ machineId, spaceId, tabId: tab.id }); }}>{Icon.more()}</button>
       </div>
-      {!tab.terminals.length && !tab.webs?.length ? <div class="muted sp-none">No terminals</div> : null}
-      {tab.terminals.map((a) => <TerminalRow key={a} session={session} machineId={machineId} address={a} hidden={hiddenTerms.has(a)} />)}
+      {!tab.terminals.length && !tab.webs?.length ? <div class="muted sp-none">empty</div> : null}
+      {tab.terminals.map((a) => <TerminalRow key={a} session={session} machineId={machineId} address={a} hidden={hiddenTerms.has(a)} focused={tab.focusedTerminal === a} />)}
       {(tab.webs ?? []).map((w) => (
         <Fragment key={`${w.id}\0${w.url}`}>
           <div class={w.hidden ? "sp-dim" : undefined}>
@@ -116,14 +118,16 @@ function TabBlock({ session, machineId, spaceId, tab, number, machine, blocked }
   );
 }
 
-function TerminalRow({ session, machineId, address, hidden }: { session: MachineSession; machineId: string; address: string; hidden?: boolean }) {
+function TerminalRow({ session, machineId, address, hidden, focused }: { session: MachineSession; machineId: string; address: string; hidden?: boolean; focused?: boolean }) {
   const row = session.state.rows.find((r) => r.address === address);
   const lp = longPress(() => openAgentSheet({ machineId, address, from: "space" }));
   return (
     <a class={`term-row ${hidden ? "sp-dim" : ""}`} href={terminalHref(machineId, address)} {...lp}
       onClick={(e) => { if (lp.consumed()) e.preventDefault(); }}>
       <StatusMark group={row?.group ?? "plain"} seed={address} />
+      <ProgramIcon program={terminalProgram(session, address)} />
       <span class="label">{terminalLabel(session, address)}</span>
+      {focused ? <span class="sp-focus" role="img" aria-label="focused pane" /> : null}
       <span class="st">{terminalWord(session, address)}</span>
       <span class="addr">{address}</span>
     </a>

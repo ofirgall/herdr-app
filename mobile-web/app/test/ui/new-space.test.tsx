@@ -217,8 +217,15 @@ describe("step 3", () => {
     expect($(e.root, '[role="alert"]')!.textContent).toBe("Type a branch name.");
     await click(byText(e.root, ".chip", "fix-login has a folder"));
     expect($(e.root, 'button[type="submit"]')!.textContent).toBe("Open branch in a space");
+    expect($(e.root, "[data-testid=branch-tip]")!.textContent).toBe("This branch already has a folder. Create opens a space there.");
+    await click(byText(e.root, ".chip", "mobile-tree open"));
+    expect($(e.root, "[data-testid=branch-tip]")!.textContent).toBe("This branch already has a space. Create shows it.");
+    await click(byText(e.root, ".chip", "dark-mode on origin"));
+    expect($(e.root, "[data-testid=branch-tip]")!.textContent).toContain("on origin");
+    await click(byText(e.root, ".chip", "fix-login has a folder"));
     await typeInto($(e.root, 'input[aria-label="Branch"]'), "new-one");
     expect($(e.root, 'button[type="submit"]')!.textContent).toBe("Create branch and space");
+    expect($(e.root, "[data-testid=branch-tip]")).toBeNull();
   });
 
   it("an unregistered project says it is added to ez's list", async () => {

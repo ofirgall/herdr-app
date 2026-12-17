@@ -1,5 +1,5 @@
 /** Pieces the Space screen and the sheets share: PR tokens, status pills, the tab's terminals as labels. */
-import { programOf, statusWord, type MachineSession, type TabInfo } from "../../core";
+import { GROUP_ORDER, programOf, statusWord, type Group, type MachineSession, type TabInfo } from "../../core";
 import { classifyWebUrl } from "../../host/web";
 import { findPr } from "../../model/prs";
 import type { PrInfo, StatusCount } from "../../model/tree-types";
@@ -62,3 +62,36 @@ export function hiddenNames(session: MachineSession, tab: TabInfo): string[] {
 
 /** A tab's panes: terminals and web panes. */
 export const paneCount = (tab: TabInfo): number => tab.terminals.length + (tab.webs?.length ?? 0);
+
+const PROGRAM_GLYPH: Record<string, string> = { claude: "✳", codex: "◇", nvim: "ν", vim: "v", bash: "›_", zsh: "›_", fish: "›_", sh: "›_" };
+
+/** A small tile for a program: its glyph when known, else its first letter. */
+export function ProgramIcon({ program }: { program: string }) {
+  const name = program || "terminal";
+  return <span class={`pi pi-${name.replace(/[^a-z0-9]/gi, "")}`} role="img" aria-label={name} title={name}>{PROGRAM_GLYPH[name.toLowerCase()] ?? name.slice(0, 1).toUpperCase()}</span>;
+}
+
+/** The program a terminal runs: an agent row's, else read from its record. */
+export function terminalProgram(session: MachineSession, address: string): string {
+  const rec = session.state.terminals.find((t) => t.address === address);
+  return session.state.rows.find((r) => r.address === address)?.program || (rec ? programOf(rec) : "");
+}
+
+/** A tab's name: the hand name, else the first terminal's live title, else its program, else "Terminal" (or the web pane's label). */
+export function tabName(session: MachineSession, tab: TabInfo): string {
+  if (tab.name) return tab.name;
+  const first = tab.terminals[0];
+  const rec = first ? session.state.terminals.find((t) => t.address === first) : undefined;
+  if (rec?.title) return rec.title;
+  const program = first ? terminalProgram(session, first) : "";
+  if (program) return program;
+  if (!first && tab.webs?.[0]) return classifyWebUrl(tab.webs[0].url).label;
+  return "Terminal";
+}
+
+/** The most urgent status among a tab's terminals: "plain" when none has an agent row, null without terminals. */
+export function tabGroup(session: MachineSession, tab: TabInfo): Group | "plain" | null {
+  if (!tab.terminals.length) return null;
+  const groups = tab.terminals.map((a) => session.state.rows.find((r) => r.address === a)?.group).filter((g): g is Group => !!g);
+  return GROUP_ORDER.find((g) => groups.includes(g)) ?? "plain";
+}

@@ -6,7 +6,7 @@ import { estimateTermSize } from "../format";
 import { navigate, terminalHref } from "../route";
 import { closeAllSheets, closeSheet, openSheet } from "../sheets";
 import { toast } from "../toasts";
-import { hiddenNames, paneCount } from "./parts";
+import { hiddenNames, paneCount, tabName } from "./parts";
 import { tabOf, useSpaceData } from "./space-data";
 
 export interface TabSheetIds { machineId: string; spaceId: string; tabId: string }
@@ -49,7 +49,7 @@ export function TabSheet({ machineId, spaceId, tabId }: TabSheetIds) {
 
   return (
     <Sheet label="Tab" onClose={closeSheet}>
-      <h2>{number} · {tab.name || `Tab ${number}`}</h2>
+      <h2>{number} · {tabName(session, tab)}</h2>
       <div class="sp-facts">
         <div>{n} {n === 1 ? "pane" : "panes"}</div>
         {tab.zoom ? <div>{tab.zoom.kind === "group" ? "group zoomed" : "pane zoomed"}</div> : null}

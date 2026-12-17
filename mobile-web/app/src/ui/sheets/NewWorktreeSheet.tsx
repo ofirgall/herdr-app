@@ -17,6 +17,8 @@ export interface NewWorktreeIds {
   spaceId: string;
   /** Opened from the space's own sheet: the worktree is nested under it on the computer (`parent`). Default true. */
   nested?: boolean;
+  /** A branch to start the field with (the PR sheet's Create workspace). */
+  branch?: string;
 }
 
 export const EZ_TEXT = "A new ez session and a space on its worktree. A branch that exists is checked out; a new one starts from origin's main, or from the main checkout's branch when that isn't main.";
@@ -47,7 +49,7 @@ export function NewWorktreeSheet({ ids }: { ids: NewWorktreeIds }) {
   const on = node?.machine ?? space?.machine;
   const folder = space?.folder ?? node?.folder ?? "";
   const [info, setInfo] = useState<Info>({ state: "loading" });
-  const [branch, setBranch] = useState("");
+  const [branch, setBranch] = useState(ids.branch ?? "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 

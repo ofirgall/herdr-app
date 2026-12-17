@@ -3,7 +3,7 @@
  * tab next to it on the computer (never a split). `POST /api/actions/fork` waits up to 30 s for the fork to
  * start; its terminal opens on success. `useForkOffer` says whether the agent sheet offers it.
  */
-import { forkName } from "@herdr/agent-model/fork.js";
+import { forkName, sessionId } from "@herdr/agent-model/fork.js";
 import { useState } from "preact/hooks";
 import { agentRows, locate, originOf, programOf } from "../../core";
 import { agentKey } from "../../host/data";
@@ -19,6 +19,7 @@ import { requestId, useHostCall, viaHost } from "./host-call";
 export interface ForkIds { machineId: string; address: string }
 
 export const FORK_SENTENCE = "A new chat that starts from everything this one has said so far. This chat keeps going and is not changed.";
+export const NOT_CLAUDE = (transcript: string) => `Not a Claude transcript: ${transcript}`;
 export const FORK_TIMEOUT = "The fork did not start within 30 s: its message was not sent";
 
 /** Fork chat is offered for a Claude agent with a transcript on a paired computer whose host forks. */
@@ -56,6 +57,12 @@ export function ForkSheet({ ids }: { ids: ForkIds }) {
 
   const fork = async () => {
     if (!call || busy) return;
+    // A transcript that is not a Claude session file (`…/<id>.jsonl`, run by claude) cannot be forked: say so, ask nothing of the host.
+    const transcript = String(record.labels?.["claude.transcript"] ?? "");
+    if (programOf(record) !== "claude" || !sessionId(transcript)) {
+      toast(NOT_CLAUDE(transcript || row?.program || address), { error: true });
+      return;
+    }
     setBusy(true);
     const r = await call.api.fork(call.token, { requestId: requestId(), address, ...(message.trim() ? { message: message.trim() } : {}) });
     if (r.ok) {

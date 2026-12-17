@@ -1,6 +1,7 @@
 /** The PR sheet (ux-spec 4.3): the desktop's PR card and its two popups in one scroll. */
 import { useState } from "preact/hooks";
 import { branchAgents } from "@herdr/agent-model/pull-requests.js";
+import { locate } from "../../core";
 import { Sheet, StatusMark } from "../components";
 import { gitSource, opener } from "../git";
 import { useNow, useSubscription } from "../hooks";
@@ -10,6 +11,9 @@ import { useServices } from "../services";
 import { closeAllSheets, closeSheet, openSheet } from "../sheets";
 import { toast } from "../toasts";
 import { PrIcon } from "../pr-icons";
+import { useFeature } from "../use-host";
+import { viaHost } from "./host-call";
+import { openNewWorktreeSheet } from "./NewWorktreeSheet";
 import { openThreadsSheet } from "./ThreadsSheet";
 
 export interface PrSheetIds { machineId: string; repo: string; number: number }
@@ -31,6 +35,7 @@ export function PrSheet({ machineId, repo, number }: PrSheetIds) {
   const session = machines.get(machineId);
   const found = findPr(session?.state.prs, number, repo);
   const [more, setMore] = useState(false);
+  const makeHost = useFeature("actions.new-space").available;
   if (!found || !session) {
     return (
       <Sheet label="Pull request" onClose={closeSheet}>
@@ -55,6 +60,13 @@ export function PrSheet({ machineId, repo, number }: PrSheetIds) {
     : undefined;
   const agents = (on?.agents ?? []).map((a: string) => st.rows.find((r) => r.address === a)).filter(Boolean) as typeof st.rows[number][];
   const spaces = (on?.spaces ?? []).map((id: string) => st.layout.spaces.find((s) => s.id === id)).filter(Boolean) as typeof st.layout.spaces;
+  // Create workspace: a worktree for the PR's branch, made from a space of the same repo (one on the branch,
+  // an agent's, or one named like the repo); offered only where the host makes spaces.
+  const repoName = found.slug.split("/").pop() ?? found.slug;
+  const base = spaces[0]
+    ?? (agents[0] ? locate(st.layout, agents[0].address)?.space : undefined)
+    ?? st.layout.spaces.find((s) => (s.folder ?? "").split(/[/\\]/).filter(Boolean).pop() === repoName);
+  const canCreate = !!v.branch && !!base && makeHost && viaHost(session) && st.status.kind === "connected";
   const go = (href: string) => { closeAllSheets(); navigate(href); };
   const first = v.newestThread;
 
@@ -121,7 +133,11 @@ export function PrSheet({ machineId, repo, number }: PrSheetIds) {
               <span class="name">{s.name}</span><span class="space">{v.branch}</span>
             </button>
           )) : <div class="pr-note">No space for this repo. Open a space in a {name} checkout first.</div>}
-          {/* "Create workspace · branch" arrives with New worktree (phase 4). */}
+          {canCreate ? (
+            <button class="pr-where pr-create" onClick={() => openNewWorktreeSheet({ machineId, spaceId: base!.id, branch: v.branch })}>
+              <span class="name">Create workspace</span><span class="space">{v.branch}</span>
+            </button>
+          ) : null}
         </section>
       ) : null}
 

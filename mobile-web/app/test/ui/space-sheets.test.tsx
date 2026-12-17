@@ -78,9 +78,11 @@ describe("space sheet", () => {
     expect(pills).toContain("1 blocked");
     expect(pills).toContain("1 working"); // the worktree's agent counts under its space
     expect(pills).toContain("watching 1 command");
-    // tabs without an agent: c2 and c3 (a web-only tab counts), numbered
-    expect(texts(e.root, '[aria-label="Tabs"] .sp-line .sp-num')).toEqual(["2", "3"]);
-    expect(texts(e.root, '[aria-label="Tabs"] .sp-main b')).toEqual(["logs", "docs.example.com"]);
+    // every tab (agent tabs too), numbered, each with a program icon
+    expect(texts(e.root, '[aria-label="Tabs"] .sp-line .sp-num')).toEqual(["1", "2", "3"]);
+    expect(texts(e.root, '[aria-label="Tabs"] .sp-main b')).toEqual(["agent", "logs", "docs.example.com"]);
+    expect($$(e.root, '[aria-label="Tabs"] .sp-line .pi').map((i) => i.getAttribute("aria-label"))).toEqual(["claude", "tail", "web"]);
+    expect($$(e.root, '[aria-label="Tabs"] .sp-line.focused').length).toBe(0); // nobody reports a focused agent here
     // not folded: the tree lists the agents, so no Agents block
     expect($(e.root, '[aria-label="Agents"]')).toBeNull();
     expect(texts(e.root, ".sp-link")).toEqual(["ticket"]);

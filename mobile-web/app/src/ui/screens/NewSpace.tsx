@@ -289,6 +289,10 @@ function Step3({ card, tile, ez, flowState: f, busy, error, token, onCreate }: {
   const from = card.default_branch || card.branch || "main";
   const label = !f.newBranch ? "Create space" : existing ? "Open branch in a space" : "Create branch and space";
   const busyText = !f.newBranch ? "Creating…" : existing ? "Starting the branch…" : !card.repo && !row ? "Adding the project…" : "Making the branch…";
+  /** What Create does with a chosen "continue one" branch, as a sentence (ux-spec 7.15). */
+  const tip = (r: BranchRow | undefined) => !r ? "" : r.open ? "This branch already has a space. Create shows it."
+    : r.checkout ? "This branch already has a folder. Create opens a space there." : r.origin ? "This branch is on origin. Create makes a folder for it and opens a space." : "";
+  const chosen = f.newBranch && branches.state === "ok" ? branches.data.branches.find((r) => r.name === branch.trim()) : undefined;
   const mark = (r: BranchRow) => (r.open ? "open" : r.checkout ? "has a folder" : r.origin ? "on origin" : "");
 
   return (
@@ -313,6 +317,7 @@ function Step3({ card, tile, ez, flowState: f, busy, error, token, onCreate }: {
               onInput={(e) => patch({ branch: (e.target as HTMLInputElement).value })} />
             {bad ? <span class="sp-error" role="alert">{bad}</span> : null}
           </label>
+          {!bad && tip(chosen) ? <p class="ns-tip" data-testid="branch-tip">{tip(chosen)}</p> : null}
           {rows.length ? (
             <div class="field">
               <span>Or continue one</span>
