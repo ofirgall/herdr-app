@@ -1,1 +1,4 @@
-/* inbox: owned by the executor of that screen; starts empty. */
+/* Inbox: agent rows are cards (the row itself is styled with the tree's, tree.css). */
+.rows .arow-wrap.inbox { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; overflow: hidden; }
+.rows .arow-wrap.inbox:has(.arow.needs-you) { border-color: var(--blocked); }
+.rows .arow-wrap.inbox .line1 { color: var(--text); }

@@ -4,7 +4,6 @@ import { act } from "preact/test-utils";
 import { render } from "preact";
 import { App } from "../../src/ui/App";
 import type { ViewFactory } from "../../src/ui/screens/Terminal";
-import { SpacesScreen } from "../../src/ui/screens/Spaces";
 import { OPEN_MESSAGE } from "../../src/sw/handlers";
 import { $, $$, mount } from "./render";
 import { agentRecord, config, makeServices, until, type MachineScript } from "./setup";
@@ -109,20 +108,6 @@ describe("the app", () => {
     await act(() => { document.dispatchEvent(new Event("visibilitychange")); });
     await until(() => env.setBadge.mock.calls.at(-1)?.[0] === 0, "badge 0");
     expect(env.notifications.filter((n) => !n.closed)).toEqual([]);
-  });
-});
-
-describe("spaces with forwarded terminals", () => {
-  it("links a forwarded terminal in the computer's layout through that computer", async () => {
-    const doc = { spaces: [{ id: "s", name: "backup", folder: "/srv", tabs: [{ id: "c", name: "", root: { id: "p", type: "block", content: { terminal: "nas/t2" } } }] }] };
-    const s = makeServices({ "host:studio": { terminals: [agentRecord("nas/t2", "blocked", { turn: 1 })], doc } }, { configs: [studio] });
-    await until(() => s.services.machines.get("host:studio")!.state.layout.spaces.length === 1, "layout");
-    const m = await mount(s.services, <SpacesScreen />);
-    cleanup.push(m.unmount, () => s.services.machines.dispose());
-    await act(() => { ($(m.root, ".space-head") as HTMLElement).click(); });
-    const link = $$(m.root, ".term-row")[0]!;
-    expect(link.getAttribute("href")).toBe("#/t/host%3Astudio/nas%2Ft2");
-    expect(link.querySelector(".mark")!.classList.contains("needs-you")).toBe(true);
   });
 });
 

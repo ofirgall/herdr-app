@@ -54,8 +54,8 @@ function Screens({ createView }: { createView: ViewFactory }) {
   let screen;
   switch (route.name) {
     case "agents": screen = <AgentsScreen />; break;
-    case "spaces": screen = <SpacesScreen />; break;
-    case "tree": screen = <SpacesScreen />; break; // TODO: root the tree at route.spaceId
+    case "spaces": screen = <SpacesScreen focus={route.focus} />; break;
+    case "tree": screen = <SpacesScreen key={`${route.machineId}/${route.spaceId}`} root={{ machineId: route.machineId, spaceId: route.spaceId }} />; break;
     case "prs": screen = <PrsScreen />; break;
     case "search": screen = <SearchScreen />; break;
     case "space": screen = <SpaceScreen key={`${route.machineId}/${route.spaceId}`} machineId={route.machineId} spaceId={route.spaceId} />; break;

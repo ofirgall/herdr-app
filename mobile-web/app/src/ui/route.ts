@@ -4,7 +4,8 @@ export type Route =
   | { name: "agents" }
   | { name: "terminal"; machineId: string; address: string }
   | { name: "web"; machineId: string; blockId: string }
-  | { name: "spaces" }
+  /** `focus`: an agent to scroll to and flash ("Show in Spaces"). */
+  | { name: "spaces"; focus?: { machineId: string; address: string } }
   | { name: "prs" }
   | { name: "search" }
   /** One space's screen: its tabs, terminals and web panes. */
@@ -24,12 +25,19 @@ export type Route =
 
 /** Parses `location.hash`; anything unknown is the Agents screen. */
 export function parseRoute(hash: string): Route {
-  const path = hash.replace(/^#/, "").replace(/^\/+/, "");
+  const [pathPart = "", query = ""] = hash.replace(/^#/, "").split("?", 2) as [string?, string?];
+  const path = pathPart.replace(/^\/+/, "");
   const parts = path.split("/").filter((p) => p !== "");
   const dec = (s: string) => { try { return decodeURIComponent(s); } catch { return s; } };
   if (parts[0] === "t" && parts.length === 3) return { name: "terminal", machineId: dec(parts[1]), address: dec(parts[2]) };
   if (parts[0] === "w" && parts.length === 3) return { name: "web", machineId: dec(parts[1]), blockId: dec(parts[2]) };
-  if (parts[0] === "spaces" && parts.length === 1) return { name: "spaces" };
+  if (parts[0] === "spaces" && parts.length === 1) {
+    // Raw (still encoded) so the "/" between the two parts is told apart from encoded ones inside them.
+    const f = /(?:^|&)focus=([^&]*)/.exec(query)?.[1];
+    const slash = f ? f.indexOf("/") : -1;
+    if (f && slash > 0 && slash < f.length - 1) return { name: "spaces", focus: { machineId: dec(f.slice(0, slash)), address: dec(f.slice(slash + 1)) } };
+    return { name: "spaces" };
+  }
   if (parts[0] === "spaces" && parts.length === 3) return { name: "tree", machineId: dec(parts[1]), spaceId: dec(parts[2]) };
   if (parts[0] === "space" && parts.length === 3) return { name: "space", machineId: dec(parts[1]), spaceId: dec(parts[2]) };
   if (parts[0] === "prs" && parts.length === 1) return { name: "prs" };
@@ -53,7 +61,7 @@ export function hrefOf(r: Route): string {
     case "agents": return "#/";
     case "terminal": return `#/t/${encodeURIComponent(r.machineId)}/${encodeURIComponent(r.address)}`;
     case "web": return `#/w/${encodeURIComponent(r.machineId)}/${encodeURIComponent(r.blockId)}`;
-    case "spaces": return "#/spaces";
+    case "spaces": return r.focus ? `#/spaces?focus=${encodeURIComponent(r.focus.machineId)}/${encodeURIComponent(r.focus.address)}` : "#/spaces";
     case "prs": return "#/prs";
     case "search": return "#/search";
     case "space": return `#/space/${encodeURIComponent(r.machineId)}/${encodeURIComponent(r.spaceId)}`;
@@ -85,3 +93,6 @@ export function navigate(r: Route | string, replace = false): void {
 export function isTopLevel(r: Route): boolean {
   return r.name === "agents" || r.name === "spaces" || r.name === "prs" || r.name === "search";
 }
+
+/** "Show in Spaces": the Spaces tree scrolled to this agent. */
+export const showInSpacesHref = (machineId: string, address: string) => hrefOf({ name: "spaces", focus: { machineId, address } });

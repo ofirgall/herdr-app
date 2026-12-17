@@ -97,16 +97,16 @@ describe("the machines a computer's core reaches", () => {
     const env = await connected({ "host:studio": studioScript() });
     const m = await mount(env.services, <AgentsScreen />);
     cleanup.push(m.unmount, () => env.services.machines.dispose());
-    await until(() => $$(m.root, ".row").length === 2, "rows");
-    const row = $$(m.root, ".row").find((r) => r.dataset.address === "mb-air/t3")!;
-    expect(row.querySelector(".line2")!.textContent).toMatch(/^mb-air/);
+    await until(() => $$(m.root, ".arow").length === 2, "rows");
+    const row = $$(m.root, ".arow").find((r) => r.dataset.address === "mb-air/t3")!;
+    expect(row.querySelector(".line2")!.textContent).toContain("mb-air");
     expect(row.textContent).not.toContain("via");
     expect($$(m.root, ".chip").map((c) => c.textContent)).toEqual(["All", "studio", "mb-air"]);
     await click(byText(m.root, ".chip", "mb-air"));
-    await until(() => $$(m.root, ".row").length === 1, "filtered");
-    expect($$(m.root, ".row")[0]!.dataset.address).toBe("mb-air/t3");
+    await until(() => $$(m.root, ".arow").length === 1, "filtered");
+    expect($$(m.root, ".arow")[0]!.dataset.address).toBe("mb-air/t3");
     await click(byText(m.root, ".chip", "studio"));
-    await until(() => $$(m.root, ".row")[0]?.dataset.address === "t1", "studio only");
+    await until(() => $$(m.root, ".arow")[0]?.dataset.address === "t1", "studio only");
   });
 
   it("a hand-added machine of the same name, connected directly, still shows the agent once", async () => {
@@ -130,12 +130,13 @@ describe("the machines a computer's core reaches", () => {
     const env = await connected({ "host:studio": studioScript() });
     await until(() => env.services.machines.get("host:studio")!.state.layout.spaces.length === 2, "layouts");
     const m = await mount(env.services, <SpacesScreen />);
-    cleanup.push(m.unmount, () => env.services.machines.dispose());
-    expect($$(m.root, ".space-machine").map((h) => h.textContent)).toEqual(["studio", "mb-air"]);
-    await click($(m.root, "[data-machine='mb-air'] .space-head"));
-    const link = $$(m.root, ".term-row")[0]!;
-    expect(link.getAttribute("href")).toBe("#/t/host%3Astudio/mb-air%2Ft3");
-    expect(link.querySelector(".addr")!.textContent).toBe("mb-air/t3");
+    cleanup.push(m.unmount, () => env.services.machines.dispose(), () => history.replaceState(null, "", "#/"));
+    expect($$(m.root, ".msec .mname").map((h) => h.textContent)).toEqual(["studio", "mb-air", "nas"]);
+    expect($(m.root, "[data-machine='mb-air'] .via")!.textContent).toBe("through studio");
+    const row = $(m.root, "[data-machine='mb-air'] .arow")!;
+    expect(row.dataset.address).toBe("mb-air/t3");
+    await click(row);
+    expect(location.hash).toBe("#/t/host%3Astudio/mb-air%2Ft3");
   });
 });
 

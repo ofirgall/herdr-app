@@ -1,158 +1,266 @@
-import { Fragment } from "preact";
-import { useState } from "preact/hooks";
-import { GROUP_ORDER, programOf, statusWord, type AgentRow, type Group, type MachineSession, type SpaceInfo, type WebBlock } from "../../core";
-import type { WebStatus } from "../../host/api";
-import { classifyWebUrl, webBlocked } from "../../host/web";
-import { Icon, MachineBanners, StatusMark } from "../components";
-import { WebRow } from "../rows/WebRow";
-import { useSubscription } from "../hooks";
-import { hrefOf, terminalHref, webHref } from "../route";
+/** The Spaces tree (ux-spec 2.1): machines > groups > spaces > worktrees > agents. Reads only. */
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { machineLabel } from "../machine-status";
+import type { MachineNode, PendingNode, SpaceNode, Tree, TreeNode } from "../../model/tree-types";
+import { Icon, MachineBanners, Sheet } from "../components";
+import { ago } from "../format";
+import { longPress, useNow, useSubscription } from "../hooks";
+import { GroupHeader, MoreRow, SpaceCard, type TreeCtx } from "../rows/SpaceCard";
+import { StatusCounts } from "../rows/Tokens";
+import { hrefOf, navigate } from "../route";
 import { useServices } from "../services";
-import { useWebStatus } from "../web";
+import { closeSheet, openSheet } from "../sheets";
+import { openMachineSheet } from "../sheets/MachineSheet";
+import { flashTarget, locateAgent } from "../tree-locate";
+import { sourcesOf } from "../tree-sources";
+import { useTree } from "../use-tree";
 
-export const SPACES_PREF = "spaces.machine";
+export const FOLDS_PREF = "spaces.folds";
+export const LINES_ALL_PREF = "spaces.lines.all";
+export const LINES_OPEN_PREF = "spaces.lines.open";
 
-/** The most urgent group among a space's agents (needs-you first); "plain" with none. */
-export function spaceGroup(space: SpaceInfo, rows: readonly AgentRow[]): Group | "plain" {
-  const addrs = new Set(space.tabs.flatMap((t) => t.terminals));
-  const groups = rows.filter((r) => addrs.has(r.address)).map((r) => r.group);
-  return GROUP_ORDER.find((g) => groups.includes(g)) ?? "plain";
+const parse = (raw: string | undefined): Record<string, true> => {
+  try { const v = JSON.parse(raw || "{}"); return v && typeof v === "object" ? v : {}; } catch { return {}; }
+};
+
+export interface SpacesScreenProps {
+  /** A tree rooted at one worktree space (`#/spaces/<machine>/<space>`): it is the card at depth 0. */
+  root?: { machineId: string; spaceId: string };
+  /** Scroll to and flash this agent ("Show in Spaces"). */
+  focus?: { machineId: string; address: string };
 }
 
-export function SpacesScreen() {
-  const services = useServices();
-  const { machines, store } = services;
-  const web = useWebStatus(services);
+/** A tap on a worktree "nested deeper" row, a minimized item: the keys of every fold-able node in a tree. */
+function foldable(tree: Tree): string[] {
+  const keys: string[] = [];
+  const space = (s: SpaceNode | PendingNode) => {
+    if (s.summary.agents > 0) keys.push(s.key);
+    for (const c of s.children) if (c.kind === "space" || c.kind === "pending") space(c);
+  };
+  for (const m of tree.machines) {
+    keys.push(m.key);
+    for (const c of m.children) {
+      if (c.kind === "group") { if (!c.ungrouped) keys.push(c.key); c.children.forEach((s) => { if (s.kind !== "more") space(s); }); }
+      else if (c.kind !== "more") space(c);
+    }
+  }
+  if (tree.rooted) space(tree.rooted);
+  return keys;
+}
+
+function useOnline(): { online: boolean; since: number } {
+  const [online, setOnline] = useState(() => typeof navigator === "undefined" || navigator.onLine !== false);
+  const last = useRef(Date.now());
+  if (online) last.current = Date.now();
+  useEffect(() => {
+    const up = () => setOnline(true);
+    const down = () => setOnline(false);
+    window.addEventListener("online", up);
+    window.addEventListener("offline", down);
+    return () => { window.removeEventListener("online", up); window.removeEventListener("offline", down); };
+  }, []);
+  return { online, since: last.current };
+}
+
+export function SpacesScreen({ root, focus }: SpacesScreenProps = {}) {
+  const { machines, store } = useServices();
   useSubscription(machines);
   useSubscription(store);
+  const now = useNow();
+  const net = useOnline();
   const sessions = machines.list();
-  const pref = store.getPref(SPACES_PREF);
-  const session = sessions.find((s) => s.config.id === pref) ?? sessions[0];
-  const [query, setQuery] = useState("");
+  const foldsRaw = store.getPref(FOLDS_PREF);
+  const folds = useMemo(() => parse(foldsRaw), [foldsRaw]);
+  const openRaw = store.getPref(LINES_OPEN_PREF);
+  const linesOpen = useMemo(() => parse(openRaw), [openRaw]);
+  const showAll = store.getPref(LINES_ALL_PREF) === "1";
+  const sources = sourcesOf(sessions);
+  const rootId = root?.spaceId;
+  const tree = useTree(sources, { folds, ...(rootId ? { root: rootId } : {}) });
+  // The same tree with nothing folded, only while an agent is to be shown.
+  const full = useTree(focus ? sources : [], rootId ? { root: rootId } : {});
+  const holder = useRef<HTMLDivElement>(null);
+  const [flash, setFlash] = useState<{ agent?: string; key?: string }>({});
+  const [openDown, setOpenDown] = useState<Record<string, boolean>>({});
+  const seen = useRef(new Map<string, number>());
 
-  return (
-    <div class="screen with-tabs">
-      <h1 class="screen-title">Spaces</h1>
-      {!sessions.length ? (
+  const setFolds = (next: Record<string, true>) => store.setPref(FOLDS_PREF, Object.keys(next).length ? JSON.stringify(next) : undefined);
+  const toggleFold = (key: string) => {
+    const next = { ...folds };
+    if (next[key]) delete next[key]; else next[key] = true;
+    setFolds(next);
+  };
+
+  const handled = useRef("");
+  useEffect(() => {
+    if (!focus) return undefined;
+    const id = `${focus.machineId}/${focus.address}`;
+    if (handled.current === id) return undefined;
+    const found = locateAgent(full, focus.machineId, focus.address);
+    if (!found) return undefined;
+    // Unfold the card holding it, not the group or anything above (design: Show in Spaces).
+    if (folds[found.space.key]) {
+      const next = { ...folds };
+      delete next[found.space.key];
+      setFolds(next);
+      return undefined;
+    }
+    handled.current = id;
+    const target = flashTarget(tree, found, focus.machineId, focus.address);
+    setFlash(target);
+    const t1 = setTimeout(() => {
+      const [attr, val] = target.agent ? ["data-agent-key", target.agent] : target.key ? ["data-key", target.key] : ["", ""];
+      const el = attr ? [...(holder.current?.querySelectorAll(`[${attr}]`) ?? [])].find((e) => e.getAttribute(attr) === val) : null;
+      (el as HTMLElement | null)?.scrollIntoView?.({ block: "center", behavior: "smooth" });
+    }, 0);
+    const t2 = setTimeout(() => setFlash({}), 1600);
+    return () => { clearTimeout(t1); clearTimeout(t2); };
+  }, [focus?.machineId, focus?.address, tree, full]);
+
+  const ctx: TreeCtx = {
+    now,
+    writable: (machineId) => machines.get(machineId)?.state.status.kind === "connected",
+    toggleFold,
+    linesOpen: (key) => showAll || !!linesOpen[key],
+    toggleLines: (key) => {
+      const next = { ...linesOpen };
+      if (next[key]) delete next[key]; else next[key] = true;
+      store.setPref(LINES_OPEN_PREF, Object.keys(next).length ? JSON.stringify(next) : undefined);
+    },
+    ...(flash.agent ? { flash: flash.agent } : {}),
+    ...(flash.key ? { flashKey: flash.key } : {}),
+  };
+
+  const menu = () => openSheet(<SpacesMenu keys={foldable(tree)} />);
+  const s = tree.summary;
+  const subtitle = (
+    <div class="subtitle">
+      {s.agents ? `${s.agents} ${s.agents === 1 ? "agent" : "agents"}` : "No agents"}
+      {s.blocked ? <> · <span class="blocked-count">{s.blocked} blocked</span></> : null}
+    </div>
+  );
+
+  if (!sessions.length) {
+    return (
+      <div class="screen with-tabs">
+        <h1 class="screen-title">Spaces</h1>
         <div class="empty">
           <div class="big">No machines yet</div>
           <a class="btn primary" href={hrefOf({ name: "add-machine" })}>Add machine</a>
         </div>
+      </div>
+    );
+  }
+
+  const rooted = tree.rooted;
+  return (
+    <div class={`screen ${root ? "" : "with-tabs"} spaces-screen`} ref={holder}>
+      {root ? (
+        <div class="topbar tree-top">
+          <button class="back" aria-label="Back" onClick={() => history.back()}>{Icon.back()}</button>
+          <h1>{rooted?.name ?? "Worktrees"}</h1>
+          <span class="spacer" />
+        </div>
       ) : (
-        <>
-          {sessions.length > 1 ? (
-            <div class="chips" role="radiogroup" aria-label="Machine">
-              {sessions.map((s) => (
-                <button key={s.config.id} class={`chip ${s === session ? "on" : ""}`} role="radio" aria-checked={s === session} onClick={() => store.setPref(SPACES_PREF, s.config.id)}>
-                  {s.config.name}
-                </button>
-              ))}
-            </div>
-          ) : null}
-          <MachineBanners sessions={[session]} />
-          <input class="find" type="search" placeholder="Find a space, tab or terminal" aria-label="Find in spaces"
-            autocapitalize="off" autocorrect="off" spellcheck={false} value={query} onInput={(e) => setQuery((e.target as HTMLInputElement).value)} />
-          <SpaceList session={session} web={web} query={query} key={session.config.id} />
-        </>
+        <div class="spaces-head">
+          <h1 class="screen-title">Spaces</h1>
+          <div class="sub-row">
+            {subtitle}
+            <button class="menu-btn" aria-label="Spaces menu" onClick={menu}>{Icon.more()}</button>
+          </div>
+        </div>
+      )}
+      {!net.online ? (
+        <div class="banner offline">No connection. Showing what was last seen at {new Date(net.since).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}.</div>
+      ) : null}
+      {root ? (
+        rooted ? <SpaceCard node={rooted} ctx={ctx} /> : <div class="empty"><div class="big">This space is gone</div><button class="btn" onClick={() => history.back()}>Back</button></div>
+      ) : (
+        tree.machines.map((m) => (
+          <MachineSection key={m.key} m={m} ctx={ctx} seen={seen.current} now={now}
+            open={!!openDown[m.key]} onOpen={() => setOpenDown({ ...openDown, [m.key]: !openDown[m.key] })} />
+        ))
       )}
     </div>
   );
 }
 
-/** Every word of the query appears somewhere in `text` (case ignored). */
-export function matches(words: string[], ...text: (string | undefined)[]): boolean {
-  const hay = text.filter(Boolean).join(" ").toLowerCase();
-  return words.every((w) => hay.includes(w));
+function MachineSection({ m, ctx, seen, now, open, onOpen }: { m: MachineNode; ctx: TreeCtx; seen: Map<string, number>; now: number; open: boolean; onOpen: () => void }) {
+  const { machines, problems } = useServices();
+  const reconnecting = !m.connected && m.connection === "connecting";
+  const down = !m.connected && !reconnecting;
+  if (m.connected) seen.set(m.key, now);
+  const press = longPress(() => openMachineSheet({ machineId: m.machineId }));
+  const session = machines.get(m.machineId);
+  const reason = m.reason || (session && machineLabel(session.state.status, session.state.version, problems.value[m.machineId]).text) || m.connection;
+  const showRows = !m.folded && (!down || open);
+  const writable = m.connected;
+  const onHead = () => { if (press.consumed()) return; if (down) onOpen(); else ctx.toggleFold(m.key); };
+  const when = seen.get(m.key);
+  return (
+    <section class="msec" data-machine={m.name} data-key={m.key}>
+      <div class="mhead" role="button" tabIndex={0} aria-expanded={showRows} onClick={onHead} onKeyDown={(e) => { if (e.key === "Enter") onHead(); }}
+        onPointerDown={press.onPointerDown} onPointerUp={press.onPointerUp} onPointerLeave={press.onPointerLeave} onPointerCancel={press.onPointerCancel} onContextMenu={press.onContextMenu}>
+        {m.machine ? Icon.server() : Icon.monitor()}
+        <span class="mname">{m.name}</span>
+        {m.via ? <span class="via">through {m.via}</span> : null}
+        {down ? <span class="mreason">{reason}</span> : null}
+        <span class="grow" />
+        {!showRows ? <StatusCounts counts={m.summary.counts} /> : null}
+        {down ? <button class="btn retry" onClick={(e) => { e.stopPropagation(); session?.retry(); }}>Retry</button> : null}
+        <button class="plus-btn" aria-label={`New space on ${m.name}`} disabled={!writable} onClick={(e) => { e.stopPropagation(); navigate({ name: "new-space" }); }}>{Icon.plus()}</button>
+        <span class={`gchev ${showRows ? "open" : ""}`}>{Icon.chevron()}</span>
+      </div>
+      {reconnecting ? (
+        <div class="banner reconnecting">
+          <span class="dot busy" />
+          <span><strong>{m.name}</strong> · reconnecting… showing what it had{when ? ` ${ago(when, now) || "0s"} ago` : ""}</span>
+        </div>
+      ) : null}
+      {showRows ? (
+        <div class={!m.connected ? "dim" : ""}>
+          {m.empty ? (
+            <div class="no-spaces">
+              <div>No spaces on this machine yet</div>
+              <button class="btn" disabled={!writable} onClick={() => navigate({ name: "new-space" })}>New space there</button>
+            </div>
+          ) : m.children.map((c) => <MachineChild key={c.key} node={c} machineId={m.machineId} ctx={ctx} />)}
+        </div>
+      ) : null}
+    </section>
+  );
 }
 
-function SpaceList({ session, web, query = "" }: { session: MachineSession; web: WebStatus | null; query?: string }) {
-  const { host } = useServices();
-  const [open, setOpen] = useState<Record<string, boolean>>({});
-  // Pages on localhost need the host's web origin; other pages don't.
-  const blocked = webBlocked(session.config, host.pairing, web);
-  const { layout, terminals, rows } = session.state;
-  if (!layout.spaces.length) {
-    return (
-      <div class="empty">
-        <div class="big">No spaces on this machine yet</div>
-        <div>Spaces made in Herdr on {session.config.name} show up here.</div>
-      </div>
-    );
+function MachineChild({ node, machineId, ctx }: { node: TreeNode; machineId: string; ctx: TreeCtx }) {
+  switch (node.kind) {
+    case "group":
+      return (
+        <div class="group" data-key={node.key}>
+          <GroupHeader node={node} machineId={machineId} ctx={ctx} />
+          {node.folded ? null : node.children.map((c) => <MachineChild key={c.key} node={c} machineId={machineId} ctx={ctx} />)}
+        </div>
+      );
+    case "space":
+    case "pending": return <SpaceCard node={node} ctx={ctx} />;
+    case "more": return <MoreRow node={node} machineId={machineId} />;
+    default: return null;
   }
-  // Spaces of the machines this core reaches come after its own, under their machine's name.
-  const machineOf = (sp: SpaceInfo) => sp.machine ?? session.config.name;
-  const several = new Set(layout.spaces.map(machineOf)).size > 1;
-  const termLabel = (address: string) => {
-    const rec = terminals.find((t) => t.address === address);
-    const row = rows.find((r) => r.address === address);
-    return row ? `${row.program || "agent"}${rec?.title ? ` · ${rec.title}` : ""}` : rec?.title || (rec ? programOf(rec) : "") || "terminal";
-  };
-  // Find: a space whose name, folder or machine matches shows whole; otherwise only its tabs, terminals
-  // and web panes that match (a matching tab name keeps the whole tab). Matching spaces open by themselves.
-  const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  const shown = layout.spaces.map((space) => {
-    if (!words.length || matches(words, space.name, space.folder, machineOf(space))) return space;
-    const tabs = space.tabs.flatMap((tab) => {
-      if (matches(words, tab.name)) return [tab];
-      const ts = tab.terminals.filter((a) => matches(words, termLabel(a), a));
-      const ws = (tab.webs ?? []).filter((w) => matches(words, w.url, classifyWebUrl(w.url).label));
-      return ts.length || ws.length ? [{ ...tab, terminals: ts, webs: ws.length ? ws : undefined }] : [];
-    });
-    return tabs.length ? { ...space, tabs } : null;
-  });
-  const list = shown.filter((sp): sp is SpaceInfo => !!sp);
-  if (!list.length) return <div class="empty"><div class="big">Nothing matches “{query.trim()}”</div></div>;
+}
+
+/** The Spaces `⋯` menu. Arranging and resetting the phone's layout come with the layout task. */
+function SpacesMenu({ keys }: { keys: string[] }) {
+  const { store } = useServices();
+  useSubscription(store);
+  const all = store.getPref(LINES_ALL_PREF) === "1";
+  const done = (f: () => void) => () => { f(); closeSheet(); };
   return (
-    <div>
-      {list.map((space, i) => {
-        const head = several && (i === 0 || machineOf(list[i - 1]!) !== machineOf(space))
-          ? <div class="group-head space-machine"><span>{machineOf(space)}</span></div>
-          : null;
-        const id = space.id || String(i);
-        const expanded = words.length > 0 || !!open[id];
-        const g = spaceGroup(space, rows);
-        return (
-          <Fragment key={id}>
-          {head}
-          <section class="card space" data-machine={machineOf(space)}>
-            <button class="space-head" aria-expanded={expanded} onClick={() => setOpen({ ...open, [id]: !expanded })}>
-              {Icon.chevron()}
-              <span class="name">
-                {space.name || "Untitled space"}
-                {space.folder ? <span class="folder">{space.folder}</span> : null}
-              </span>
-              <span class="meta">{space.tabs.length} {space.tabs.length === 1 ? "tab" : "tabs"}</span>
-              <StatusMark group={g} />
-            </button>
-            {expanded
-              ? space.tabs.map((tab, ti) => (
-                  <div class="tab" key={tab.id || ti}>
-                    <div class="tab-name">{tab.name || `Tab ${ti + 1}`}</div>
-                    {!tab.terminals.length && !tab.webs?.length ? <div class="muted" style="font-size: 13px; padding: 8px 0">No terminals</div> : null}
-                    {tab.terminals.map((address) => {
-                      const rec = terminals.find((t) => t.address === address);
-                      const row = rows.find((r) => r.address === address);
-                      const label = termLabel(address);
-                      const word = rec ? statusWord(rec.status) : null;
-                      return (
-                        <a class="term-row" key={address} href={terminalHref(session.config.id, address)}>
-                          <StatusMark group={row?.group ?? "plain"} />
-                          <span class="label">{label}</span>
-                          <span class="st">{rec ? word ?? "" : "ended"}</span>
-                          <span class="addr">{address}</span>
-                        </a>
-                      );
-                    })}
-                    {(tab.webs ?? []).map((w) => (
-                      <WebRow key={`${w.id}\0${w.url}`} web={w} machine={space.machine} href={webHref(session.config.id, w.id)} blocked={blocked} />
-                    ))}
-                  </div>
-                ))
-              : null}
-          </section>
-          </Fragment>
-        );
-      })}
-    </div>
+    <Sheet label="Spaces menu" onClose={closeSheet}>
+      <button class="menu-item" onClick={done(() => navigate({ name: "arrange" }))}>Arrange</button>
+      <button class="menu-item" onClick={done(() => store.setPref(FOLDS_PREF, JSON.stringify(Object.fromEntries(keys.map((k) => [k, true])))))}>Fold all</button>
+      <button class="menu-item" onClick={done(() => store.setPref(FOLDS_PREF, undefined))}>Unfold all</button>
+      <button class="menu-item" role="switch" aria-checked={all} onClick={done(() => store.setPref(LINES_ALL_PREF, all ? undefined : "1"))}>
+        Show subagents and shells: {all ? "on" : "off"}
+      </button>
+    </Sheet>
   );
 }

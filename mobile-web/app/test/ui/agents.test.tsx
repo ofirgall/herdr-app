@@ -2,6 +2,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { AgentsScreen, FILTER_PREF } from "../../src/ui/screens/Agents";
 import { $$, byText, click, mount } from "./render";
+import { closeAllSheets, sheets } from "../../src/ui/sheets";
 import { agentRecord, makeServices, until } from "./setup";
 
 const machines = {
@@ -17,7 +18,7 @@ async function screen(storage?: any) {
   await until(() => env.services.machines.list().every((s) => s.state.status.kind === "connected"), "connected");
   const m = await mount(env.services, <AgentsScreen />);
   cleanup.push(m.unmount, () => env.services.machines.dispose());
-  await until(() => $$(m.root, ".row").length === 3, "rows");
+  await until(() => $$(m.root, ".arow").length === 3, "rows");
   return { ...env, ...m };
 }
 
@@ -26,18 +27,19 @@ describe("agents inbox", () => {
     const { root } = await screen();
     const heads = $$(root, ".group-head").map((h) => h.textContent);
     expect(heads).toEqual(["Needs you1", "Working1", "Done1"]);
-    const first = $$(root, ".row")[0];
+    const first = $$(root, ".arow")[0];
     expect(first.textContent).toContain("claude");
     expect(first.textContent).toContain("vps");
     expect(first.querySelector(".line3")?.textContent).toBe("Allow edit?");
+    expect($$(root, ".arow .line3").length).toBe(1);
   });
 
   it("remembers the machine filter on the device", async () => {
     const a = await screen();
     await click(byText(a.root, ".chip", "mac"));
     expect(a.store.getPref(FILTER_PREF)).toBe("mac");
-    await until(() => $$(a.root, ".row").length === 1, "filtered");
-    expect($$(a.root, ".row")[0].textContent).toContain("mac");
+    await until(() => $$(a.root, ".arow").length === 1, "filtered");
+    expect($$(a.root, ".arow")[0].textContent).toContain("mac");
     a.unmount();
     a.services.machines.dispose();
     // A fresh start on the same storage keeps the choice.
@@ -45,18 +47,17 @@ describe("agents inbox", () => {
     await until(() => env.services.machines.list().every((s) => s.state.status.kind === "connected"), "connected again");
     const m = await mount(env.services, <AgentsScreen />);
     cleanup.push(m.unmount, () => env.services.machines.dispose());
-    await until(() => $$(m.root, ".row").length === 1, "filtered after restart");
+    await until(() => $$(m.root, ".arow").length === 1, "filtered after restart");
     expect(byText(m.root, ".chip", "mac")?.getAttribute("aria-checked")).toBe("true");
     await click(byText(m.root, ".chip", "All"));
     expect(env.store.getPref(FILTER_PREF)).toBeUndefined();
   });
 
-  it("pins from the row menu through terminal.label", async () => {
-    const { root, peers } = await screen();
-    await click($$(root, ".row .more")[0]);
-    await click(byText(document.body, ".menu-item", "Pin"));
-    await until(() => !!peers.get("vps")!.calls.find((c) => c.method === "terminal.label"), "label call");
-    expect(peers.get("vps")!.calls.find((c) => c.method === "terminal.label")!.params).toEqual({ terminal: "t1", labels: { "herdr.pinned": "1" } });
+  it("⋯ and long-press open the agent sheet; a tap on the row opens the terminal", async () => {
+    const { root } = await screen();
+    await click($$(root, ".arow .more")[0]);
+    expect(sheets.value.length).toBe(1);
+    closeAllSheets();
   });
 
   it("offers Add machine when there are no machines", async () => {

@@ -1,9 +1,13 @@
-import { useState } from "preact/hooks";
-import { GROUP_ORDER, groupRows, rowMachine, targetKey, type AgentRow, type MachineSession } from "../../core";
-import { Icon, MachineBanners, Sheet, StatusMark } from "../components";
-import { ago, GROUP_LABEL } from "../format";
-import { longPress, useNow, useSubscription } from "../hooks";
-import { hrefOf, navigate, terminalHref } from "../route";
+import { useMemo } from "preact/hooks";
+import { GROUP_ORDER, groupRows, targetKey, type AgentRow as InboxRow, type MachineSession } from "../../core";
+import { MachineBanners } from "../components";
+import { AgentRow, viewOfInbox } from "../rows/AgentRow";
+import { agentNodes } from "../tree-locate";
+import { sourcesOf } from "../tree-sources";
+import { useTree } from "../use-tree";
+import { GROUP_LABEL } from "../format";
+import { useNow, useSubscription } from "../hooks";
+import { hrefOf } from "../route";
 import { useServices } from "../services";
 
 export const FILTER_PREF = "inbox.machine";
@@ -12,7 +16,7 @@ export const FILTER_PREF = "inbox.machine";
 export interface MachineChip { key: string; name: string; sessionId: string; on?: string }
 
 /** One chip per stored machine, each followed by the machines its core reaches that are up or have agents. */
-export function machineChips(sessions: readonly MachineSession[], rows: readonly AgentRow[]): MachineChip[] {
+export function machineChips(sessions: readonly MachineSession[], rows: readonly InboxRow[]): MachineChip[] {
   const out: MachineChip[] = [];
   for (const s of sessions) {
     const id = s.config.id;
@@ -30,7 +34,7 @@ export function machineChips(sessions: readonly MachineSession[], rows: readonly
 }
 
 /** A stored machine's chip also takes the forwarded copies of its agents (shown while it is down). */
-const inChip = (c: MachineChip) => (r: AgentRow) =>
+const inChip = (c: MachineChip) => (r: InboxRow) =>
   c.on ? r.machineId === c.sessionId && r.origin === c.on : (r.machineId === c.sessionId && !r.origin) || r.origin === c.name;
 
 export function AgentsScreen() {
@@ -38,8 +42,9 @@ export function AgentsScreen() {
   useSubscription(machines);
   useSubscription(store);
   const now = useNow();
-  const [menu, setMenu] = useState<AgentRow | null>(null);
   const sessions = machines.list();
+  const tree = useTree(sourcesOf(sessions));
+  const nodes = useMemo(() => agentNodes(tree), [tree]);
   const all = machines.inbox();
   const chips = machineChips(sessions, all);
   const stored = store.getPref(FILTER_PREF);
@@ -52,7 +57,7 @@ export function AgentsScreen() {
   if (!sessions.length) {
     return (
       <div class="screen with-tabs">
-        <h1 class="screen-title">Agents</h1>
+        <h1 class="screen-title">Inbox</h1>
         <div class="empty">
           <div class="big">No machines yet</div>
           <div>Add a machine that runs herdr-core to see its agents here.</div>
@@ -64,7 +69,7 @@ export function AgentsScreen() {
 
   return (
     <div class="screen with-tabs">
-      <h1 class="screen-title">Agents</h1>
+      <h1 class="screen-title">Inbox</h1>
       {chips.length > 1 || filter ? (
         <div class="chips" role="radiogroup" aria-label="Machine filter">
           <button class={`chip ${!filter ? "on" : ""}`} role="radio" aria-checked={!filter} onClick={() => store.setPref(FILTER_PREF, undefined)}>All</button>
@@ -95,68 +100,12 @@ export function AgentsScreen() {
                 {pinned ? <span class="pins">{pinned} pinned</span> : null}
               </div>
               <div class="rows">
-                {list.map((r) => <Row key={`${r.machineId}/${r.address}`} row={r} now={now} onMenu={() => setMenu(r)} />)}
+                {list.map((r) => <AgentRow key={`${r.machineId}/${r.address}`} variant="inbox" now={now} view={viewOfInbox(r, nodes.get(`${r.machineId}/${r.address}`))} />)}
               </div>
             </section>
           );
         })
       )}
-      {menu ? <RowMenu row={menu} onClose={() => setMenu(null)} /> : null}
     </div>
-  );
-}
-
-function Row({ row, now, onMenu }: { row: AgentRow; now: number; onMenu: () => void }) {
-  const press = longPress(onMenu);
-  const time = ago(row.since, now);
-  return (
-    <div
-      class={`row ${row.group} ${row.child ? "child" : ""}`}
-      role="link"
-      tabIndex={0}
-      data-address={row.address}
-      onClick={() => { if (!press.consumed()) navigate(terminalHref(row.machineId, row.address)); }}
-      onKeyDown={(e) => { if (e.key === "Enter") navigate(terminalHref(row.machineId, row.address)); }}
-      onPointerDown={press.onPointerDown}
-      onPointerUp={press.onPointerUp}
-      onPointerLeave={press.onPointerLeave}
-      onPointerCancel={press.onPointerCancel}
-      onContextMenu={press.onContextMenu}
-    >
-      <StatusMark group={row.group} />
-      <div class="body">
-        <div class="line1">
-          {row.program || "agent"} <span class="muted">·</span> <span class="place">{row.place || row.address}</span>
-          {row.pinned ? Icon.pin(true) : null}
-        </div>
-        <div class="line2">{rowMachine(row)}{time ? ` · ${time}` : ""}</div>
-        {row.group === "needs-you" && row.title ? <div class="line3">{row.title}</div> : null}
-      </div>
-      <button class="more" aria-label={`Actions for ${row.program} ${row.place}`} onClick={(e) => { e.stopPropagation(); onMenu(); }} onPointerDown={(e) => e.stopPropagation()}>
-        {Icon.more()}
-      </button>
-    </div>
-  );
-}
-
-function RowMenu({ row, onClose }: { row: AgentRow; onClose: () => void }) {
-  const { machines } = useServices();
-  const session = machines.get(row.machineId);
-  const connected = session?.state.status.kind === "connected";
-  const act = (f: () => unknown) => () => {
-    try { void Promise.resolve(f()).catch((e) => console.warn(e)); } finally { onClose(); }
-  };
-  return (
-    <Sheet label="Agent actions" onClose={onClose}>
-      <h2>{row.program} · {row.place}</h2>
-      <p class="mono">{row.origin ? row.address : `${row.machineName}/${row.address}`}</p>
-      <button class="menu-item" disabled={!connected} onClick={act(() => (row.pinned ? session!.seen.unpin(row.address) : session!.seen.pin(row.address)))}>
-        {row.pinned ? "Unpin" : "Pin"}
-      </button>
-      <button class="menu-item" disabled={!connected || row.turn <= 0} onClick={act(() => session!.seen.markUnread(row.address))}>
-        Mark unread
-      </button>
-      <button class="menu-item" onClick={onClose}>Cancel</button>
-    </Sheet>
   );
 }
