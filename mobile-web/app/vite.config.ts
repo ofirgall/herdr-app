@@ -1,4 +1,5 @@
 import { defineConfig } from "vitest/config";
+import { searchForWorkspaceRoot } from "vite";
 import preact from "@preact/preset-vite";
 import { VitePWA } from "vite-plugin-pwa";
 import { execSync } from "node:child_process";
@@ -85,6 +86,9 @@ export default defineConfig({
       devOptions: { enabled: false },
     }),
   ],
+  // fs.allow replaces Vite's default (the workspace root), so keep it and add the shared package
+  // that node_modules/@herdr/agent-model links to (D4: dev server only, the build needs nothing).
+  server: { fs: { allow: [searchForWorkspaceRoot(process.cwd()), "../../shared"] } },
   optimizeDeps: { rolldownOptions: { plugins: [stubSshNodeAlgorithms] } },
   build: {
     chunkSizeWarningLimit: 1024,

@@ -11,6 +11,7 @@
     "dev:demo": "VITE_DEMO=1 vite"
   },
   "dependencies": {
+    "@herdr/agent-model": "file:../../shared/agent-model",
     "@microsoft/dev-tunnels-ssh": "^3.12.42",
     "@microsoft/dev-tunnels-ssh-keys": "^3.12.42",
     "@preact/signals": "^2.12.0",
