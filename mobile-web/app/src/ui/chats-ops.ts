@@ -3,7 +3,8 @@
  * `herdr.conversations` through the shared `with*` writers (compare-and-set, `core/doc-write.ts`), or
  * a call on the core (closing the pane of an archived running chat).
  */
-import { chatKey, newGroupId, withArchived, withMoveToGroup, withNewChatGroup, withParent, withPin, withTitle, withUnarchived, withUnpin } from "@herdr/agent-model/conversations-doc.js";
+import type { Card } from "@herdr/agent-model/conversations.js";
+import { chatKey, newGroupId, withArchived, withChatGroupMinimized, withChatGroupOrder, withRenamedAutoGroup, withRenamedChatGroup, withoutChatGroup, withMoveToGroup, withNewChatGroup, withParent, withPin, withTitle, withUnarchived, withUnpin } from "@herdr/agent-model/conversations-doc.js";
 import type { ChatRow } from "@herdr/agent-model/conversations.js";
 import { NewerSchemaError } from "../core/doc-write";
 import type { MachineManager } from "../core";
@@ -64,6 +65,28 @@ export function makeOps({ chats, machines }: OpsDeps) {
       }
       toast("Archived");
       return true;
+    },
+    newGroup: (slot: Slot | undefined, name: string) => { const id = newGroupId(); return run(slot, (v) => withNewChatGroup(v, { id, name }), `Created ${name}`); },
+    /** Renaming an automatic group makes it the person's own, holding the repo's current top-level chats. */
+    renameGroup(slot: Slot | undefined, card: Card, name: string) {
+      if (card.kind === "repo") {
+        const id = newGroupId();
+        const members = card.rows.filter((r: any) => r.kind === "chat" && r.depth === 0 && r.organisable).map((r: any) => r.key as string);
+        return run(slot, (v) => withRenamedAutoGroup(v, card.group!, id, name, members));
+      }
+      return run(slot, (v) => withRenamedChatGroup(v, card.group!, name));
+    },
+    deleteGroup: (slot: Slot | undefined, card: Card) => run(slot, (v) => withoutChatGroup(v, card.group!), `Deleted ${card.title}`),
+    minimize: (slot: Slot | undefined, card: Card, on: boolean) => run(slot, (v) => withChatGroupMinimized(v, card.group!, on, { name: card.title })),
+    /** Moves the group one place up or down among the machine's group cards. */
+    moveGroup(slot: Slot | undefined, cards: readonly Card[], card: Card, by: -1 | 1) {
+      const list = cards.filter((k) => k.machine === card.machine && (k.kind === "group" || k.kind === "repo"));
+      const at = list.findIndex((k) => k.id === card.id);
+      const to = at + by;
+      if (at < 0 || to < 0 || to >= list.length) return Promise.resolve(false);
+      const order = list.map((k) => (k.kind === "repo" ? { id: k.group!, name: k.title } : k.group!));
+      [order[at], order[to]] = [order[to]!, order[at]!];
+      return run(slot, (v) => withChatGroupOrder(v, order));
     },
     /** Resuming clears the archive mark (a failed clear does not undo the resume). */
     clearArchive: (slot: Slot | undefined, row: ChatRow) => (row.archived !== null ? run(slot, (v) => withUnarchived(v, row.key)) : Promise.resolve(true)),

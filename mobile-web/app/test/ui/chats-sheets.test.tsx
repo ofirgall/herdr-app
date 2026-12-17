@@ -209,3 +209,91 @@ describe("conversation sheet", () => {
     expect(text($(e.root, ".sheet"))).toContain("asks where the branch points");
   });
 });
+
+describe("card header", () => {
+  const cardOf = (root: ParentNode, name: string) => $$(root, "[data-testid=chat-card]").find((c) => text($(c, ".sname")) === name)!;
+  const grouped = { v: 1, groups: [{ id: "g-1", name: "Auth work" }, { id: "g-2", name: "Later" }], chats: { "claude:c": { group: "g-1" }, "claude:g": { group: "g-2" } } };
+
+  it("tapping the Archived header lists its chats", async () => {
+    const e = await mount({ v: 1, chats: { "claude:c": { archived: 5 } } });
+    const arch = () => cardOf(e.root, "Archived");
+    await until(() => !!arch(), "archived card");
+    expect($(arch(), ".crows")).toBeNull();
+    await click($(arch(), "[data-testid=card-head]")!);
+    expect($$(arch(), ".crow .name").map(text)).toEqual(["closed one"]);
+  });
+
+  it("long-press on a group header: Fold, Move down, New group, Rename, Minimize, Delete", async () => {
+    const e = await mount(grouped);
+    await until(() => !!cardOf(e.root, "Auth work"), "group card");
+    await longPress($(cardOf(e.root, "Auth work"), "[data-testid=card-head]")!);
+    const labels = $$(e.root, ".sheet .menu-item").map((b) => text(b).trim());
+    expect(labels).toEqual(["Fold", "Move down", "New group", "Rename", "Minimize", "Delete"]);
+  });
+
+  it("Rename renames the group; Move down reorders; Minimize folds it", async () => {
+    const e = await mount(grouped);
+    await until(() => !!cardOf(e.root, "Auth work"), "group card");
+    const head = () => $(cardOf(e.root, "Auth work"), "[data-testid=card-head]")!;
+    await longPress(head());
+    await click(item(e.root, "Rename"));
+    const input = $(e.root, ".sheet input") as HTMLInputElement;
+    expect(input.value).toBe("Auth work");
+    input.value = "Auth v2";
+    await act(() => { input.dispatchEvent(new Event("input", { bubbles: true })); });
+    await act(() => { ($(e.root, ".sheet form") as HTMLFormElement).dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
+    await until(() => e.store().writes.length === 1, "rename");
+    expect(e.store().value.groups[0]).toEqual({ id: "g-1", name: "Auth v2" });
+    await until(() => !!cardOf(e.root, "Auth v2"), "renamed card");
+    await longPress($(cardOf(e.root, "Auth v2"), "[data-testid=card-head]")!);
+    await click(item(e.root, "Move down"));
+    await until(() => e.store().writes.length === 2, "move");
+    expect(e.store().value.groups.map((g: any) => g.id).slice(0, 2)).toEqual(["g-2", "g-1"]);
+    await longPress($(cardOf(e.root, "Auth v2"), "[data-testid=card-head]")!);
+    await click(item(e.root, "Minimize"));
+    await until(() => e.store().writes.length === 3, "minimize");
+    expect(e.store().value.groups.find((g: any) => g.id === "g-1").minimized).toBe(true);
+  });
+
+  it("Delete asks first, then removes the group; its chats fall back to their repo group", async () => {
+    const e = await mount(grouped);
+    await until(() => !!cardOf(e.root, "Auth work"), "group card");
+    await longPress($(cardOf(e.root, "Auth work"), "[data-testid=card-head]")!);
+    await click(item(e.root, "Delete"));
+    expect(text($(e.root, "[role=alertdialog]"))).toContain("Delete group Auth work");
+    expect(e.store().writes).toHaveLength(0);
+    await click(item(e.root, "Delete"));
+    await until(() => e.store().writes.length === 1, "delete");
+    expect(e.store().value.groups.map((g: any) => g.id)).toEqual(["g-2"]);
+    await until(() => !!cardOf(e.root, "app") && text(cardOf(e.root, "app")).includes("closed one"), "back in app");
+  });
+
+  it("New group creates an empty group", async () => {
+    const e = await mount();
+    await longPress($(cardOf(e.root, "app"), "[data-testid=card-head]")!);
+    await click(item(e.root, "New group"));
+    const input = $(e.root, ".sheet input") as HTMLInputElement;
+    input.value = "Ideas";
+    await act(() => { input.dispatchEvent(new Event("input", { bubbles: true })); });
+    await act(() => { ($(e.root, ".sheet form") as HTMLFormElement).dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
+    await until(() => e.store().writes.length === 1, "write");
+    expect(e.store().value.groups.map((g: any) => g.name)).toEqual(["Auth work", "Ideas"]);
+    await until(() => !!cardOf(e.root, "Ideas"), "card");
+  });
+
+  it("renaming an automatic repo group makes it yours with its current chats", async () => {
+    const e = await mount({ v: 1 });
+    await longPress($(cardOf(e.root, "app"), "[data-testid=card-head]")!);
+    expect($$(e.root, ".sheet .menu-item").map((b) => text(b).trim())).not.toContain("Delete");
+    await click(item(e.root, "Rename"));
+    const input = $(e.root, ".sheet input") as HTMLInputElement;
+    input.value = "Mine now";
+    await act(() => { input.dispatchEvent(new Event("input", { bubbles: true })); });
+    await act(() => { ($(e.root, ".sheet form") as HTMLFormElement).dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
+    await until(() => e.store().writes.length === 1, "write");
+    const v = e.store().value;
+    expect(v.groups).toEqual([{ id: expect.stringMatching(/^g-/), name: "Mine now" }]);
+    expect(Object.keys(v.chats).sort()).toEqual(["claude:a", "claude:b", "claude:c", "claude:g"]);
+    expect(v.chats["claude:a"].group).toBe(v.groups[0].id);
+  });
+});

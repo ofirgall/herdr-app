@@ -11,6 +11,7 @@ import { useSubscription } from "../hooks";
 import { ChatCard, type ChatCardCtx } from "../rows/ChatCard";
 import { hrefOf, navigate } from "../route";
 import { useServices } from "../services";
+import { openChatGroupSheet } from "../sheets/ChatGroupSheet";
 import { openChatActions, openChatSheet } from "../sheets/ChatSheets";
 import { useChats } from "../use-chats";
 
@@ -36,7 +37,7 @@ export function ChatsScreen() {
     toggle: c.toggle,
     open: (row: ChatRow) => openChatSheet({ machine: row.machine, key: row.key }),
     actions: (row: ChatRow) => openChatActions({ machine: row.machine, key: row.key }),
-    headerMenu: () => undefined,
+    headerMenu: (card: Card) => openChatGroupSheet(card.id),
     newIn: (card: Card) => {
       const slot = c.slot(card.machine);
       if (slot) navigate({ name: "new-space", machineId: slot.sessionId, ...(slot.on ? { on: slot.on } : {}), ...(card.sub ? { folder: card.sub } : {}) });
