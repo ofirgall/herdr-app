@@ -1,3 +1,5 @@
+import { phoneLayoutFor } from "../layout-overrides/shared";
+import type { PhoneLayoutStore } from "../layout-overrides/store";
 import type { MachineConfig, Transport } from "../transport";
 import { Core, CoreMismatchError, MissingCoreError, RpcError, UnreachableError } from "./core";
 import { EventLines, type TerminalRecord } from "./events";
@@ -39,8 +41,11 @@ interface Stored {
 export class MachineStore {
   private data: Stored = { machines: [], recent: {}, prefs: {} };
   private listeners = new Set<() => void>();
+  /** The phone's changes to the Spaces tree, per machine; forgetting a machine deletes its changes. */
+  readonly layout: PhoneLayoutStore;
 
   constructor(private storage: KeyValueStorage | null = (globalThis as any).localStorage ?? null, private key = STORE_KEY) {
+    this.layout = phoneLayoutFor(this.storage);
     try {
       const raw = this.storage?.getItem(this.key);
       const parsed = raw ? JSON.parse(raw) : null;
@@ -75,6 +80,7 @@ export class MachineStore {
   remove(id: string): void {
     this.data.machines = this.data.machines.filter((m) => m.id !== id);
     for (const key of Object.keys(this.data.recent)) if (ownerOf(key) === id) delete this.data.recent[key];
+    this.layout.forget(id);
     this.save();
   }
 
@@ -83,6 +89,7 @@ export class MachineStore {
     this.data.machines = machines.map((m) => ({ ...m }));
     const ids = new Set(machines.map((m) => m.id));
     for (const key of Object.keys(this.data.recent)) if (!ids.has(ownerOf(key))) delete this.data.recent[key];
+    this.layout.retain(ids);
     this.save();
   }
 

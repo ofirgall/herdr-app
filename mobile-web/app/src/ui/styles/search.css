@@ -1,1 +1,14 @@
-/* search: owned by the executor of that screen; starts empty. */
+/* Search: Open now */
+.search-field { display: flex; align-items: center; gap: 8px; padding: 0 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); }
+.search-field svg { width: 18px; height: 18px; flex: none; color: var(--dim-text); }
+.search-field .find { flex: 1; border: 0; background: none; margin: 0; min-height: 44px; color: var(--text); }
+.seg { display: flex; gap: 4px; margin: 10px 0; padding: 3px; border-radius: 12px; background: var(--raised); }
+.seg-item { flex: 1; min-height: 40px; border: 0; border-radius: 10px; background: none; color: var(--muted); font-size: 14px; cursor: pointer; }
+.seg-item.on { background: var(--selected); color: var(--text-strong); font-weight: 600; }
+.seg-item:disabled { opacity: 0.45; cursor: default; }
+.search-results { list-style: none; margin: 0; padding: 0; }
+.result { display: flex; align-items: center; gap: 10px; min-height: 56px; padding: 6px 4px; border-bottom: 1px solid var(--hair); color: inherit; text-decoration: none; }
+.result-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.result-name { font-weight: 600; overflow-wrap: anywhere; }
+.result-sub { font-size: 13px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kind { flex: none; padding: 1px 8px; border-radius: 9px; border: 1px solid var(--border); color: var(--dim-text); font-size: 11.5px; }

@@ -3,6 +3,7 @@
  * Missing inputs leave optional fields out; they never make the tree throw.
  */
 import type { Group } from "../core/labels";
+import type { Op } from "../layout-overrides/types";
 
 /** Status words of the shared model (`URGENCY`): needs-you (blocked/error) counts as "blocked". */
 export type TreeStatus = "blocked" | "working" | "done" | "idle";
@@ -139,6 +140,10 @@ export interface SpaceFields {
   bell?: boolean;
   /** Group id of the family's root, null when ungrouped (only set on roots). */
   group?: string | null;
+  /** Pinned on this phone (only set on roots; the card is in `Tree.pinned`, except in `flat` trees). */
+  pinned?: true;
+  /** Minimized, on the computer or on this phone (listed under "+N more" except in a `flat` tree). */
+  minimized?: true;
   folded: boolean;
   /** Agents then review rows, in tab order. Empty while folded. */
   rows: (AgentNode | ReviewNode)[];
@@ -163,6 +168,8 @@ export interface MoreNode {
   what: "spaces" | "groups";
   items: (SpaceNode | PendingNode | GroupNode)[];
   summary: Summary;
+  /** Something in it is hidden by a change made on this phone (the computer shows it). */
+  phone?: true;
 }
 
 export type SpaceChild = SpaceNode | PendingNode | MoreNode | DeeperNode | CreatingNode;
@@ -180,6 +187,8 @@ export interface GroupNode {
   folded: boolean;
   /** "empty": it has no spaces. */
   empty: boolean;
+  /** A group that exists on this phone only. */
+  phone?: true;
   /** Its spaces (roots with their nesting) and a "more spaces" row last. Empty while folded. */
   children: (SpaceNode | PendingNode | MoreNode)[];
   summary: Summary;
@@ -218,22 +227,40 @@ export interface Tree {
   rooted?: SpaceNode | PendingNode;
   /** Everything, for the Spaces subtitle ("7 agents · 1 blocked"). */
   summary: Summary;
+  /** "Pinned on this phone": pinned spaces across machines, in machine order then pin order. Absent without pins. */
+  pinned?: (SpaceNode | PendingNode)[];
+  /** Phone changes that took effect (the pill shows when above 0; folding never counts). */
+  phoneChanges: number;
+  /** Changes whose target the computer no longer has, per scope, with the ones safe to prune. */
+  dropped: DroppedOps[];
+}
+
+/** Phone changes of one scope (`targetKey(machineId, on)`) that name something gone from the computer. */
+export interface DroppedOps {
+  scope: string;
+  machineId: string;
+  ops: Op[];
+  /**
+   * The ones to remove from storage now: only while the machine is connected and the documents they
+   * rest on were read (layout; space-meta too for changes about groups).
+   */
+  prunable: Op[];
 }
 
 /** Folded nodes by key (`m:…`, `g:…`, `s:…`). */
 export type Folds = Readonly<Record<string, true>>;
 
-/**
- * What the phone overrides (order, groups, pins, hidden): applied by the phone-layout task.
- * Empty here; `buildTree` accepts it so callers do not change later.
- */
-export interface Overrides {
-  ops?: readonly unknown[];
-}
+/** The phone's changes (order, groups, pins, minimize) by scope (`targetKey(machineId, on)`). */
+export type Overrides = Readonly<Record<string, readonly Op[]>>;
 
 export interface BuildOptions {
   /** A (qualified) space id: return only that subtree, depth reset to 0. */
   root?: string;
+  /**
+   * For the Arrange screen, which draws every space and group once where it is ordered: pinned spaces
+   * stay in their place, minimized spaces and groups are not folded into "+N more" rows (they carry `minimized`).
+   */
+  flat?: boolean;
 }
 
 /** Deepest worktree level drawn inline; deeper ones fold into a `deeper` row (design D6). */

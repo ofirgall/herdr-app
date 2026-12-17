@@ -19,8 +19,11 @@ export interface SessionLike {
   remotes?: readonly { name: string; state: string; connected: boolean; reason?: string }[];
   /** Agent rows as the session derived them (with our pending `seen`); computed from `terminals` when absent. */
   rows?: readonly AgentRow[];
-  /** `herdr.space-meta` (else `ofir.space-meta`) value; absent: no groups, no nesting. */
-  meta?: unknown;
+  /**
+   * The space-meta documents (`herdr.space-meta`, else `ofir.space-meta`) by machine: this core's under `""`,
+   * each reached machine's under its name (as `SessionState.meta`). A machine without one has no key: no groups, no nesting.
+   */
+  meta?: Readonly<Record<string, unknown>>;
   /** `herdr.pull-requests` (else `ofir.pull-requests`) value; absent: no PR tokens. */
   prs?: unknown;
   /**

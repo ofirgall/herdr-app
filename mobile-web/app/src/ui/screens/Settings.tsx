@@ -5,6 +5,7 @@ import { Icon, Sheet } from "../components";
 import { useSubscription } from "../hooks";
 import { hrefOf } from "../route";
 import { useServices } from "../services";
+import { openResetSheet } from "../sheets/ResetSheet";
 import { notifyNote } from "./Pair";
 
 export function Switch({ label, checked, disabled, onChange, note }: { label: string; checked: boolean; disabled?: boolean; onChange: (on: boolean) => void; note?: string }) {
@@ -23,8 +24,10 @@ export function Switch({ label, checked, disabled, onChange, note }: { label: st
 }
 
 export function SettingsScreen() {
-  const { host, push, deviceKey, demo, fakePush } = useServices();
+  const { host, push, deviceKey, demo, fakePush, store } = useServices();
   useSubscription(host.pairing);
+  useSubscription(store.layout);
+  const changes = store.layout.total();
   const rec = host.pairing.get();
   const [state, setState] = useState<NotifyState | null>(null);
   const [prefs, setPrefs] = useState<PushPrefs | null>(rec?.prefs ?? null);
@@ -108,6 +111,16 @@ export function SettingsScreen() {
         {demo && fakePush ? <button class="btn small" onClick={() => void fakePush()}>Send a fake push (demo)</button> : null}
       </section>
       {error ? <div class="error" role="alert">{error}</div> : null}
+
+      <h2 class="section-title">Phone layout</h2>
+      <section class="card settings-card" aria-label="Phone layout" data-testid="phone-layout">
+        <div class="kv"><span>Changes on this phone</span><strong data-testid="phone-layout-count">{changes}</strong></div>
+        <div class="setting-foot">Order, groups, pins and hidden spaces you set here stay on this phone. Your computer's sidebar does not change.</div>
+        <div class="actions">
+          <a class="btn" href={hrefOf({ name: "arrange" })}>Arrange</a>
+          <button class="btn danger" disabled={!changes} onClick={() => openResetSheet()}>Reset to PC layout{changes ? ` · ${changes}` : ""}</button>
+        </div>
+      </section>
 
       <h2 class="section-title">This device</h2>
       <section class="card settings-card" aria-label="This device">

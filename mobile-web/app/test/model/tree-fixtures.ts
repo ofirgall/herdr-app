@@ -17,8 +17,11 @@ export const space = (id: string, name: string, tabs: string[][] = [], machine?:
 
 export const layoutOf = (...spaces: SpaceInfo[]): Layout => ({ version: 1, spaces });
 
-export const session = (over: Partial<SessionLike> = {}): SessionLike => ({
-  id: "m1", name: "mbp", status: { kind: "connected" }, terminals: [], layout: layoutOf(), ...over,
+/** `meta` may be given as this core's document alone; the session keeps it by machine (`""`). */
+export const session = ({ meta: given, ...over }: Omit<Partial<SessionLike>, "meta"> & { meta?: unknown } = {}): SessionLike => ({
+  id: "m1", name: "mbp", status: { kind: "connected" }, terminals: [], layout: layoutOf(),
+  ...(given === undefined ? {} : { meta: Object.prototype.hasOwnProperty.call(given, "") ? (given as Record<string, unknown>) : { "": given } }),
+  ...over,
 });
 
 export const meta = (spaces: Record<string, unknown> = {}, groups: unknown[] = []) => ({ v: 1, spaces, groups });

@@ -1,1 +1,27 @@
-/* arrange: owned by the executor of that screen; starts empty. */
+/* Arrange (phone layout) and the Reset sheet */
+.arrange-banner { display: flex; gap: 10px; align-items: center; justify-content: space-between; }
+.arrange-list { display: flex; flex-direction: column; margin: 8px 0 12px; }
+.arow { display: flex; align-items: center; gap: 4px; min-height: 52px; padding: 4px 6px; border-bottom: 1px solid var(--hair); background: var(--bg); position: relative; }
+.arow.machine { min-height: 40px; position: sticky; top: 0; z-index: 2; background: var(--chrome); font-weight: 600; color: var(--text-strong); }
+.arow.group { background: var(--surface); }
+.arow.space.in-group { padding-left: 22px; }
+.arow-main { flex: 1; min-width: 0; }
+.arow-main .name { overflow-wrap: anywhere; }
+.arow-note { font-size: 12.5px; color: var(--dim-text); }
+.arow.lifted { transform: scale(1.02); box-shadow: 0 6px 18px rgba(0, 0, 0, 0.5); z-index: 3; background: var(--selected); }
+.arow.over-above::before, .arow.over-below::after { content: ""; position: absolute; left: 0; right: 0; height: 2px; background: var(--accent); }
+.arow.over-above::before { top: -1px; }
+.arow.over-below::after { bottom: -1px; }
+.grip, .grip-gap { flex: none; width: 44px; height: 44px; display: inline-flex; align-items: center; justify-content: center; color: var(--dim-text); }
+.grip { background: none; border: 0; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
+.icon-btn { flex: none; width: 44px; height: 44px; display: inline-flex; align-items: center; justify-content: center; background: none; border: 0; color: var(--dim-text); cursor: pointer; }
+.icon-btn.on { color: var(--accent); }
+.icon-btn svg, .grip svg { width: 20px; height: 20px; }
+.phone-mark { display: inline-block; margin-left: 6px; padding: 0 6px; border-radius: 8px; border: 1px solid var(--accent); color: var(--accent); font-size: 11px; line-height: 16px; vertical-align: middle; }
+.arrange-foot { display: flex; flex-direction: column; gap: 8px; padding-bottom: 24px; }
+.arrange-summary { font-size: 13px; color: var(--muted); margin: 0; }
+@media (prefers-reduced-motion: reduce) { .arow.lifted { transform: none; } }
+
+.reset-list { list-style: none; margin: 0 0 12px; padding: 0; }
+.reset-item { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 48px; border-bottom: 1px solid var(--hair); }
+.reset-text { overflow-wrap: anywhere; }
