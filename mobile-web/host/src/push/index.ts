@@ -1,7 +1,8 @@
 import { thisMachineName } from "../machine-name.ts";
 import type { CliCommand } from "../cli-types.ts";
 import type { Host, HostModule } from "../host.ts";
-import { DEFAULT_GRACE_MS, VapidKeys, validSubject } from "./keys.ts";
+import { DEFAULT_AWAY_MS, DEFAULT_GRACE_MS, VapidKeys, validSubject } from "./keys.ts";
+import { idleReader } from "./idle.ts";
 import { Notifier } from "./notifier.ts";
 import { addPushRoutes } from "./routes.ts";
 import { Sender, endpointTail, shortAgent, type PushPayload, type SendResult } from "./send.ts";
@@ -26,6 +27,11 @@ export const pushModule: HostModule = (host: Host) => {
       return typeof g === "number" && g >= 0 ? g : DEFAULT_GRACE_MS;
     },
     machineName: () => thisMachineName(),
+    awayMs: () => {
+      const a = keys.pushSettings().awayMs;
+      return typeof a === "number" && a >= 0 ? a : DEFAULT_AWAY_MS;
+    },
+    idleMs: idleReader(host.runner),
     log: host.log,
   });
 

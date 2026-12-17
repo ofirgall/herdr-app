@@ -22,6 +22,13 @@ export interface NotifierOptions {
   graceMs: () => number;
   /** This computer's name: the machine of local terminals (those without a `name/` prefix). */
   machineName: () => string;
+  /**
+   * How long nobody must have used this computer before a push goes out (ms, read at each use;
+   * 0: always send). While someone is at the computer a due push waits and is checked again.
+   */
+  awayMs?: () => number;
+  /** This computer's input idle time in ms, or null when unknown (then pushes go out as usual). */
+  idleMs?: () => Promise<number | null>;
   log?: (line: string) => void;
 }
 
@@ -191,6 +198,13 @@ export class Notifier {
     m.needsTimer = undefined;
     const t = this.current(address);
     if (!t || !isWaiting(statusWord(t.status))) return; // answered
+    const wait = await this.atComputer();
+    if (wait > 0) {
+      if (this.stopped || m.needsEpisode !== episode) return;
+      m.needsTimer = setTimeout(() => void this.fireNeedsYou(key, address, episode), wait);
+      return;
+    }
+    if (this.stopped || m.needsEpisode !== episode || m.needsTimer) return;
     const data = this.load();
     const p = data.terminals[key];
     if (!p || p.episode !== episode || p.pushedEpisode === episode) return;
@@ -207,6 +221,13 @@ export class Notifier {
     const t = this.current(address);
     // "done": not blocked, not working, and the turn is above herdr.seen (a missing label is unseen).
     if (!t || groupOf(t) !== "done") return;
+    const wait = await this.atComputer();
+    if (wait > 0) {
+      if (this.stopped || m.finishedTimer) return;
+      m.finishedTimer = setTimeout(() => void this.fireFinished(key, address), wait);
+      return;
+    }
+    if (this.stopped || m.finishedTimer) return;
     const turn = typeof t.turn === "number" ? t.turn : 0;
     const data = this.load();
     const p = data.terminals[key] ?? { episode: 0, waiting: false, pushedEpisode: 0, pushedTurn: -1, touchedAt: 0 };
@@ -216,6 +237,19 @@ export class Notifier {
     data.terminals[key] = p;
     this.file.save(data);
     await this.deliver("finished", key, t);
+  }
+
+  /**
+   * 0 when a push may go out now. Otherwise someone used this computer less than `awayMs` ago:
+   * the ms until it would count as away (at least 1 s), when the push is looked at again.
+   */
+  private async atComputer(): Promise<number> {
+    const away = this.o.awayMs?.() ?? 0;
+    if (!(away > 0) || !this.o.idleMs) return 0;
+    let idle: number | null = null;
+    try { idle = await this.o.idleMs(); } catch { idle = null; }
+    if (idle === null || idle >= away) return 0;
+    return Math.max(1000, away - idle);
   }
 
   private async place(t: TerminalRecord): Promise<string> {

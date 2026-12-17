@@ -17,7 +17,7 @@ afterEach(() => { for (const n of notifiers) n.stop(); vi.useRealTimers(); });
 
 const SUB = { endpoint: "https://push.example/a", keys: { p256dh: "p", auth: "a" } };
 
-function setup(core: ScriptedCore, prefs: Record<string, object> = { phone: {} }) {
+function setup(core: ScriptedCore, prefs: Record<string, object> = { phone: {} }, extra: Partial<ConstructorParameters<typeof Notifier>[0]> = {}) {
   const state = new State({ dir });
   const store = new PushStore(state);
   for (const [id, p] of Object.entries(prefs)) {
@@ -25,7 +25,7 @@ function setup(core: ScriptedCore, prefs: Record<string, object> = { phone: {} }
     store.setPrefs(id, p);
   }
   const sender = { async sendToDevice(deviceId: string, payload: PushPayload, urgency: Urgency) { sent.push({ deviceId, payload, urgency }); return []; } };
-  const n = new Notifier({ core, store, sender, state, graceMs: () => 10_000, machineName: () => "mac" });
+  const n = new Notifier({ core, store, sender, state, graceMs: () => 10_000, machineName: () => "mac", ...extra });
   notifiers.push(n);
   n.start();
   return { n, store, state };
@@ -237,5 +237,81 @@ describe("badge", () => {
     setup(core, { a: {}, b: { finished: true } });
     await wait(10_500);
     expect(Object.fromEntries(sent.filter((s) => s.payload.tag === "mac/t1").map((s) => [s.deviceId, s.payload.n]))).toEqual({ a: 1, b: 2 });
+  });
+});
+
+describe("away from the computer", () => {
+  // The computer's last input, on the fake clock: idle = now - lastInput.
+  let lastInput = 0;
+  const input = () => { lastInput = Date.now(); };
+  const away = (ms = 60_000, idle: () => Promise<number | null> = async () => Date.now() - lastInput) => ({ awayMs: () => ms, idleMs: idle });
+
+  it("holds a needs-you push while someone uses the computer, and sends once it has been idle a minute", async () => {
+    const core = new ScriptedCore([agentRecord("t1", "working")]);
+    setup(core, { phone: {} }, away());
+    input();
+    core.status("t1", "blocked");
+    await wait(5_000);
+    input(); // typing at 5 s
+    await wait(30_000); // grace ended at 10 s: held
+    input(); // still typing at 35 s
+    await wait(59_000); // 94 s: idle 59 s
+    expect(sent).toHaveLength(0);
+    await wait(2_500); // idle passes 60 s
+    expect(sent).toHaveLength(1);
+    expect(sent[0]!.payload.tag).toBe("mac/t1");
+    await wait(120_000);
+    expect(sent).toHaveLength(1);
+  });
+
+  it("drops a held push when the agent is answered at the computer", async () => {
+    const core = new ScriptedCore([agentRecord("t1", "working")]);
+    setup(core, { phone: {} }, away());
+    input();
+    core.status("t1", "blocked");
+    await wait(20_000);
+    core.status("t1", "working");
+    await wait(120_000);
+    expect(sent).toHaveLength(0);
+  });
+
+  it("sends after the grace period when nobody has touched the computer for a minute", async () => {
+    const core = new ScriptedCore([agentRecord("t1", "working")]);
+    lastInput = Date.now() - 120_000;
+    setup(core, { phone: {} }, away());
+    core.status("t1", "blocked");
+    await wait(10_500);
+    expect(sent).toHaveLength(1);
+  });
+
+  it("sends as usual when the idle time is unknown, or the check is off", async () => {
+    const a = new ScriptedCore([agentRecord("t1", "working")]);
+    setup(a, { phone: {} }, away(60_000, async () => null));
+    input();
+    a.status("t1", "blocked");
+    await wait(10_500);
+    expect(sent).toHaveLength(1);
+    sent.length = 0;
+    notifiers.splice(0).forEach((n) => n.stop());
+    dir = tmpDir();
+    const b = new ScriptedCore([agentRecord("t2", "working")]);
+    setup(b, { phone: {} }, away(0));
+    input();
+    b.status("t2", "blocked");
+    await wait(10_500);
+    expect(sent).toHaveLength(1);
+  });
+
+  it("holds a finished push too, and drops it once the turn is seen on the desktop", async () => {
+    const core = new ScriptedCore([agentRecord("t1", "working", { turn: 4, labels: { "herdr.seen": "4" } })]);
+    setup(core, { phone: { finished: true } }, away());
+    input();
+    core.status("t1", "idle");
+    core.turn("t1", 5);
+    await wait(30_000);
+    expect(sent).toHaveLength(0);
+    core.labels("t1", { "herdr.seen": "5" });
+    await wait(120_000);
+    expect(sent).toHaveLength(0);
   });
 });

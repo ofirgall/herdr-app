@@ -46,7 +46,7 @@ describe("this computer's machine name", () => {
     // Push, through the real module wiring.
     service = await new FakePushService().start();
     const dir = tmpDir();
-    writeFileSync(join(dir, "settings.json"), JSON.stringify({ graceMs: 0 }));
+    writeFileSync(join(dir, "settings.json"), JSON.stringify({ graceMs: 0, awayMs: 0 }));
     const m = emptyMachine();
     m.terminals = [agent("t4", "claude-code", "/home/me/api", "blocked", { turn: 1, title: "Allow?" })];
     const core = new FakeCore(m);

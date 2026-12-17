@@ -15,9 +15,12 @@ export interface PushSettings {
   pushSubject?: string;
   /** Wait before a push is sent, default 10000 ms. */
   graceMs?: number;
+  /** Hold pushes while this computer had input in the last `awayMs` ms (0: always send). */
+  awayMs?: number;
 }
 
 export const DEFAULT_GRACE_MS = 10_000;
+export const DEFAULT_AWAY_MS = 60_000;
 
 /**
  * Apple's push service refuses a JWT whose subject is a mailto on a name that is not public

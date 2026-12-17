@@ -87,7 +87,7 @@ host never overwrites one it cannot read: a corrupt file is reported in
 | `serve.json` | The `tailscale serve` entry `start` added for the app, so `stop` removes only that. `null` when none. |
 | `serve-web.json` | The same for the web origin's entry (also holds its public origin, which a restarted host reads). `null` when none. |
 | `tunnels/` | ssh control sockets for reaching other machines' web panes (one ssh connection per machine, kept 2 minutes). |
-| `settings.json` | Optional. `graceMs` (wait before a push, default `10000`) and `pushSubject` (the push contact; wins over `vapid.json`). |
+| `settings.json` | Optional. `graceMs` (wait before a push, default `10000`), `awayMs` (hold pushes while this computer had keyboard or mouse input in the last `awayMs` ms, default `60000`; `0` turns it off) and `pushSubject` (the push contact; wins over `vapid.json`). |
 | `host.log`, `host.log.1` | The background host's log, rotated at 5 MiB (checked at start and hourly). |
 | `control.sock` | The socket the CLI uses to talk to the running host. Removed on stop; a stale one from a crashed host is cleaned up. |
 
@@ -213,6 +213,13 @@ for the grace period, 10 s, and nobody has seen it). Off by default: **Finished*
 answering within the grace period sends nothing. Tapping a notification opens
 that agent in the app. Phones turn them on in the app's Settings (on iOS the app
 must be added to the Home Screen first).
+
+While someone is using this computer, a due push waits: it goes out once the
+computer has had no keyboard or mouse input for a minute (`awayMs`), and only if
+the agent still needs you (or the turn is still unseen). Answering at the desk
+sends nothing. The idle time comes from `ioreg` (HIDIdleTime) on macOS, and
+`xprintidle` or GNOME's idle monitor on Linux; when it can't be read, pushes go
+out as before.
 
 ## Tests
 

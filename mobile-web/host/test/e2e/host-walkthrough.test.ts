@@ -228,7 +228,7 @@ describe("host walkthrough: start, pair, connect through /ssh, push, revoke", ()
     ssh.known["127.0.0.1"] = keygenOut("127.0.0.1", [[sshd.fingerprint, "ED25519"]]);
     const runner: CommandRunner = (cmd, args, opts) => (cmd.endsWith("tailscale") || cmd.endsWith("Tailscale") ? ts.run(cmd, args, opts) : ssh.runner(cmd, args, opts));
 
-    new State({ dir: stateDir }).file("settings.json", { default: () => ({}) }).save({ graceMs: GRACE_MS });
+    new State({ dir: stateDir }).file("settings.json", { default: () => ({}) }).save({ graceMs: GRACE_MS, awayMs: 0 });
     host = new Host({
       state: new State({ dir: stateDir }), dist: makeDist(), port: 0, log: (l) => logs.push(l),
       env: { HOME: localHome, PATH: process.env.PATH, HERDR_MOBILE_HC: "/nonexistent/hc" },
