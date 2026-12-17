@@ -8,7 +8,7 @@
  * is published as `failed` with ez's last error line. Never `doc.set`, `herdr.placed` or focus.
  *
  * Pending creates survive a restart and are dropped after 24 h. The hub fact `create` (snapshot `creates`, event
- * `create`) carries `{id, state: "pending"|"ready"|"failed", space, name, terminal?, error?}`; finished ones stay
+ * `create`) carries `{id, branch, repo, space, state: "creating"|"ready"|"failed", name, terminal?, error?}`; finished ones stay
  * in it for 10 minutes.
  */
 import type { Host } from "../../host.ts";
@@ -41,7 +41,10 @@ export interface CreateRecord {
 
 export interface CreateFact {
   id: string;
-  state: "pending" | "ready" | "failed";
+  branch: string;
+  /** The repo folder the worktree is made from. */
+  repo: string;
+  state: "creating" | "ready" | "failed";
   space: string;
   name: string;
   terminal?: string;
@@ -77,7 +80,7 @@ export class Creates {
     for (const r of saved) {
       if (this.now() - r.at >= CREATE_TTL_MS) continue;
       this.known.set(r.id, r);
-      this.publish(r, "pending");
+      this.publish(r, "creating");
     }
     if (saved.length !== this.known.size) this.persist();
     const jobs = ezJobsOf(this.ctx.host);
@@ -95,7 +98,7 @@ export class Creates {
   add(r: CreateRecord): void {
     this.known.set(r.id, r);
     this.persist();
-    this.publish(r, "pending");
+    this.publish(r, "creating");
   }
 
   /** The record a job belongs to: by job id, else by repo and branch for a create whose job id ez did not report. */
@@ -115,7 +118,7 @@ export class Creates {
   }
 
   private publish(r: CreateRecord, state: CreateFact["state"], extra: Partial<CreateFact> = {}): void {
-    const fact: CreateFact = { id: r.id, state, space: r.space, name: r.name || r.branch, ...extra };
+    const fact: CreateFact = { id: r.id, branch: r.branch, repo: r.repoPath, state, space: r.space, name: r.name || r.branch, ...extra };
     this.ctx.hub.publish("create", r.id, fact);
   }
 

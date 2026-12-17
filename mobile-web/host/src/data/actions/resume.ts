@@ -12,18 +12,13 @@
 import { readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, posix } from "node:path";
-import { launchArgv, type TerminalRecord } from "../../../../app/src/core";
+import { launchArgv } from "../../../../app/src/core";
 import { HttpError } from "../../router.ts";
+import { withMachine } from "../address.ts";
 import { resume } from "../conventions.ts";
 import { chatsCache } from "../chats.ts";
 import type { DataFeature } from "../features.ts";
 import { actionsOf, parseBody, place } from "./common.ts";
-
-/** The core's records name a remote terminal by its `machine/tN` address; the shared plan wants `machine` on the record. */
-const withMachine = (t: TerminalRecord): TerminalRecord & { machine: string | null } => {
-  const slash = t.address.indexOf("/");
-  return { ...t, machine: slash > 0 ? t.address.slice(0, slash) : null };
-};
 
 const inside = (p: string, dir: string) => p === dir || p.startsWith(dir === "/" ? "/" : `${dir.replace(/\/+$/, "")}/`);
 

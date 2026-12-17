@@ -67,6 +67,20 @@ describe("GET /api/chats", () => {
     expect(r.json.sessions.every((s: any) => s.terminal !== "t9")).toBe(true);
   });
 
+  it("core records carry no machine field: the machine comes from the address, so a remote terminal never counts as local", async () => {
+    const m = withRemote();
+    const term = (address: string, transcript: string) =>
+      ({ address, state: "live", title: "t", labels: { "claude.transcript": transcript }, turn: 0, cols: 80, rows: 24, pid: 1, cwd: "/", argv: [], kind: "agent" }) as never;
+    m!.terminals = [term("devbox/t4", "/home/b/.claude/projects/x/abc.jsonl")];
+    const h = await dataHost({ machine: m, features: [chatsFeature], runner: localRunner(() => out([session("abc")])) });
+    expect((await h.get("/api/chats?q=abc")).json.sessions[0].terminal).toBeNull();
+    const remote = await dataHost({
+      machine: m, features: [chatsFeature], runner: localRunner(() => null),
+      scripts: { "machine.exec": execScript({ "on:devbox fr --version": FR_OK, "on:devbox fr --json --limit 1": "{}", "on:devbox fr --json --no-refresh --limit 150 abc": out([session("abc")]) }) },
+    });
+    expect((await remote.get("/api/chats?machine=devbox&q=abc")).json.sessions[0].terminal).toBe("devbox/t4");
+  });
+
   it("refreshes each machine's index at most once a minute", async () => {
     const runner = localRunner(() => out([]));
     const h = await dataHost({ machine: withRemote(), runner, features: [chatsFeature], scripts: { "machine.exec": execScript({ "on:devbox fr --version": FR_OK }) } });

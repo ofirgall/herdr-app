@@ -10,6 +10,7 @@
  */
 import { HttpError, reply } from "../router.ts";
 import type { ApiRequest } from "../router.ts";
+import { withMachine } from "./address.ts";
 import { fr, resume } from "./conventions.ts";
 import type { DataFeature } from "./features.ts";
 
@@ -140,7 +141,7 @@ export const chatsFeature: DataFeature = (ctx) => {
     const parsed = fr.parseSessions(ran.stdout);
     const parseErr = fr.parseError(parsed);
     if (parseErr) return unavailable("fr", machine, String(parseErr));
-    const terminals = host.core.lines?.live() ?? [];
+    const terminals = (host.core.lines?.live() ?? []).map(withMachine);
     const sessions: ChatRow[] = (parsed as any[]).slice(0, CHATS_PER_PAGE).map((s) => rowOf(s, machine, terminals));
     for (const s of sessions) if (s.id) chatsCache.set(s);
     return { machine, sessions, total: fr.parseTotal(ran.stdout) ?? sessions.length, facets: fr.facets(sessions) };

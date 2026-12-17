@@ -85,15 +85,20 @@ export interface RunningJob { id: string; name: string; repoPath: string; stage:
 export interface JobDone { id: string; name: string | null; repoPath: string | null; path: string }
 export interface JobFailed { id: string; name: string | null; repoPath: string | null; error: string | null; log: string | null }
 
-/** An ez create the host started for the phone (from the spec). */
+/** An ez create the host started for the phone (`creates` in the snapshot, `create` events). Finished ones stay 10 minutes. */
 export interface HostCreate {
   id: string;
   branch: string;
+  /** The repo folder the worktree is made from. */
   repo: string;
   space: string;
   state: "creating" | "ready" | "failed";
+  /** What the space is called: the name the person typed, else the branch. */
+  name?: string;
   terminal?: string;
   error?: string;
+  /** ez's log of a failed job. */
+  log?: string;
 }
 
 export type PrPollerState = "idle" | "polling" | "deferring" | "no-repos" | "no-gh" | "error";
@@ -125,7 +130,8 @@ export type DataEvent =
   | { type: "jobs"; seq: number; value: RunningJob[] }
   | ({ type: "job-done"; seq: number } & JobDone)
   | ({ type: "job-failed"; seq: number } & JobFailed)
-  | { type: "create"; seq: number; key: string | null; value: HostCreate }
+  | { type: "create"; seq: number; key: string; value: HostCreate; gone?: undefined }
+  | { type: "create"; seq: number; key: string; gone: true; value?: undefined }
   | { type: "watches"; seq: number; value: string[] }
   | { type: "tools"; seq: number; tools: Tools; machineTools: Record<string, MachineTool> }
   | { type: "pr-poller"; seq: number; value: PrPollerFact };
@@ -200,7 +206,7 @@ export interface ForkBody { requestId: string; machine?: string; address: string
 export interface ResumeBody { requestId: string; machine?: string; id: string; folder?: string }
 
 /** New space (from the spec): a terminal, an existing space to focus, or an ez create in flight. */
-export type NewSpaceAnswer = { terminal: string; space: string } | { focus: string } | { creating: string };
+export type NewSpaceAnswer = { terminal: string; space: string } | { focus: string } | { creating: string; space?: string };
 export interface AgentAnswer { terminal: string; space: string }
 export interface ForkAnswer { terminal: string; session: string; space: string }
 export type ResumeAnswer = { machine: string; terminal: string; space: string } | { machine: string; focus: string };

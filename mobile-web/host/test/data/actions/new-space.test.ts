@@ -145,7 +145,7 @@ describe("POST /api/actions/new-space: branches", () => {
     expect(h.core.callsOf("terminal.run")).toEqual([]); // the terminal waits for the job
     const saved = JSON.parse(readFileSync(join(h.host.state.dir, "data-creates.json"), "utf8")).creates;
     expect(saved).toMatchObject([{ id: "job1", jobId: "job1", repoPath: main, branch: "inbox-swipe", tile: "claude", task: "go", parent: "s2", space: r.json.space }]);
-    expect(h.data.hub.get("create", "job1")).toMatchObject({ id: "job1", state: "pending", space: r.json.space });
+    expect(h.data.hub.get("create", "job1")).toMatchObject({ id: "job1", state: "creating", space: r.json.space });
   });
 
   it("ez configured with on_create = herdr: the argv still carries --on-create none first", async () => {
@@ -240,7 +240,7 @@ describe("create completion", () => {
     expect(p.labels).toMatchObject({ "herdr.space": r.json.space, "herdr.fresh": "phone", "herdr.seen": "0", "herdr.space.name": "Feat", "herdr.tab.name": "agent", "herdr.space.parent": "s2" });
     for (const k of ["herdr.placed"]) expect(p.labels).not.toHaveProperty(k);
     await waitFor(() => (t.h.data.hub.get("create", "job1") as any)?.state === "ready");
-    expect(t.h.data.hub.get("create", "job1")).toEqual({ id: "job1", state: "ready", space: r.json.space, name: "Feat", terminal: "t20" });
+    expect(t.h.data.hub.get("create", "job1")).toMatchObject({ id: "job1", state: "ready", space: r.json.space, name: "Feat", terminal: "t20" });
     await waitFor(() => s.events.some((e) => e.event === "create" && e.data.value?.state === "ready"));
     expect(t.h.core.calls.map((c) => c.method).filter((m) => /select|focus|doc\.set/.test(m))).toEqual([]);
     // reading again reports nothing more
@@ -269,7 +269,7 @@ describe("create completion", () => {
     const fx = fixture();
     const rec = { id: "job7", jobId: "job7", repoPath: join(fx.home, "app"), branch: "feat", tile: "claude", argv: ["sh", "-c", "x", "sh", "claude"], space: "mSAVED", device: null, at: Date.now() - 3600_000 };
     const t = await started({ fx, seed: [rec] });
-    expect(t.h.data.hub.get("create", "job7")).toMatchObject({ state: "pending", space: "mSAVED" });
+    expect(t.h.data.hub.get("create", "job7")).toMatchObject({ state: "creating", space: "mSAVED" });
     await finish(t, job({ id: "job7", status: "done", session_name: "feat", repo_path: rec.repoPath, path: "/w/wt" }));
     await waitFor(() => t.run().length === 1);
     expect(t.run()[0]).toMatchObject({ argv: rec.argv, cwd: "/w/wt" });
@@ -291,7 +291,7 @@ describe("create completion", () => {
     const fresh = { ...old, id: "job9", jobId: "job9", space: "mNEW", at: Date.now() - 23 * 3600_000 };
     const t = await started({ fx, seed: [old, fresh] });
     expect(t.h.data.hub.get("create", "job8")).toBeUndefined();
-    expect(t.h.data.hub.get("create", "job9")).toMatchObject({ state: "pending" });
+    expect(t.h.data.hub.get("create", "job9")).toMatchObject({ state: "creating" });
     expect(JSON.parse(readFileSync(join(t.h.host.state.dir, "data-creates.json"), "utf8")).creates.map((r: any) => r.id)).toEqual(["job9"]);
     await finish(t, job({ id: "job8", status: "done", session_name: "feat", repo_path: old.repoPath, path: "/w/old" }));
     await new Promise((r) => setTimeout(r, 50));
