@@ -352,7 +352,8 @@ export async function createDemoServices(): Promise<Services> {
     const row = services.machines.inbox().find((r) => r.group === "needs-you");
     const machine = row ? services.machines.get(row.machineId)?.config.name ?? row.machineId : "";
     showDemoNotification(row
-      ? { t: `${row.program} · ${row.place} needs you`, b: row.title, u: `/#/t/${encodeURIComponent(machine)}/${encodeURIComponent(row.address)}` }
+      // A Claude agent with an open question opens its conversation on the ask, as the host's payload does.
+      ? { t: `${row.program} · ${row.place} needs you`, b: row.title, u: row.program === "claude" ? `/#/c/${encodeURIComponent(machine)}/${encodeURIComponent(row.address)}${machine === "vps" && row.address === "t1" ? "?ask=ask1" : ""}` : `/#/t/${encodeURIComponent(machine)}/${encodeURIComponent(row.address)}` }
       : { t: "Herdr test", b: "Notifications work.", u: "/#/" });
   };
   return services;

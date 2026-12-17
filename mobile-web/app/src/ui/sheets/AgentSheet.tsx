@@ -28,6 +28,7 @@ import { openResumeSheet } from "./ResumeSheet";
 import { QUICK_REPLIES } from "../keys";
 import { hrefOf, navigate } from "../route";
 import { useServices } from "../services";
+import { openAgent } from "../open-agent";
 import { closeAllSheets, closeSheet, openSheet } from "../sheets";
 import { toast } from "../toasts";
 import { usePins } from "../use-pins";
@@ -267,7 +268,8 @@ function Activity({ lines, now, parentOf }: { lines: readonly ActivityLine[]; no
 }
 
 export function AgentSheet({ machineId, address, from }: AgentSheetIds) {
-  const { machines, clipboard } = useServices();
+  const services = useServices();
+  const { machines, clipboard } = services;
   useSubscription(machines);
   const now = useNow();
   const data = useHostData();
@@ -359,7 +361,7 @@ export function AgentSheet({ machineId, address, from }: AgentSheetIds) {
   const model = [peek?.modelName ?? summary?.modelName, peek?.contextText ?? summary?.contextText].filter(Boolean).join(" · ");
   const nForks = peek?.forks?.length ?? 0;
   const tapLink = (l: { id: string; label: string; terminal: string | null }) => () => {
-    if (l.terminal) { closeAllSheets(); navigate(hrefOf({ name: "terminal", machineId, address: l.terminal })); return; }
+    if (l.terminal) { closeAllSheets(); openAgent(services, machineId, l.terminal); return; }
     openResumeSheet({ machine: target?.machine ?? session.config.name, id: l.id, confirm: true });
   };
   const lastReply = reply;
@@ -410,7 +412,7 @@ export function AgentSheet({ machineId, address, from }: AgentSheetIds) {
       {watch.watching ? <div class="as-line">Watching a command: you'll be notified when it finishes</div> : null}
 
       <div class="as-actions">
-        <button class="btn primary" onClick={() => { closeAllSheets(); navigate(hrefOf({ name: "terminal", machineId, address })); }}>Open</button>
+        <button class="btn primary" onClick={() => { closeAllSheets(); openAgent(services, machineId, address); }}>Open</button>
         {forkOffer ? <button class="btn" onClick={() => openForkSheet({ machineId, address })}>Fork chat</button> : null}
         {group === "needs-you" ? QUICK_REPLIES.map((q) => <button key={q} class="btn" disabled={!connected} onClick={sendReply(q)}>{q}</button>) : null}
         {row && pins.pinnable(machineId, address) ? (

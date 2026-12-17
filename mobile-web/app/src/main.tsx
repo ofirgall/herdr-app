@@ -4,6 +4,7 @@ import "./ui/styles.css";
 import { App } from "./ui/App";
 import { createXtermView } from "./ui/xterm-view";
 import type { Services } from "./ui/services";
+import { requestLazyPrecache } from "./sw/lazy-cache";
 
 async function boot(): Promise<Services> {
   // Demo mode: an in-browser fake herdr-core instead of SSH (loaded only when asked for).
@@ -17,4 +18,6 @@ async function boot(): Promise<Services> {
 
 void boot().then((services) => {
   render(<App services={services} createView={createXtermView} />, document.getElementById("app")!);
+  // Once idle, the worker fetches the conversation view's lazy chunks (diagrams...) for offline use.
+  if (navigator.serviceWorker) requestLazyPrecache({ ready: navigator.serviceWorker.ready, saveData: !!(navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData });
 });

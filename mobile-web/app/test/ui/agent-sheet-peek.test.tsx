@@ -135,7 +135,8 @@ describe("agent sheet transcript blocks", () => {
     await open("t1");
     await until(() => !!$(env.root, ".as-fork"), "peek", 4000);
     await click(byText(env.root, "button", /Port the cart totals/));
-    expect(location.hash).toBe("#/t/vps/t7");
+    // The demo host says t7's conversation is available, so a link to a running agent opens that.
+    expect(location.hash).toBe("#/c/vps/t7");
     await act(() => { closeAllSheets(); history.replaceState(null, "", "#/"); });
     await open("t1");
     await until(() => !!$(env.root, ".as-fork"), "peek", 4000);

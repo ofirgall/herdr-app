@@ -42,10 +42,32 @@ describe("the built service worker", () => {
     expect(urls).toContain("index.html");
     expect(urls).toContain("manifest.webmanifest");
     expect(urls.some((u) => /^assets\/index-.*\.js$/.test(u))).toBe(true);
-    for (const u of urls) expect(u).toMatch(/^(index\.html|registerSW\.js|manifest\.webmanifest|icon[-\w]*\.(svg|png)|apple-touch-icon\.png|assets\/[\w-]+\.(js|css))$/);
+    for (const u of urls) expect(u).toMatch(/^(index\.html|registerSW\.js|manifest\.webmanifest|icon[-\w]*\.(svg|png)|apple-touch-icon\.png|assets\/[\w.-]+\.(js|css))$/);
     expect(urls.some((u) => /demo-/.test(u))).toBe(false);
     expect(urls).not.toContain("sw.js");
+    expect(urls).not.toContain("lazy-assets.json");
     // The demo chunk is built (for ?demo) but never precached.
     expect(readdirSync(join(out, "assets")).some((f) => f.startsWith("demo-"))).toBe(true);
+  });
+
+  it("precaches the embedded conversation's core, and lists its lazy chunks for the idle fetch instead", () => {
+    const urls = precached();
+    // The core: the embed bundle, its one stylesheet and the Markdown worker.
+    expect(urls.some((u) => /^assets\/mdp-embed-[\w-]+\.js$/.test(u))).toBe(true);
+    expect(urls.some((u) => /^assets\/mdp-embed-[\w-]+\.css$/.test(u))).toBe(true);
+    expect(urls.some((u) => /^assets\/md\.worker-/.test(u))).toBe(true);
+    // The lazy chunks (Mermaid and its diagram parsers, KaTeX) are in lazy-assets.json, not in the install list.
+    const lazy = (JSON.parse(readFileSync(join(out, "lazy-assets.json"), "utf8")) as { files: string[] }).files;
+    expect(lazy.some((f) => /^assets\/mermaid-engine-/.test(f))).toBe(true);
+    expect(lazy.some((f) => /^assets\/katex-/.test(f))).toBe(true);
+    expect(lazy.length).toBeGreaterThan(20);
+    for (const f of lazy) {
+      expect(readdirSync(join(out, "assets"))).toContain(f.replace(/^assets\//, ""));
+      expect(urls, f).not.toContain(f);
+    }
+    expect(urls.some((u) => /mermaid-engine/.test(u))).toBe(false);
+    // The worker asks for them when the page is idle, and serves them from their cache.
+    expect(sw).toContain("herdr-precache-lazy");
+    expect(sw).toContain("lazy-assets.json");
   });
 });

@@ -8,6 +8,7 @@ import { ago } from "../format";
 import { useNow } from "../hooks";
 import { usePhoneLayout } from "../phone-layout";
 import { hrefOf, navigate, terminalHref, webHref } from "../route";
+import { useAgentLinks } from "../open-agent";
 import { closeAllSheets, closeSheet, openSheet } from "../sheets";
 import { toast } from "../toasts";
 import { useFeature } from "../use-host";
@@ -27,6 +28,7 @@ const folderName = (p: string) => p.split(/[/\\]/).filter(Boolean).pop() ?? p;
 
 /** The space hover card of the desktop (ux-spec 4.2): facts first, then what can be done, on the phone. */
 export function SpaceSheet({ machineId, spaceId }: SpaceSheetIds) {
+  const links = useAgentLinks();
   const layout = usePhoneLayout();
   const now = useNow();
   const { session, space, node, where } = useSpaceData(machineId, spaceId);
@@ -96,7 +98,7 @@ export function SpaceSheet({ machineId, spaceId }: SpaceSheetIds) {
         <section class="sp-block" aria-label="Agents">
           <h3>Agents · {agents.length}</h3>
           {agents.slice(0, LIST_MAX).map((a) => (
-            <a class={`sp-line ${a.focused ? "focused" : ""}`} key={a.address} href={terminalHref(machineId, a.address)} onClick={closeAllSheets}>
+            <a class={`sp-line ${a.focused ? "focused" : ""}`} key={a.address} href={links.href(machineId, a.address)} onClick={closeAllSheets}>
               <StatusMark group={a.group} seed={a.address} />
               <span class="sp-main"><b>{a.name}</b><span class="sp-detail">{a.detail}</span></span>
               <span class="sp-age">{ago(a.since, now)}</span>

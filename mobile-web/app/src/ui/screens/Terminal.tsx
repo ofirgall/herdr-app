@@ -10,7 +10,8 @@ import { openTextSheet } from "../sheets/TextSheet";
 import { useSubscription } from "../hooks";
 import { QUICK_REPLIES, type BarKey } from "../keys";
 import type { Route } from "../route";
-import { hrefOf } from "../route";
+import { conversationHref, hrefOf } from "../route";
+import { conversationAvailable } from "../open-agent";
 import { useServices } from "../services";
 import { usePins } from "../use-pins";
 import { FONT_MAX, FONT_MIN } from "../xterm-view";
@@ -86,9 +87,13 @@ function trackViewport(onChange: () => void): () => void {
 }
 
 export function TerminalScreen({ machineId, address, back, createView, visibility }: TerminalScreenProps) {
-  const { machines, clipboard } = useServices();
+  const services = useServices();
+  const { machines, clipboard } = services;
   useSubscription(machines);
   const session = machines.get(machineId);
+  // Reading the host's agents here redraws the header when the conversation becomes (un)available.
+  services.hostData?.agents?.value;
+  const hasConversation = conversationAvailable(services, machineId, address);
   const watch = useWatching(machineId, address);
   const host = useRef<HTMLDivElement>(null);
   const ctl = useRef<TerminalController | null>(null);
@@ -247,6 +252,7 @@ export function TerminalScreen({ machineId, address, back, createView, visibilit
             ) : null}
           </div>
         </div>
+        {hasConversation ? <a class="convbtn" href={conversationHref(machineId, address)} aria-label="Conversation">Conversation</a> : null}
         {watch.watching || watch.can ? (
           <button class={`watchbtn ${watch.watching ? "on" : ""}`} aria-label={watch.watching ? "Stop watching" : "Notify when its command finishes"} aria-pressed={watch.watching}
             disabled={!watch.can} onClick={() => void watch.toggle()}>

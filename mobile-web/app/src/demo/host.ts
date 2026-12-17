@@ -138,7 +138,7 @@ export function demoHostFetch(o: DemoHostOptions): FetchLike {
 }
 
 /** The routes `mobile-host-data` adds. */
-const DATA_ROUTE = /^\/api\/(data|agents|places|projects|worktrees|new-space|chats|actions|notify)(\/|$)/;
+const DATA_ROUTE = /^\/api\/(data|agents|places|projects|worktrees|new-space|chats|actions|notify|mdp)(\/|$)/;
 
 /** The demo's browser: platform flags from the URL, and a push side that only pretends. */
 export function demoPlatformAndPush(q: URLSearchParams): { platform: Platform; pushDeps: Omit<PushDeps, "platform" | "link">; notifications: NotificationLike[] } {

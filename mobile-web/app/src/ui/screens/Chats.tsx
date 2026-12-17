@@ -9,14 +9,16 @@ import { DOC_POLL_MS } from "../chats-feed";
 import { useHostData } from "../use-host";
 import { useSubscription } from "../hooks";
 import { ChatCard, type ChatCardCtx } from "../rows/ChatCard";
-import { hrefOf, navigate } from "../route";
+import { conversationHref, hrefOf, navigate } from "../route";
+import { conversationAvailable } from "../open-agent";
 import { useServices } from "../services";
 import { openChatGroupSheet } from "../sheets/ChatGroupSheet";
 import { openChatActions, openChatSheet } from "../sheets/ChatSheets";
 import { useChats } from "../use-chats";
 
 export function ChatsScreen() {
-  const { machines, chats } = useServices();
+  const services = useServices();
+  const { machines, chats } = services;
   const host = useHostData();
   useSubscription(machines);
   const c = useChats();
@@ -35,7 +37,12 @@ export function ChatsScreen() {
     now: c.now,
     collapsed: c.collapsed,
     toggle: c.toggle,
-    open: (row: ChatRow) => openChatSheet({ machine: row.machine, key: row.key }),
+    open: (row: ChatRow) => {
+      // A running Claude chat whose conversation is available goes straight to it; the rest open the sheet.
+      const slot = c.slot(row.machine);
+      if (row.running && !row.offline && row.terminal && slot && conversationAvailable(services, slot.sessionId, row.terminal)) navigate(conversationHref(slot.sessionId, row.terminal));
+      else openChatSheet({ machine: row.machine, key: row.key });
+    },
     actions: (row: ChatRow) => openChatActions({ machine: row.machine, key: row.key }),
     headerMenu: (card: Card) => openChatGroupSheet(card.id),
     newIn: (card: Card) => {

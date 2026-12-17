@@ -4,7 +4,8 @@ import { targetKey } from "../../core";
 import { Icon, Sheet } from "../components";
 import { longPress } from "../hooks";
 import { usePhoneLayout } from "../phone-layout";
-import { navigate, terminalHref } from "../route";
+import { navigate } from "../route";
+import { useAgentLinks } from "../open-agent";
 import { newAgentHref } from "../screens/NewAgent";
 import { closeSheet, openSheet } from "../sheets";
 import { openGroupSheet } from "../sheets/GroupSheet";
@@ -31,9 +32,10 @@ export interface TreeCtx {
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
 function ReviewRow({ node }: { node: ReviewNode }) {
+  const links = useAgentLinks();
   const done = node.review.left === 0;
   return (
-    <a class="rrow" href={terminalHref(node.machineId, node.address)} data-key={node.key}
+    <a class="rrow" href={links.href(node.machineId, node.address)} data-key={node.key}
       title={`${node.name} review: ${node.review.left} of ${node.review.total} files left to review`}>
       <span class="rico">{Icon.review()}</span>
       <span class="rname">{node.name}</span>

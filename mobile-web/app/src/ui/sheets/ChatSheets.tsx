@@ -10,6 +10,7 @@ import { useEffect, useState } from "preact/hooks";
 import { Icon, Sheet } from "../components";
 import { ago } from "../format";
 import { navigate, terminalHref } from "../route";
+import { openAgent } from "../open-agent";
 import { useServices } from "../services";
 import { closeAllSheets, closeSheet, openSheet } from "../sheets";
 import { toast } from "../toasts";
@@ -230,7 +231,7 @@ export function ChatSheet(ids: ChatIds) {
     navigate(r.href);
   };
   const main = row.running ? (
-    <button class="btn primary block" disabled={!online || !row.terminal} onClick={() => { closeAllSheets(); if (slot && row.terminal) navigate(terminalHref(slot.sessionId, row.terminal)); }}>Open</button>
+    <button class="btn primary block" disabled={!online || !row.terminal} onClick={() => { closeAllSheets(); if (slot && row.terminal) openAgent(services, slot.sessionId, row.terminal); }}>Open</button>
   ) : (
     <>
       <button class="btn primary block" disabled={!online || busyNow || !resumeFeature.available || !row.sessionId}

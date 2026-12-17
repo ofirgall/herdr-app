@@ -5,6 +5,7 @@
  */
 import { cleanupOutdatedCaches, createHandlerBoundToURL, precacheAndRoute } from "workbox-precaching";
 import { NavigationRoute, registerRoute } from "workbox-routing";
+import { LAZY_MESSAGE, cacheLazyAssets, lazyMatch } from "./sw/lazy-cache";
 import { onNotificationClick, onPush, type SwScope } from "./sw/handlers";
 
 declare const self: ServiceWorkerGlobalScope & { __WB_MANIFEST: (string | { url: string; revision: string | null })[] };
@@ -26,4 +27,16 @@ self.addEventListener("push", (e) => {
 
 self.addEventListener("notificationclick", (e) => {
   e.waitUntil(onNotificationClick(scope(), e.notification));
+});
+
+// The embedded conversation's lazy chunks: fetched when the page is idle, served from their own cache afterwards.
+const lazyDeps = () => ({ fetch: (i: string, init?: RequestInit) => fetch(i, init), caches: self.caches, scope: self.registration.scope });
+self.addEventListener("message", (e) => {
+  if ((e.data as { type?: string } | null)?.type === LAZY_MESSAGE) e.waitUntil(cacheLazyAssets(lazyDeps()).catch(() => undefined));
+});
+self.addEventListener("fetch", (e) => {
+  const u = new URL(e.request.url);
+  if (e.request.method !== "GET" || u.origin !== self.location.origin || !u.pathname.includes("/assets/")) return;
+  // Reached only for what the precache did not answer.
+  e.respondWith(lazyMatch(lazyDeps(), e.request).then((hit) => hit ?? fetch(e.request)));
 });

@@ -6,6 +6,8 @@ export type Route =
   /** The Inbox (`#/inbox`). */
   | { name: "agents" }
   | { name: "terminal"; machineId: string; address: string }
+  /** An agent's conversation (`#/c/<machine>/<address>[?ask=<id>]`); `ask` opens that ask's form. */
+  | { name: "conversation"; machineId: string; address: string; ask?: string }
   | { name: "web"; machineId: string; blockId: string }
   /** `focus`: an agent to scroll to and flash ("Show in Spaces"). */
   | { name: "spaces"; focus?: { machineId: string; address: string } }
@@ -37,6 +39,10 @@ export function parseRoute(hash: string): Route {
   if ((parts[0] === "inbox" || parts[0] === "agents") && parts.length === 1) return { name: "agents" };
   if (parts[0] === "chats" && parts.length === 1) return { name: "chats" };
   if (parts[0] === "t" && parts.length === 3) return { name: "terminal", machineId: dec(parts[1]), address: dec(parts[2]) };
+  if (parts[0] === "c" && parts.length === 3) {
+    const ask = new URLSearchParams(query).get("ask") || undefined;
+    return { name: "conversation", machineId: dec(parts[1]), address: dec(parts[2]), ...(ask ? { ask } : {}) };
+  }
   if (parts[0] === "w" && parts.length === 3) return { name: "web", machineId: dec(parts[1]), blockId: dec(parts[2]) };
   if (parts[0] === "spaces" && parts.length === 1) {
     // Raw (still encoded) so the "/" between the two parts is told apart from encoded ones inside them.
@@ -73,6 +79,7 @@ export function hrefOf(r: Route): string {
     case "chats": return "#/";
     case "agents": return "#/inbox";
     case "terminal": return `#/t/${encodeURIComponent(r.machineId)}/${encodeURIComponent(r.address)}`;
+    case "conversation": return `#/c/${encodeURIComponent(r.machineId)}/${encodeURIComponent(r.address)}${r.ask ? `?ask=${encodeURIComponent(r.ask)}` : ""}`;
     case "web": return `#/w/${encodeURIComponent(r.machineId)}/${encodeURIComponent(r.blockId)}`;
     case "spaces": return r.focus ? `#/spaces?focus=${encodeURIComponent(r.focus.machineId)}/${encodeURIComponent(r.focus.address)}` : "#/spaces";
     case "prs": return "#/prs";
@@ -100,6 +107,8 @@ export function hrefOf(r: Route): string {
 }
 
 export const terminalHref = (machineId: string, address: string) => hrefOf({ name: "terminal", machineId, address });
+
+export const conversationHref = (machineId: string, address: string, ask?: string) => hrefOf({ name: "conversation", machineId, address, ...(ask ? { ask } : {}) });
 
 export const webHref = (machineId: string, blockId: string) => hrefOf({ name: "web", machineId, blockId });
 

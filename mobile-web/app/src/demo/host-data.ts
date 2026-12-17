@@ -43,14 +43,18 @@ export function demoSnapshot(now = Date.now()): Snapshot {
     },
     machineTools: { studio: { reachable: true, fr: fr(true, "studio") }, vps: { reachable: true, fr: fr(true, "vps") }, mac: { reachable: true, fr: fr(false, "mac") } },
     agents: {
+      // t1 has an open permission ask with its own choices (the Inbox row offers them); t9 has no Claude session yet (its terminal opens).
       "vps/t1": summary({ folder: "/home/me/code/api", branch: "mobile-tree", title: "Edit src/middleware/limit.ts?",
+        conversation: { available: true },
+        asks: [{ id: "ask1", kind: "permission", summary: "Edit src/middleware/limit.ts", answerable: true, choices: [{ id: "allow_once", label: "Allow once" }, { id: "deny", label: "Deny and interrupt" }] }],
         subagents: [unit("sa1", "general-purpose", "Find where limits are read", "running", ago(80)), unit("sa2", "Explore", "List the users routes", "done", ago(200), ago(60))],
         shells: [unit("sh1", "shell", "npm run dev", "running", ago(300))] }, now),
-      "vps/t7": summary({ folder: "/home/me/code/web-wt/checkout-v2", branch: "checkout-v2",
+      "vps/t7": summary({ folder: "/home/me/code/web-wt/checkout-v2", branch: "checkout-v2", conversation: { available: true },
         subagents: [unit("sa3", "general-purpose", "Port the cart totals", "running", ago(40)), unit("sa4", "general-purpose", "Update the cart tests", "running", ago(20))],
         shells: [unit("sh2", "monitor", "tail -f test.log", "running", ago(100))] }, now),
-      "vps/t11": summary({ folder: "/home/me/code/api-fix", branch: "fix-login", shells: [unit("sh3", "shell", "npm test", "running", ago(30))] }, now),
-      "vps/t12": summary({ folder: "/home/me/code/api", branch: "mobile-tree" }, now),
+      "vps/t9": summary({ folder: "/home/me/code/web-wt/checkout-v2-fix-2", branch: "checkout-v2-fix-2", conversation: { available: false, reason: "no-session" } }, now),
+      "vps/t11": summary({ folder: "/home/me/code/api-fix", branch: "fix-login", conversation: { available: true }, shells: [unit("sh3", "shell", "npm test", "running", ago(30))] }, now),
+      "vps/t12": summary({ folder: "/home/me/code/api", branch: "mobile-tree", conversation: { available: true } }, now),
     },
     places: {
       "vps|/home/me/code/api": place("vps", "/home/me/code/api", "mobile-tree", 2, 0),

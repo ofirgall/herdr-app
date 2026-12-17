@@ -6,7 +6,8 @@ import { Sheet, StatusMark } from "../components";
 import { gitSource, opener } from "../git";
 import { useNow, useSubscription } from "../hooks";
 import { findPr, buildPrSheet, type PrToken } from "../../model/prs";
-import { navigate, terminalHref, hrefOf } from "../route";
+import { navigate, hrefOf } from "../route";
+import { useAgentLinks } from "../open-agent";
 import { useServices } from "../services";
 import { closeAllSheets, closeSheet, openSheet } from "../sheets";
 import { toast } from "../toasts";
@@ -29,6 +30,7 @@ export function Glyph({ t }: { t: PrToken }) {
 }
 
 export function PrSheet({ machineId, repo, number }: PrSheetIds) {
+  const links = useAgentLinks();
   const { machines, clipboard } = useServices();
   useSubscription(machines);
   const now = useNow();
@@ -125,7 +127,7 @@ export function PrSheet({ machineId, repo, number }: PrSheetIds) {
       {!v.merged ? (
         <section class="pr-block" aria-label="On this branch">
           {agents.length ? agents.map((r) => (
-            <button key={r.address} class="pr-where" onClick={() => go(terminalHref(r.machineId, r.address))}>
+            <button key={r.address} class="pr-where" onClick={() => go(links.href(r.machineId, r.address))}>
               <StatusMark group={r.group} /><span class="name">{r.program || "agent"}</span><span class="space">{r.place}</span>
             </button>
           )) : spaces.length ? spaces.map((s) => (

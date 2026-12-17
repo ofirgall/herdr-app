@@ -6,14 +6,15 @@ import { Icon, StatusMark } from "../components";
 import { useSubscription } from "../hooks";
 import { hrefOf, parseRoute, terminalHref, webHref } from "../route";
 import { useServices } from "../services";
+import { useAgentLinks } from "../open-agent";
 import { AGENT_COLORS } from "../theme";
 import { featureOf, factsOf, useFeature, useHostData } from "../use-host";
 import { ago, atOf, failureText, homeOf, lastSearch, messageCount, rememberRows } from "../past-chats";
 import { openResumeSheet } from "../sheets/ResumeSheet";
 
 /** Where tapping a result goes. */
-export function resultHref(r: OpenResult): string {
-  if (r.kind === "agent" || r.kind === "terminal") return terminalHref(r.machineId, r.address!);
+export function resultHref(r: OpenResult, agentHref: (machineId: string, address: string) => string = terminalHref): string {
+  if (r.kind === "agent" || r.kind === "terminal") return agentHref(r.machineId, r.address!);
   if (r.kind === "web") return webHref(r.machineId, r.webId!);
   return hrefOf({ name: "space", machineId: r.machineId, spaceId: r.space! });
 }
@@ -24,6 +25,7 @@ export function resultHref(r: OpenResult): string {
  */
 export function SearchScreen() {
   const { machines, host } = useServices();
+  const links = useAgentLinks();
   useSubscription(machines);
   useSubscription(host.pairing);
   const [query, setQuery] = useState("");
@@ -75,7 +77,7 @@ export function SearchScreen() {
         <ul class="search-results">
           {results.map((r) => (
             <li key={r.key}>
-              <a class="result" href={resultHref(r)}>
+              <a class="result" href={resultHref(r, links.href)}>
                 <StatusMark group={r.group} seed={r.key} />
                 <span class="result-text">
                   <span class="result-name">{r.name}</span>
@@ -276,7 +278,8 @@ function PastChatsView({ past, query, hideText }: { past: PastChats; query: stri
 
 function ChatResult({ row, short, hideText, showAccount, text }: { row: ChatRow; short: string; hideText: boolean; showAccount: boolean; text: string }) {
   const color = AGENT_COLORS[String(row.agent ?? "")] ?? "var(--accent)";
-  const href = row.terminal ? terminalHref(row.machine, row.terminal) : hrefOf({ name: "chat", machineId: row.machine, id: row.id });
+  const links = useAgentLinks();
+  const href = row.terminal ? links.href(row.machine, row.terminal) : hrefOf({ name: "chat", machineId: row.machine, id: row.id });
   const msgs = messageCount(row);
   const iso = atOf(row);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);

@@ -8,7 +8,8 @@ import { Icon, MachineBanners, StatusMark } from "../components";
 import { longPress } from "../hooks";
 import { usePhoneLayout } from "../phone-layout";
 import { WebRow } from "../rows/WebRow";
-import { hrefOf, terminalHref, webHref } from "../route";
+import { hrefOf, webHref } from "../route";
+import { useAgentLinks } from "../open-agent";
 import { useServices } from "../services";
 import { useWebStatus } from "../web";
 import { newAgentHref } from "./NewAgent";
@@ -120,9 +121,10 @@ function TabBlock({ session, machineId, spaceId, tab, number, machine, blocked }
 
 function TerminalRow({ session, machineId, address, hidden, focused }: { session: MachineSession; machineId: string; address: string; hidden?: boolean; focused?: boolean }) {
   const row = session.state.rows.find((r) => r.address === address);
+  const links = useAgentLinks();
   const lp = longPress(() => openAgentSheet({ machineId, address, from: "space" }));
   return (
-    <a class={`term-row ${hidden ? "sp-dim" : ""}`} href={terminalHref(machineId, address)} {...lp}
+    <a class={`term-row ${hidden ? "sp-dim" : ""}`} href={links.href(machineId, address)} {...lp}
       onClick={(e) => { if (lp.consumed()) e.preventDefault(); }}>
       <StatusMark group={row?.group ?? "plain"} seed={address} />
       <ProgramIcon program={terminalProgram(session, address)} />

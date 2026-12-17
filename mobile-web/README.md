@@ -53,6 +53,12 @@ the same framed protocol the desktop app uses (`app/src/core/README.md`).
   newer for the project list and new spaces from projects and worktrees, and `fr`
   (fast-resume) 2.17.0 or newer for searching and resuming past chats. The
   minimums live in `shared/agent-model/tools.js`.
+- Optional, on each machine whose Claude conversations you want to read on the
+  phone: [`mdp`](https://github.com/ofirgall/claude-markdown-viewer) (the Claude
+  markdown viewer; dots' `mdp` package links it as `~/.local/bin/mdp`), whose
+  daemon the host reaches on that machine's loopback. Without it that machine's
+  agents open as terminals, and the snapshot's `tools` says "mdp missing" with an
+  install hint.
 
 ## Fast setup: host service
 
@@ -137,6 +143,25 @@ with `+` between Chats and Spaces. A machine chip in every header opens Machines
   create <name>", the error, View log, Dismiss) and a watched command that
   finished: exit 0 under Done, non-zero under Needs you. Dismissals are kept on
   this phone.
+- **Conversation screen** (`#/c/<machine>/<address>`). Tapping a Claude agent whose
+  conversation is available (Inbox, Chats, Spaces, the Space screen, Search, pushes) opens its
+  conversation, rendered by the markdown viewer's embedded view in its phone layout (live turns,
+  diagrams, the composer that edits and sends the agent's draft, and the forms for Claude's
+  questions, plans and permissions), instead of its terminal. All data goes through the host
+  (`/api/mdp/...`); no page or script comes from the computer. **Terminal** in its header opens
+  the agent's terminal as a layer over the still-open conversation, and **Conversation** in the
+  terminal's header comes back to the same place; `⋯` or a long-press on the header opens the agent
+  sheet. Plain shells, other agents, agents whose machine has no viewer (`mdp`) and an older host
+  open the terminal as before, and `#/t/...` links always do. If the conversation drops while open
+  it stays readable, says why, and offers Terminal.
+  - **Asks.** A needs-you row for an agent with an open question shows the question's own options
+    (or a permission's Allow once / Deny) as the quick replies, answered through the host; other
+    asks (multi-select, plan, ones the phone can't answer) show **Answer**, which opens the
+    conversation on the form. y / n / continue remain when there is no ask, or when Claude isn't
+    waiting for it any more. A push about a question opens `#/c/...?ask=<id>`; if it was answered
+    meanwhile the conversation shows with a toast. Hide agent text blanks the options too.
+  - The view's code is precached with the app; its diagram and math chunks (about 5 MB) are fetched
+    when the app is idle. Built-in light and dark palettes only (your theme isn't served yet).
 - **Spaces tree.** Groups, nesting (worktrees under their repo's space), "+N
   more", blocked counts that climb to folded parents, PR tokens, subagent and
   shell chips, review progress, the dashed creating row of a worktree being made
@@ -196,6 +221,8 @@ a paired device (`Authorization: Bearer <device token>`); an old host answers
 | `GET /api/data/snapshot` | everything the host knows: tools, agents, places, jobs, creates, watches, PR poller, the actions it serves |
 | `GET /api/data/events` | the same as a server-sent event stream (`fetch` with Bearer): starts with `snapshot`, then `agent`, `agent-gone`, `place`, `jobs`, `job-done`, `job-failed`, `create`, `watches`, `tools`, `pr-poller`; each has a growing `seq`; reconnect to resync |
 | `GET /api/agents/:machine/:address/peek` | an agent's recent turns, subagents, shells and lineage (this computer) |
+| `GET /api/mdp/:machine/:address/:path` | the viewer daemon's session data for an agent's conversation (below) |
+| `POST /api/mdp/:machine/:address/:path` | a conversation write: the shared draft, send, an ask answer (below) |
 | `GET /api/places` | git facts for a folder (`machine`, `folder`) |
 | `GET /api/projects` | `ez` repos and workspaces |
 | `GET /api/projects/branches` | a repo's branches (`repo`) |
@@ -226,6 +253,64 @@ never takes over pull-request polling from the desktop app. `git` shows
 branches and worktree facts. The snapshot's `tools` and `machineTools` say what
 is missing.
 
+### Conversations (the viewer daemon)
+
+The host finds each machine's viewer daemon with `mdp daemon --ensure` (on this
+computer directly, on a remote machine through the core's `machine.exec` with
+that fixed argv) and forwards only the daemon's session data to the phone, with
+the daemon's token added on the computer: the token never reaches the phone. A
+remote machine's daemon is reached through the same tunnel web panes use.
+
+`/api/mdp/:machine/:address/<path>` takes the device's Bearer token. `<path>` is
+the viewer's own session API path, and the host maps it to the terminal's own
+Claude session (the core's `session` field, else the `claude.transcript` label;
+a session id from the phone is ignored):
+
+| Method | `<path>` | Daemon route (under `/api/s/<session>/`) |
+|---|---|---|
+| `GET` | `index` | `index` |
+| `GET` | `t/<n>` (`?rev=`), or `t/<n>.<rev>` | `t/<n>` |
+| `GET` | `blob/<hash>` (`?full=1`) | `blob/<hash>` |
+| `GET` | `file?path=` | `file` |
+| `GET` | `search?q=&in=` | `search` |
+| `GET` | `events?since=` | `events` (server-sent events, streamed live) |
+| `GET`, `POST` | `draft` | `draft` |
+| `POST` | `submit` | `submit` |
+| `POST` | `asks/<askId>/answer` | `asks/<askId>/answer` |
+
+Anything else (the daemon's pages, other sessions, document routes) is a 404
+that never reaches the daemon. Statuses and bodies pass through (a 404 for an
+unknown session, 409 / 410 / 422 / 503 for ask answers); only `content-type`,
+`etag`, `cache-control`, `content-encoding` and `x-mdp-truncated` come back. The
+host answers 503 `{error}` when `mdp` is missing or the daemon can't be reached,
+and 502 when the daemon fails twice. `ETag`s carry the session's id, so a
+terminal that later runs another session never revalidates into the old turns.
+
+**Writes** (`POST`) must carry the header `X-Request-Id: <id>`. A retry within
+10 minutes with the same id returns the first answer and sends nothing again
+(a daemon 5xx is not kept, so that retry runs again). The body is JSON, at most
+64 KiB, forwarded as is.
+
+The snapshot (and the `agent` events) gain, on every agent's summary (an agent
+the transcript tracker doesn't follow gets one with empty transcript fields):
+
+- `conversation`: `{available: true}` or `{available: false, reason}` with
+  `reason` one of `not-claude`, `no-session`, `no-mdp`, `unreachable`. It changes
+  within 5 seconds of its cause (the daemon learns a new session at the agent's
+  first turn; the host asks again every 5 s until it knows it).
+- `asks`: the agent's open asks, `{id, kind, summary, answerable, choices?, question?}`,
+  with `kind` `question`, `plan` or `permission` (an MCP elicitation is for the
+  computer only). `summary` is the first question, `Tool: what`, or "Plan ready
+  for review". `choices` (`{id, label}[]`) only for a single-question
+  single-select question (its options; the answer is `{answers: [{question,
+  labels: [label]}]}` with the exact `question`) and for a permission ask (the
+  ask's own choices, else `allow_once` / `deny`: "Deny and interrupt"); a plan, a
+  multi-select or an ask that can't be answered remotely has none.
+
+The host follows every reachable machine's `GET /api/asks/events` while it runs,
+so asks are known (and pushed) with no phone connected. `mdp` and its version or
+install hint are in the snapshot's `tools.mdp` and `machineTools.<machine>.mdp`.
+
 ### Push notifications
 
 Besides "needs you" and "finished", the host pushes:
@@ -237,7 +322,14 @@ Besides "needs you" and "finished", the host pushes:
   failure. Jobs that ended before the host first looked make no push.
 
 Both honor "Hide agent text" and the quiet period while someone uses the
-computer. Preferences: `GET`/`PUT /api/push/prefs` with `needsYou`, `finished`,
+computer.
+
+A "needs you" push for an agent with an open ask uses the ask's summary (the
+question, the tool asked about, "Plan ready for review") as its body. Tapping
+opens the app on `#/c/<machine>/<address>?ask=<id>` for a Claude agent whose
+conversation is available (`#/c/<machine>/<address>` without an ask, also for
+"finished"), and on `#/t/<machine>/<address>` for any other agent. With Hide
+agent text on the body is empty and no question is sent; only the link differs. Preferences: `GET`/`PUT /api/push/prefs` with `needsYou`, `finished`,
 `hideText`, `commandDone` and `ezJobs` (the last two default to on).
 
 ## Alternative: standalone relay
@@ -280,7 +372,8 @@ behind a paired computer need no key at all.)
 ```sh
 cd app && npm ci
 npm run dev          # Vite dev server
-npm run dev:demo     # same, with a built-in fake herdr-core (no relay or machine needed)
+npm run dev:demo     # same, with a built-in fake herdr-core (no relay or machine needed);
+                     # vps's Claude agents open a fake conversation, and t1 has a permission ask (Inbox: Allow once / Deny)
                      # /?demo=onboard&reset: a fresh phone with a fake host (pair with DEMO-CODE;
                      # NOPE-NOPE is declined, 9999-9999 locked); &standalone=0&ios=1, &perm=denied,
                      # &secure=0 and &nohost show the other onboarding and Settings states

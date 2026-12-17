@@ -4,14 +4,18 @@
  * terminal; long-press and `⋯` open the agent sheet.
  */
 import { rowTiming } from "@herdr/agent-model/timing.js";
-import { useContext, useMemo, useRef } from "preact/hooks";
+import { useContext, useMemo, useRef, useState } from "preact/hooks";
 import type { AgentRow as InboxRow, Group } from "../../core";
 import { rowMachine } from "../../core";
 import type { AgentNode, PrInfo, Review } from "../../model/tree-types";
 import { Icon, StatusMark } from "../components";
 import { ago } from "../format";
 import { longPress } from "../hooks";
-import { navigate, terminalHref } from "../route";
+import { useAgentLinks, asksOf } from "../open-agent";
+import { answerAsk } from "../ask-answer";
+import type { AskFact } from "../../host/api";
+import { conversationHref } from "../route";
+import { usePrivacy } from "../use-host";
 import { ServicesContext } from "../services";
 import { openAgentSheet, sendInput, type AgentSheetIds } from "../sheets/AgentSheet";
 import { useSwipe, type SwipeDir } from "../swipe";
@@ -121,6 +125,7 @@ export interface AgentRowProps {
 }
 
 export function AgentRow({ view, now, variant, open = false, onToggleLines, flash, from }: AgentRowProps) {
+  const links = useAgentLinks();
   const origin = from ?? (variant === "inbox" ? "inbox" : "spaces");
   const sheet = () => openAgentSheet({ machineId: view.machineId, address: view.address, from: origin });
   // One press object for the row's life: a re-render mid-gesture (a document read, a status change) must not lose its timer.
@@ -152,13 +157,36 @@ export function AgentRow({ view, now, variant, open = false, onToggleLines, flas
     if (!session) return;
     sendInput(session, view.address, text).catch((e) => toast(e instanceof Error ? e.message : String(e), { error: true }));
   };
+  // Needs-you quick replies (design D7): the open ask's own choices, an Answer button for any other open ask, y / n / continue when there is none.
+  const services = useContext(ServicesContext);
+  const { hideText } = usePrivacy();
+  const summaryAsks = services ? asksOf(services, view.machineId, view.address) : [];
+  const [done, setDone] = useState<ReadonlySet<string>>(new Set());
+  const [fallback, setFallback] = useState<ReadonlySet<string>>(new Set());
+  const [sending, setSending] = useState(false);
+  const openAsk = summaryAsks.find((a) => !fallback.has(a.id));
+  const replies: { kind: "choices" | "answer"; ask: AskFact } | { kind: "sent" } | { kind: "keys" } =
+    !openAsk ? { kind: "keys" }
+    : done.has(openAsk.id) ? { kind: "sent" }
+    // Hide agent text: the choices are the agent's words, so the row says only that something wants an answer.
+    : openAsk.answerable && openAsk.choices?.length && !hideText ? { kind: "choices", ask: openAsk }
+    : { kind: "answer", ask: openAsk };
+  const answer = async (ask: AskFact, choice: { id: string; label: string }) => {
+    if (!services || sending) return;
+    setSending(true);
+    const r = await answerAsk(services, view.machineId, view.address, ask, choice);
+    setSending(false);
+    if (r.ok) { setDone((d) => new Set(d).add(ask.id)); return; }
+    toast(r.text, { error: true });
+    if (r.fallback) setFallback((f) => new Set(f).add(ask.id));
+  };
   const all = activity.value.get(activityKey(view.machineId, view.address));
   const lines = visibleLines(all, now);
   const subs = view.subagents ?? running(lines, "subagent");
   const shells = view.shells ?? running(lines, "shell");
   const age = ago(view.since, now);
   const status = STATUS_OF[view.group];
-  const go = () => navigate(terminalHref(view.machineId, view.address));
+  const go = () => links.open(view.machineId, view.address);
   const chip = (kind: "subagent" | "shell", n: number) => {
     if (n <= 0) return null;
     const body = <>{kind === "subagent" ? Icon.robot() : <span class="dollar">$</span>}{n}</>;
@@ -224,7 +252,13 @@ export function AgentRow({ view, now, variant, open = false, onToggleLines, flas
       </div>
       {inbox && view.group === "needs-you" ? (
         <div class="qreplies" role="group" aria-label={`Reply to ${view.name}`}>
-          {QUICK_REPLIES.map((q) => (
+          {replies.kind === "choices" ? replies.ask.choices!.map((c) => (
+            <button key={c.id} class="qreply" disabled={!connected || sending} onClick={() => void answer(replies.ask, c)}>{c.label}</button>
+          )) : replies.kind === "sent" ? (
+            <span class="qreply sent" role="status">Sent</span>
+          ) : replies.kind === "answer" ? (
+            <a class="qreply" href={conversationHref(view.machineId, view.address, replies.ask.id)}>Answer</a>
+          ) : QUICK_REPLIES.map((q) => (
             <button key={q} class="qreply" disabled={!connected} onClick={() => reply(q)}>{q}</button>
           ))}
         </div>

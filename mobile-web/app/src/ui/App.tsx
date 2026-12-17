@@ -24,6 +24,7 @@ import { NewSpaceScreen } from "./screens/NewSpace";
 import { SettingsScreen } from "./screens/Settings";
 import { WelcomeScreen } from "./screens/Welcome";
 import { SpacesScreen } from "./screens/Spaces";
+import { ConversationScreen } from "./screens/Conversation";
 import { TerminalScreen, type ViewFactory } from "./screens/Terminal";
 import { WebScreen } from "./screens/Web";
 
@@ -58,6 +59,17 @@ function Screens({ createView }: { createView: ViewFactory }) {
   // A terminal link (a tapped notification) names a machine by id, `host:<name>` or name; resolve it once per link.
   const termKey = route.name === "terminal" ? `${route.machineId}\0${route.address}` : "";
   const term = useMemo(() => (route.name === "terminal" ? machines.resolve(route.machineId, route.address) : undefined), [termKey]);
+  // A conversation stays mounted while its terminal is open above it (design D5): the window's scroll, and with it the
+  // conversation's place, is untouched. The terminal route of the same agent keeps it; any other route drops it.
+  const conv = useRef<{ machineId: string; address: string; ask?: string } | null>(null);
+  if (route.name === "conversation") {
+    const hit = machines.resolve(route.machineId, route.address);
+    conv.current = { machineId: hit?.session.config.id ?? route.machineId, address: hit?.address ?? route.address, ...(route.ask ? { ask: route.ask } : {}) };
+  } else if (route.name === "terminal") {
+    const id = term?.session.config.id ?? route.machineId;
+    const addr = term?.address ?? route.address;
+    if (conv.current && !(conv.current.machineId === id && conv.current.address === addr)) conv.current = null;
+  } else conv.current = null;
   let screen;
   switch (route.name) {
     case "chats": screen = <ChatsScreen />; break;
@@ -82,14 +94,23 @@ function Screens({ createView }: { createView: ViewFactory }) {
     case "terminal": {
       const machineId = term?.session.config.id ?? route.machineId;
       const address = term?.address ?? route.address;
-      screen = <TerminalScreen key={`${machineId}/${address}`} machineId={machineId} address={address} back={lastList.current} createView={createView} />;
+      const over = conv.current;
+      // Opened from its conversation: a fixed layer above it, whose back goes to the conversation.
+      const back: Route = over ? { name: "conversation", machineId, address } : lastList.current;
+      const t = <TerminalScreen key={`${machineId}/${address}`} machineId={machineId} address={address} back={back} createView={createView} />;
+      screen = over ? <div class="term-layer">{t}</div> : t;
       break;
     }
   }
   if (toWelcome) screen = <WelcomeScreen />;
+  const kept = conv.current;
+  const base = kept
+    ? <ConversationScreen key={`${kept.machineId}/${kept.address}`} machineId={kept.machineId} address={kept.address} ask={route.name === "conversation" ? kept.ask : undefined} back={lastList.current} covered={route.name === "terminal"} />
+    : null;
   return (
     <>
-      {screen}
+      {base}
+      {route.name === "conversation" ? null : screen}
       {isTopLevel(route) && !toWelcome ? <TabBar route={route} /> : null}
       {isTopLevel(route) && !toWelcome ? <MachineChip /> : null}
       {isTopLevel(route) && !toWelcome ? <HostBanner /> : null}

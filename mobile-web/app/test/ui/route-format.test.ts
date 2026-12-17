@@ -36,6 +36,8 @@ describe("routes", () => {
       { name: "chat", machineId: "", id: "abc" },
       { name: "terminal", machineId: "m", address: "mac/t2" },
       { name: "web", machineId: "m", blockId: "b1" },
+      { name: "conversation", machineId: "host:mbp", address: "mac/t2" },
+      { name: "conversation", machineId: "m", address: "t3", ask: "a/1 x" },
     ];
     for (const r of routes) expect(parseRoute(hrefOf(r)), hrefOf(r)).toEqual(r);
   });
@@ -46,6 +48,20 @@ describe("routes", () => {
     expect(hrefOf({ name: "tree", machineId: "m", spaceId: "s" })).toBe("#/spaces/m/s");
     expect(parseRoute("#/chat/abc")).toEqual({ name: "chat", machineId: "", id: "abc" });
     expect(parseRoute("#/chat/m/abc")).toEqual({ name: "chat", machineId: "m", id: "abc" });
+  });
+
+  it("the conversation route", () => {
+    expect(hrefOf({ name: "conversation", machineId: "mbp", address: "t7" })).toBe("#/c/mbp/t7");
+    expect(hrefOf({ name: "conversation", machineId: "mbp", address: "t7", ask: "q1" })).toBe("#/c/mbp/t7?ask=q1");
+    expect(parseRoute("#/c/mbp/t7?ask=q1")).toEqual({ name: "conversation", machineId: "mbp", address: "t7", ask: "q1" });
+    expect(parseRoute("#/c/mbp/t7?ask=")).toEqual({ name: "conversation", machineId: "mbp", address: "t7" });
+    expect(parseRoute("/#/c/studio/mb-air%2Ft3".slice(1))).toEqual({ name: "conversation", machineId: "studio", address: "mb-air/t3" });
+    expect(parseRoute("#/c/mbp")).toEqual({ name: "chats" });
+    expect(isTopLevel({ name: "conversation", machineId: "m", address: "a" })).toBe(false);
+  });
+
+  it("push links: a remote address and the ask id arrive URL-encoded", () => {
+    expect(parseRoute("#/c/studio/devbox%2Ft2?ask=a%2F1%20x")).toEqual({ name: "conversation", machineId: "studio", address: "devbox/t2", ask: "a/1 x" });
   });
 
   it("old links still open the same screens", () => {

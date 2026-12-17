@@ -8,6 +8,7 @@ import { routes as chats } from "./chats";
 import { routes as create } from "./create";
 import { routes as fork } from "./fork";
 import { routes as jobs } from "./jobs";
+import { routes as mdp } from "./mdp";
 import { routes as peek } from "./peek";
 import { routes as watch } from "./watch";
 
@@ -26,7 +27,7 @@ export type DemoHandler = (req: DemoReq) => Response | Promise<Response> | undef
 export const reply = (status: number, body: unknown, headers: Record<string, string> = {}): Response =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", ...headers } });
 
-export const demoRoutes: readonly DemoHandler[] = [...peek, ...chats, ...create, ...fork, ...watch, ...jobs];
+export const demoRoutes: readonly DemoHandler[] = [...peek, ...chats, ...create, ...fork, ...watch, ...jobs, ...mdp];
 
 /** The first handler that answers. */
 export async function handleDemoRoute(req: DemoReq): Promise<Response | undefined> {

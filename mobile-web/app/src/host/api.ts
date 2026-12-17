@@ -62,6 +62,20 @@ export interface MachineTool { reachable: boolean; fr: ToolFact | null }
 
 export interface SubagentOrShell { id: string; kind: string; description: string; state: string; startedAt: number | null; endedAt: number | null; /** Parent subagent id; absent for top-level. */ parent?: string }
 
+/** Whether an agent's Claude conversation can be read through the host's viewer proxy, and why not. */
+export type ConversationFact = { available: true } | { available: false; reason: "not-claude" | "no-session" | "no-mdp" | "unreachable" | (string & {}) };
+
+/** An open ask of Claude (question, plan, permission) the host follows; `choices` only for what one tap can answer. */
+export interface AskFact {
+  id: string;
+  kind: "question" | "plan" | "permission" | (string & {});
+  summary: string;
+  /** The exact question text of a single-select question (what its answer names). */
+  question?: string;
+  answerable: boolean;
+  choices?: { id: string; label: string }[];
+}
+
 /** One agent's facts in the snapshot, keyed `<machine>/<address>`. Never prompt or reply text. */
 export interface AgentSummary {
   session: string;
@@ -76,6 +90,10 @@ export interface AgentSummary {
   shells: SubagentOrShell[];
   running: { subagents: number; shells: number };
   lineage: { parent: number; forks: number };
+  /** Absent from a host that predates conversations: treated as none (the terminal opens). */
+  conversation?: ConversationFact;
+  /** The agent's open asks, oldest first; absent from an older host. */
+  asks?: AskFact[];
 }
 
 export interface GitPlace { machine: string; folder: string; repo: string; top: string; branch: string; ahead: number; behind: number; linked: boolean }
@@ -356,6 +374,11 @@ function query(p: Record<string, string | number | undefined>): string {
 
 export class HostApi {
   constructor(private fetchImpl: FetchLike = (i, init) => fetch(i, init), private base = "") {}
+
+  /** A raw request on the host's origin, for what is not JSON (the conversation proxy's data and event streams); the caller adds `Authorization`. */
+  raw(path: string, init?: RequestInit): Promise<Response> {
+    return this.fetchImpl(this.base + path, init);
+  }
 
   private async request<T>(method: string, path: string, o: { token?: string; body?: unknown } = {}): Promise<T> {
     const headers: Record<string, string> = { accept: "application/json" };
