@@ -135,6 +135,14 @@ the exit code and last output lines.
 
 A terminal started with hc opts into the window with `herdr.space=<id>`.
 `herdr.tab=<id>` chooses its tab; without it, Herdr creates a tab in that space.
+Start it with `--keep`. A new id makes a new space or tab (unselected, never
+taking focus); use a fresh unique id, never one starting with `adopt:`. A known
+tab id splits that tab. Optional `herdr.space.name` and `herdr.tab.name` name a
+space or tab the app creates (create only; never rename). `herdr.space.parent=<id>`
+asks a nesting mod to hang the new space under that space; `herdr.fresh=<who>`
+marks a new space as unseen. Never set `herdr.placed`, and never write the
+`herdr-app` or `herdr.space-meta` documents. Details: `docs/labels.md`
+("Placing a terminal from another client").
 Workers without a label or a pane stay hidden. Do not add labels just to run a
 background worker. Use app commands when the user wants to see a new tab or
 split, hc for orchestration that need not change the screen.

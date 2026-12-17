@@ -108,28 +108,78 @@ created it, until the person looks at it on a desktop.
 - Without a mod that clears it, the space is still adopted at once and the label
   just stays.
 
-## Adoption labels: placing a terminal in a space
+## Placing a terminal from another client
 
-A client that starts a terminal on its own can say where the desktop app should
-show it, with labels set at creation. The app adopts any live terminal that has
-no pane and a non-empty `herdr.space`, without changing what the person is
-looking at (the selected space, each space's selected tab and keyboard focus
-stay).
+A client that starts a terminal on its own (the phone's host, a script, an
+agent) can say where the desktop app should show it, with labels set at
+creation. The app adopts any live terminal that has no pane and a non-empty
+`herdr.space`, and writes its own layout document. Adopting never changes what
+the person is looking at: the selected space, each space's selected tab and
+keyboard focus stay, and it runs nothing (not `on_new_space`).
 
 | Label | Meaning |
 |---|---|
-| `herdr.space=<id>` | The space it belongs to. An id the app doesn't know makes a new space; a known one joins it. |
-| `herdr.tab=<id>` | The tab inside that space. A known tab id splits that tab; an unknown one makes a new tab; none, a new tab. |
-| `herdr.fresh=<who>` | Marks a new space, as above. |
+| `herdr.space=<id>` | The space it belongs to. An id the app doesn't know makes a new space with that exact id (its folder is where the terminal is); a known one joins it. |
+| `herdr.tab=<id>` | The tab inside that space. An unknown id makes a new tab, added unselected; a known id splits that tab, beside its last pane; none makes a new tab. |
+| `herdr.space.name=<name>` | Name for a space the app creates from this terminal. Read only on create, and only when non-empty. Without it the space stays unnamed and follows its repo or folder. |
+| `herdr.tab.name=<name>` | The same, for a tab the app creates (a fork's `auth ⑂`). |
+| `herdr.space.parent=<space id>` | Asks for the new space to hang under that space in the tree. Mods apply it, not the app: see below. |
+| `herdr.fresh=<who>` | Marks a new space ([above](#herdrfreshwho-new-space-nobody-has-viewed)). |
 
-Ids are any unique string that doesn't start with `adopt:` (the app derives its
-own ids that way). `adoption.js` `newAdoptionId(now, random)` makes
-`m<base36 ms><4 random>`, and `adoptionLabels({ space, tab?, spaceName?, tabName?,
-parent?, fresh? })` builds the map: empty optional values are left out, and it
-never includes `herdr.placed` (the app's own marker for terminals it placed
-itself). The names of the optional labels for space and tab names and nesting
-(`herdr.space.name`, `herdr.tab.name`, `herdr.space.parent`) are in
-`adoption.js`; they are documented here when the app reads them.
+Rules for the client:
+
+- **Start the terminal kept** (`keep`), so it survives until a desktop adopts
+  it, even when none is running or the machine's layout isn't available yet.
+- **Ids are local** to the machine the terminal runs on: no `<machine>/`
+  prefix. The app shows a remote one as `<machine>/<id>`.
+- **Fresh ids for new things.** Mint a unique id for a new space
+  (`adoption.js` `newAdoptionId(now, random)` makes `m<base36 ms><4 random>`)
+  and for a new tab. Never start one with `adopt:`: the app derives its own ids
+  that way. Reuse an id only on purpose: an existing space id to join it (a new
+  tab for a fork or resume), an existing tab id only when a split is meant.
+- **Never set `herdr.placed`.** It is the app's own marker for terminals it
+  placed itself; a terminal carrying it that no window shows waits a few
+  seconds before it is adopted.
+- **Never write the `herdr-app` layout document, or `herdr.space-meta`.** The
+  app and mods own them. Labels are the whole request.
+- **A terminal that is not live, whose labels changed since it was listed, or
+  that is on a temporary machine is never adopted.** Parking a terminal clears
+  `herdr.space`, `herdr.tab`, `herdr.space.name` and `herdr.tab.name`, so it is
+  not adopted again.
+- **Names apply on create only.** A later terminal with another
+  `herdr.space.name`, or one for a space the user renamed, changes nothing. Set
+  `herdr.space.name` only when a person typed a name: a named space no longer
+  follows its folder.
+- **Every screen writes the same layout.** Ids and names come only from the
+  address and labels, so several windows and app homes on one core end with one
+  pane for the terminal.
+- **`herdr.fresh` only on the terminal that makes a new space**, never one that
+  joins an existing space.
+- **Older desktops** ignore the optional labels (names, parent, fresh) and adopt
+  unnamed and unnested. Every label here is additive.
+
+Nesting. The app never reads `herdr.space.parent` or `herdr.space-meta`. The
+mod that owns nesting records `spaces[<id>].parent` for a space whose first
+terminal carries the label, only while `herdr.space-meta` has no entry for it,
+so a user's drag out (`root: true`) or re-parent wins, and only when the parent
+exists on the same machine. The pure `adoption.js` `adoptionNesting(meta,
+spaces, terminals)` returns those entries; the mod writes them with `doc.update`.
+A missing parent or no such mod leaves the space adopted at the top level.
+
+Worktrees. When a client makes an ez worktree, it runs
+`ez --on-create none session new ... --background` with no `EZ_HERDR_BACKEND`
+(`new-space.js` `plan(choice, { onCreate: "none" })`), so ez's herdr plugin does
+not also open the checkout as a second space, then starts the first terminal
+with these labels.
+
+Pending spaces. Until a desktop adopts it, a client may show a terminal whose
+`herdr.space` is not in the layout as a pending space or tab. `adoption.js`
+`pendingSpaces(layout, terminals)` applies the same rule as the app (names from
+the labels, else the folder), so the guess matches what the app will write.
+
+`adoptionLabels({ space, tab?, spaceName?, tabName?, parent?, fresh? })` builds
+the map: empty optional values are left out, and it never includes
+`herdr.placed`.
 
 ## Agent labels other clients read
 
