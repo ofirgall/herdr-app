@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from "vitest";
-import { InfoSheet } from "../../src/ui/info";
+import { InfoButton, InfoSheet } from "../../src/ui/info";
 import type { BuildInfo } from "../../src/build-info";
 import { $, byText, click, mount } from "./render";
 import { makeServices, until } from "./setup";
@@ -35,5 +35,33 @@ describe("about sheet", () => {
   it("says so when it can't reach the server", async () => {
     const { root } = await mount(makeServices({}).services, <InfoSheet onClose={() => {}} current={current} fetchBuild={async () => null} />);
     await until(() => /Couldn't check/.test(root.textContent ?? ""), "unknown");
+  });
+});
+
+describe("(i) button", () => {
+  it("glows when the server has another build, and stays plain when it has this one", async () => {
+    const newer = await mount(makeServices({}).services, <InfoButton current={current} fetchBuild={async () => ({ ...current, commit: "abc1234", time: "2026-12-17T09:00:00.000Z" })} />);
+    await until(() => !!$(newer.root, ".info-btn.has-update"), "glows");
+    expect($(newer.root, ".info-btn")!.getAttribute("aria-label")).toBe("About this app, update available");
+
+    const same = await mount(makeServices({}).services, <InfoButton current={current} fetchBuild={async () => ({ ...current })} />);
+    await new Promise((r) => setTimeout(r, 20));
+    expect($(same.root, ".info-btn")!.classList.contains("has-update")).toBe(false);
+  });
+
+  it("a failed check leaves it as it was", async () => {
+    const fetchBuild = vi.fn(async () => null);
+    const { root } = await mount(makeServices({}).services, <InfoButton current={current} fetchBuild={fetchBuild} />);
+    await until(() => fetchBuild.mock.calls.length > 0, "checked");
+    expect($(root, ".info-btn")!.classList.contains("has-update")).toBe(false);
+  });
+
+  it("checks again on its interval and starts glowing when a build lands", async () => {
+    let server: BuildInfo = { ...current };
+    const { root } = await mount(makeServices({}).services, <InfoButton current={current} everyMs={15} fetchBuild={async () => server} />);
+    await new Promise((r) => setTimeout(r, 20));
+    expect($(root, ".info-btn.has-update")).toBeFalsy();
+    server = { ...current, commit: "abc1234" };
+    await until(() => !!$(root, ".info-btn.has-update"), "glows after the next check");
   });
 });

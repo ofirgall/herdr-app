@@ -8,12 +8,42 @@ const when = (iso: string): string => {
   return Number.isNaN(d.getTime()) ? iso : d.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
 };
 
-/** The (i) at the top right of the main screens: which build this is, and a way to get the newest. */
-export function InfoButton() {
+/** How often the (i) asks the server for its build while the app is on screen. */
+export const UPDATE_CHECK_MS = 5 * 60_000;
+
+/**
+ * Whether the server has another build than this one: asked on start, whenever the app comes
+ * back to the screen, and every `everyMs` while it is shown. A failed check changes nothing.
+ */
+export function useUpdateAvailable(current: BuildInfo, fetchBuild: () => Promise<BuildInfo | null>, everyMs = UPDATE_CHECK_MS): boolean {
+  const [newer, setNewer] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    const check = async () => {
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+      const b = await fetchBuild();
+      if (alive && b) setNewer(!sameBuild(b, current));
+    };
+    void check();
+    const timer = setInterval(() => void check(), everyMs);
+    const onShow = () => { if (document.visibilityState === "visible") void check(); };
+    document.addEventListener("visibilitychange", onShow);
+    return () => { alive = false; clearInterval(timer); document.removeEventListener("visibilitychange", onShow); };
+  }, [current, fetchBuild, everyMs]);
+  return newer;
+}
+
+const fetchServerBuild = () => serverBuild();
+
+/** The (i) at the top right of the main screens: which build this is, and a way to get the newest. Glows blue when there is one. */
+export function InfoButton({ current = BUILD, fetchBuild = fetchServerBuild, everyMs = UPDATE_CHECK_MS }: {
+  current?: BuildInfo; fetchBuild?: () => Promise<BuildInfo | null>; everyMs?: number;
+} = {}) {
   const [open, setOpen] = useState(false);
+  const newer = useUpdateAvailable(current, fetchBuild, everyMs);
   return (
     <>
-      <button class="info-btn" aria-label="About this app" onClick={() => setOpen(true)}>i</button>
+      <button class={newer ? "info-btn has-update" : "info-btn"} aria-label={newer ? "About this app, update available" : "About this app"} onClick={() => setOpen(true)}>i</button>
       {open ? <InfoSheet onClose={() => setOpen(false)} /> : null}
     </>
   );

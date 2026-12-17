@@ -401,6 +401,12 @@ code { font-family: var(--mono); font-size: 0.9em; background: var(--surface-2);
 /* (i): which build this is (src/ui/info.tsx). Sits at the title's height, clear of the title-row buttons. */
 .info-btn { position: fixed; top: calc(var(--safe-top) + 16px); right: calc(var(--safe-right) + 10px); z-index: 55; width: 30px; height: 30px; border-radius: 50%; border: 1.5px solid var(--muted); background: var(--bg, #0e1116); color: var(--muted); font: italic 700 15px/1 Georgia, serif; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
 .info-btn::after { content: ""; position: absolute; inset: -7px; }
+.info-btn.has-update { border-color: var(--accent); color: var(--accent); box-shadow: 0 0 10px 2px color-mix(in srgb, var(--accent) 60%, transparent); }
+@media (prefers-reduced-motion: no-preference) { .info-btn.has-update { animation: update-glow 2s ease-in-out infinite; } }
+@keyframes update-glow {
+  0%, 100% { box-shadow: 0 0 6px 1px color-mix(in srgb, var(--accent) 45%, transparent); }
+  50% { box-shadow: 0 0 14px 4px color-mix(in srgb, var(--accent) 80%, transparent); }
+}
 
 /* ---------------------------------------------------------------- web panes */
 
