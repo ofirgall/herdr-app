@@ -2,7 +2,7 @@ import { basename } from "node:path";
 import { cwdOf, groupOf, isAgent, programOf, readLayout, locate, statusWord, type EventLines, type TerminalRecord } from "../../../app/src/core";
 import type { CoreEvent } from "../core-link.ts";
 import type { State, StateFile } from "../state.ts";
-import type { PushPayload, Sender } from "./send.ts";
+import type { PushPayload, Sender, Urgency } from "./send.ts";
 import type { PushStore, Prefs } from "./store.ts";
 
 /** The part of CoreLink the notifier uses (tests pass a scripted stand-in). */
@@ -57,6 +57,10 @@ interface Data { terminals: Record<string, Saved> }
 
 const KEEP_MS = 7 * 24 * 3600 * 1000;
 const BODY_MAX = 120;
+
+/** The kinds of push, each with the preference that turns it on. */
+export type PushKind = "needs-you" | "finished" | "command-done" | "ez-job";
+const KIND_PREF = { "needs-you": "needsYou", finished: "finished", "command-done": "commandDone", "ez-job": "ezJobs" } as const satisfies Record<PushKind, keyof Prefs>;
 
 const isWaiting = (word: string | null) => word === "blocked" || word === "error";
 
@@ -211,7 +215,7 @@ export class Notifier {
     p.pushedEpisode = episode;
     p.touchedAt = Date.now();
     this.file.save(data); // before sending: at most one push per episode, even across a crash
-    await this.deliver("needs-you", key, t);
+    await this.deliverAgent("needs-you", key, t);
   }
 
   private async fireFinished(key: string, address: string): Promise<void> {
@@ -236,14 +240,14 @@ export class Notifier {
     p.touchedAt = Date.now();
     data.terminals[key] = p;
     this.file.save(data);
-    await this.deliver("finished", key, t);
+    await this.deliverAgent("finished", key, t);
   }
 
   /**
    * 0 when a push may go out now. Otherwise someone used this computer less than `awayMs` ago:
    * the ms until it would count as away (at least 1 s), when the push is looked at again.
    */
-  private async atComputer(): Promise<number> {
+  async atComputer(): Promise<number> {
     const away = this.o.awayMs?.() ?? 0;
     if (!(away > 0) || !this.o.idleMs) return 0;
     let idle: number | null = null;
@@ -264,9 +268,8 @@ export class Notifier {
   }
 
   /** The payload for one device (its hide-text choice and badge). */
-  private payload(kind: "needs-you" | "finished", key: string, t: TerminalRecord, place: string, prefs: Prefs): PushPayload {
+  private payload(kind: "needs-you" | "finished", key: string, t: TerminalRecord, place: string, prefs: Prefs, n: number): PushPayload {
     const verb = kind === "needs-you" ? "needs you" : "finished";
-    const n = this.badgeFor(prefs);
     const u = `/#/t/${encodeURIComponent(this.o.machineName())}/${encodeURIComponent(t.address)}`;
     if (prefs.hideText) return { t: kind === "needs-you" ? "An agent needs you" : "An agent finished", b: "", u, tag: key, n };
     const program = programOf(t) || "agent";
@@ -280,16 +283,24 @@ export class Notifier {
     };
   }
 
-  private async deliver(kind: "needs-you" | "finished", key: string, t: TerminalRecord): Promise<void> {
+  private async deliverAgent(kind: "needs-you" | "finished", key: string, t: TerminalRecord): Promise<void> {
+    let place: Promise<string> | undefined;
+    await this.deliver(kind, async (prefs, n) => this.payload(kind, key, t, await (place ??= this.place(t)), prefs, n), kind === "needs-you" ? "high" : "normal", key);
+  }
+
+  /**
+   * The one way a push goes out, for every kind: the devices that have the kind's preference on,
+   * each with a payload built for its own prefs (hide-text) and badge. Never throws.
+   * The caller has already waited out `atComputer()` and recorded that the push is due.
+   */
+  async deliver(kind: PushKind, build: (prefs: Prefs, badge: number) => PushPayload | Promise<PushPayload>, urgency: Urgency = "normal", what: string = kind): Promise<void> {
     try {
-      const targets = this.o.store.all().map((d) => ({ id: d.deviceId, prefs: this.o.store.prefs(d.deviceId) })).filter((d) => (kind === "needs-you" ? d.prefs.needsYou : d.prefs.finished));
+      const pref = KIND_PREF[kind];
+      const targets = this.o.store.all().map((d) => ({ id: d.deviceId, prefs: this.o.store.prefs(d.deviceId) })).filter((d) => d.prefs[pref]);
       if (!targets.length) return;
-      const place = await this.place(t);
-      await Promise.all(targets.map((d) => this.o.sender.sendToDevice(d.id, this.payload(kind, key, t, place, d.prefs), kind === "needs-you" ? "high" : "normal")));
+      await Promise.all(targets.map(async (d) => this.o.sender.sendToDevice(d.id, await build(d.prefs, this.badgeFor(d.prefs)), urgency)));
     } catch (e) {
-      this.o.log?.(`push: ${kind} for ${key} failed: ${(e as Error).message}`);
+      this.o.log?.(`push: ${kind} for ${what} failed: ${(e as Error).message}`);
     }
   }
 }
-
-

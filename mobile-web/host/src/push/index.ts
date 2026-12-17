@@ -3,6 +3,7 @@ import type { CliCommand } from "../cli-types.ts";
 import type { Host, HostModule } from "../host.ts";
 import { DEFAULT_AWAY_MS, DEFAULT_GRACE_MS, VapidKeys, validSubject } from "./keys.ts";
 import { idleReader } from "./idle.ts";
+import { CommandWatcher } from "./commands.ts";
 import { Notifier } from "./notifier.ts";
 import { addPushRoutes } from "./routes.ts";
 import { Sender, endpointTail, shortAgent, type PushPayload, type SendResult } from "./send.ts";
@@ -72,8 +73,13 @@ export const pushModule: HostModule = (host: Host) => {
     return { results: out };
   });
 
-  host.onStopping(() => notifier.stop());
+  // Command-done pushes; `data.pushes: false` in settings.json turns the new push kinds off (design: rollback).
+  const s = keys.pushSettings() as Record<string, any>;
+  const commands = s["data.pushes"] === false || s.data?.pushes === false ? null : new CommandWatcher({ core: host.core, notifier, state: host.state, machineName: () => thisMachineName(), log: host.log });
+
+  host.onStopping(() => { notifier.stop(); commands?.stop(); });
   notifier.start();
+  commands?.start();
 };
 
 export function formatResult(r: SendResult): string {

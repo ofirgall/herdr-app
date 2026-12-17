@@ -12,9 +12,13 @@ export interface Prefs {
   needsYou: boolean;
   finished: boolean;
   hideText: boolean;
+  /** A watched command finished (herdr.watch / notify.done). */
+  commandDone: boolean;
+  /** An ez create job finished or failed. */
+  ezJobs: boolean;
 }
 
-export const DEFAULT_PREFS: Prefs = { needsYou: true, finished: false, hideText: false };
+export const DEFAULT_PREFS: Prefs = { needsYou: true, finished: false, hideText: false, commandDone: true, ezJobs: true };
 
 interface Data {
   subscriptions: Record<string, Subscription[]>;
@@ -112,6 +116,9 @@ export class PushStore {
       needsYou: typeof p.needsYou === "boolean" ? p.needsYou : DEFAULT_PREFS.needsYou,
       finished: typeof p.finished === "boolean" ? p.finished : DEFAULT_PREFS.finished,
       hideText: typeof p.hideText === "boolean" ? p.hideText : DEFAULT_PREFS.hideText,
+      // Added later: a record stored before them reads as on, and is not rewritten.
+      commandDone: typeof p.commandDone === "boolean" ? p.commandDone : DEFAULT_PREFS.commandDone,
+      ezJobs: typeof p.ezJobs === "boolean" ? p.ezJobs : DEFAULT_PREFS.ezJobs,
     };
   }
 

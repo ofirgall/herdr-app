@@ -221,15 +221,15 @@ describe("badge", () => {
       { address: "t8", state: "live", status: null },
     ]);
     const { n } = setup(core);
-    expect(n.badgeFor({ needsYou: true, finished: false, hideText: false })).toBe(2);
-    expect(n.badgeFor({ needsYou: true, finished: true, hideText: false })).toBe(4);
+    expect(n.badgeFor({ needsYou: true, finished: false, hideText: false, commandDone: true, ezJobs: true })).toBe(2);
+    expect(n.badgeFor({ needsYou: true, finished: true, hideText: false, commandDone: true, ezJobs: true })).toBe(4);
   });
 
   it("answering one of two agents lowers the count", () => {
     const core = new ScriptedCore([agentRecord("t1", "blocked"), agentRecord("t2", "blocked")]);
     const { n } = setup(core);
     core.status("t1", "working");
-    expect(n.badgeFor({ needsYou: true, finished: false, hideText: false })).toBe(1);
+    expect(n.badgeFor({ needsYou: true, finished: false, hideText: false, commandDone: true, ezJobs: true })).toBe(1);
   });
 
   it("each push carries that device's own count", async () => {

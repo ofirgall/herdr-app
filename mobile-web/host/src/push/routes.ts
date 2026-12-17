@@ -48,7 +48,7 @@ export function addPushRoutes(host: Host, keys: VapidKeys, store: PushStore, not
   r.add("PUT", "/api/push/prefs", (req) => {
     const id = deviceOf(req);
     const b = (req.body ?? {}) as any;
-    const change = { needsYou: bool(b.needsYou, "needsYou"), finished: bool(b.finished, "finished"), hideText: bool(b.hideText, "hideText") };
+    const change = { needsYou: bool(b.needsYou, "needsYou"), finished: bool(b.finished, "finished"), hideText: bool(b.hideText, "hideText"), commandDone: bool(b.commandDone, "commandDone"), ezJobs: bool(b.ezJobs, "ezJobs") };
     return store.setPrefs(id, Object.fromEntries(Object.entries(change).filter(([, v]) => v !== undefined)));
   }, { auth: "device" });
 

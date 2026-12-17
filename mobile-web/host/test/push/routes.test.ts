@@ -1,4 +1,4 @@
-import { readFileSync, statSync } from "node:fs";
+import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { controlCall } from "../../src/control.ts";
@@ -86,11 +86,30 @@ describe("subscriptions and prefs", () => {
   it("prefs default to needsYou on, finished off, hideText off; they are saved per device", async () => {
     const dir = tmpDir();
     const { api } = await startHost(dir);
-    expect((await api("GET", "/api/push/prefs", "tokA")).json).toEqual({ needsYou: true, finished: false, hideText: false });
-    expect((await api("PUT", "/api/push/prefs", "tokA", { finished: true, hideText: true })).json).toEqual({ needsYou: true, finished: true, hideText: true });
-    expect((await api("PUT", "/api/push/prefs", "tokA", { needsYou: false })).json).toEqual({ needsYou: false, finished: true, hideText: true });
-    expect((await api("GET", "/api/push/prefs", "tokB")).json).toEqual({ needsYou: true, finished: false, hideText: false });
+    expect((await api("GET", "/api/push/prefs", "tokA")).json).toEqual({ needsYou: true, finished: false, hideText: false, commandDone: true, ezJobs: true });
+    expect((await api("PUT", "/api/push/prefs", "tokA", { finished: true, hideText: true })).json).toEqual({ needsYou: true, finished: true, hideText: true, commandDone: true, ezJobs: true });
+    expect((await api("PUT", "/api/push/prefs", "tokA", { needsYou: false })).json).toEqual({ needsYou: false, finished: true, hideText: true, commandDone: true, ezJobs: true });
+    expect((await api("GET", "/api/push/prefs", "tokB")).json).toEqual({ needsYou: true, finished: false, hideText: false, commandDone: true, ezJobs: true });
     expect((await api("PUT", "/api/push/prefs", "tokA", { finished: "yes" })).status).toBe(400);
+    expect((await api("PUT", "/api/push/prefs", "tokA", { commandDone: "no" })).status).toBe(400);
+  });
+
+  it("commandDone and ezJobs are accepted, saved per device and independent", async () => {
+    const { api } = await startHost(tmpDir());
+    expect((await api("PUT", "/api/push/prefs", "tokA", { commandDone: false })).json).toMatchObject({ commandDone: false, ezJobs: true });
+    expect((await api("PUT", "/api/push/prefs", "tokA", { ezJobs: false })).json).toMatchObject({ commandDone: false, ezJobs: false });
+    expect((await api("GET", "/api/push/prefs", "tokB")).json).toMatchObject({ commandDone: true, ezJobs: true });
+  });
+
+  it("a record stored before commandDone and ezJobs reads them as on and is not rewritten", async () => {
+    const dir = tmpDir();
+    const file = join(dir, "subscriptions.json");
+    mkdirSync(dir, { recursive: true });
+    const old = JSON.stringify({ subscriptions: {}, prefs: { A: { needsYou: false, finished: true, hideText: true } } });
+    writeFileSync(file, old);
+    const { api } = await startHost(dir);
+    expect((await api("GET", "/api/push/prefs", "tokA")).json).toEqual({ needsYou: false, finished: true, hideText: true, commandDone: true, ezJobs: true });
+    expect(readFileSync(file, "utf8")).toBe(old);
   });
 
   it("subscribe stores per device, replaces the same endpoint, and unsubscribe removes it", async () => {
