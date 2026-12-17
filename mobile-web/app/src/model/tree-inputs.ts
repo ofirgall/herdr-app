@@ -1,0 +1,52 @@
+/**
+ * What `buildTree` reads. Structural types: they match `MachineSession.state` (plus A2's `meta` and
+ * `prs`) without importing the session, so this compiles whatever core changes are merged.
+ */
+import type { TerminalRecord } from "../core/events";
+import type { AgentRow } from "../core/labels";
+import type { Layout } from "../core/layout";
+
+/** One stored machine's session, as the tree needs it. */
+export interface SessionLike {
+  /** The machine store's id (`MachineConfig.id`). */
+  id: string;
+  /** Its name (`MachineConfig.name`). */
+  name: string;
+  status?: { kind: string; reason?: string; message?: string };
+  terminals: readonly TerminalRecord[];
+  /** The core's own layout followed by the layouts of the machines it reaches (spaces carry `machine`). */
+  layout: Layout;
+  remotes?: readonly { name: string; state: string; connected: boolean; reason?: string }[];
+  /** Agent rows as the session derived them (with our pending `seen`); computed from `terminals` when absent. */
+  rows?: readonly AgentRow[];
+  /** `herdr.space-meta` (else `ofir.space-meta`) value; absent: no groups, no nesting. */
+  meta?: unknown;
+  /** `herdr.pull-requests` (else `ofir.pull-requests`) value; absent: no PR tokens. */
+  prs?: unknown;
+  /**
+   * Space ids (qualified for another machine's) opened on this phone: the "new" mark ends there.
+   * Kept by the override store in this session's scope; the phone never writes `herdr.fresh`.
+   */
+  openedOnPhone?: ReadonlySet<string>;
+}
+
+/** What the host's `places` say about a checkout. */
+export interface GitInfoLike {
+  repo?: string | null;
+  linked?: boolean;
+  branch?: string | null;
+  ahead?: number;
+  behind?: number;
+}
+
+export interface GitSource {
+  /** A space's checkout (by the app's space id). */
+  space?(spaceId: string): GitInfoLike | null | undefined;
+  /** An agent terminal's own checkout (its pane's folder). */
+  agent?(address: string): GitInfoLike | null | undefined;
+}
+
+export interface TreeInputs {
+  sessions: readonly SessionLike[];
+  git?: GitSource;
+}
