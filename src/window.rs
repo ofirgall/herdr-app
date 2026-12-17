@@ -2603,16 +2603,19 @@ impl AppWindow {
                 let labels = r.get("labels")?;
                 let space = labels.get("herdr.space")?.as_str().filter(|s| !s.is_empty())?;
                 let tab = labels.get("herdr.tab").and_then(Value::as_str).filter(|s| !s.is_empty());
-                Some((a.clone(), crate::mirror::qualify(space, machine), tab.map(|t| crate::mirror::qualify(t, machine))))
+                let name = |key: &str| labels.get(key).and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_owned);
+                // Names are labels' own text: not machine-qualified like ids.
+                let names = AdoptNames { space: name("herdr.space.name"), tab: name("herdr.tab.name") };
+                Some((a.clone(), crate::mirror::qualify(space, machine), tab.map(|t| crate::mirror::qualify(t, machine)), names))
             }).collect::<Vec<_>>();
         orphans.sort();
-        for (addr, space, tab) in orphans {
-            self.start_adoption(addr, space, tab, window, cx);
+        for (addr, space, tab, names) in orphans {
+            self.start_adoption(addr, space, tab, names, window, cx);
         }
         false
     }
 
-    fn start_adoption(&mut self, addr: String, space: String, tab: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
+    fn start_adoption(&mut self, addr: String, space: String, tab: Option<String>, names: AdoptNames, window: &mut Window, cx: &mut Context<Self>) {
         self.changing_terminals.insert(addr.clone());
         let core = self.core.clone();
         let generation = self.core_generation;
@@ -2633,7 +2636,7 @@ impl AppWindow {
                 if matches!(ready, Ok(true)) && this.model.pane_of(&addr).is_none()
                     && this.require_document(addr.split_once('/').map(|(m, _)| m)).is_ok()
                 {
-                    this.adopt(&addr, &space, tab.as_deref());
+                    this.adopt(&addr, &space, tab.as_deref(), &names);
                     this.sync(window, cx);
                     this.flush_documents(false, window, cx);
                 }
@@ -2643,9 +2646,10 @@ impl AppWindow {
 
     /// Puts a live terminal where its labels say, without changing what's
     /// shown. A space or tab the app doesn't know is made under the label's
-    /// id, unnamed (called Herdr's way).
-    fn adopt(&mut self, addr: &str, space: &str, ctx: Option<&str>) {
-        adopt_layout(&mut self.model, addr, space, ctx, || {
+    /// id, named from `herdr.space.name` / `herdr.tab.name` when set, else
+    /// unnamed (called Herdr's way).
+    fn adopt(&mut self, addr: &str, space: &str, ctx: Option<&str>, names: &AdoptNames) {
+        adopt_layout(&mut self.model, addr, space, ctx, names, || {
             // Its live folder may not be read yet: the core's record has it.
             let rec = self.live.get(addr);
             self.cwds
@@ -3067,7 +3071,7 @@ impl AppWindow {
             TerminalChange::Keep { space, tab, .. } => (true, json!({
                 "herdr.space":crate::mirror::local(space, machine), "herdr.tab":crate::mirror::local(tab, machine),
             })),
-            TerminalChange::Park => (false, json!({"herdr.space":"","herdr.tab":""})),
+            TerminalChange::Park => (false, park_labels()),
         };
         let (tx, rx) = std::sync::mpsc::channel();
         self.changing_terminals.insert(address.clone());
@@ -6148,6 +6152,11 @@ fn running_argv(rec: &serde_json::Map<String, Value>) -> Option<&Value> {
     rec.get("foreground").and_then(|f| f.get("argv")).filter(|a| a.as_array().is_some_and(|a| !a.is_empty())).or_else(|| rec.get("argv"))
 }
 
+/// What parking clears, so no window adopts the terminal again.
+fn park_labels() -> Value {
+    json!({"herdr.space":"","herdr.tab":"","herdr.space.name":"","herdr.tab.name":""})
+}
+
 // Automatic adoption must produce the same document on every screen.
 fn adoption_id(model: &Model, prefix: &str, address: &str) -> String {
     let machine = address.split_once('/').map(|(m, _)| m);
@@ -6166,21 +6175,30 @@ fn adoption_id(model: &Model, prefix: &str, address: &str) -> String {
     id
 }
 
-fn adopt_layout(model: &mut Model, addr: &str, space: &str, ctx: Option<&str>, folder: impl FnOnce() -> String) {
+/// The initial names a labeled terminal asks for (`herdr.space.name`,
+/// `herdr.tab.name`). Used only where adoption creates a space or tab.
+#[derive(Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+struct AdoptNames {
+    space: Option<String>,
+    tab: Option<String>,
+}
+
+fn adopt_layout(model: &mut Model, addr: &str, space: &str, ctx: Option<&str>, names: &AdoptNames, folder: impl FnOnce() -> String) {
     if model.pane_of(addr).is_some() { return; }
 
     let pane = adoption_id(model, "p", addr);
     let ctx_id = ctx.map(str::to_owned).unwrap_or_else(|| adoption_id(model, "tb", addr));
     if model.space(space).is_none() {
         let active = model.active.clone();
-        model.add_space(space, "", &folder(), Tab::new(&ctx_id, "", &pane, addr));
+        // (this drops recent spaces of the same name: per-screen data, not in the document)
+        model.add_space(space, names.space.as_deref().unwrap_or(""), &folder(), Tab::new(&ctx_id, names.tab.as_deref().unwrap_or(""), &pane, addr));
         model.space_mut(space).unwrap().machine = addr.split_once('/').map(|(m, _)| m.to_owned());
         model.active = active.or_else(|| Some(space.to_owned()));
     } else if let Some(target) = model.tab(&ctx_id).and_then(|tab| tab.root.panes().last().map(|pane| pane.id.clone())) {
         let container = adoption_id(model, "s", addr);
         model.tab_mut(&ctx_id).unwrap().root.split(&target, Axis::Row, model::pane(&pane, addr), container);
     } else {
-        model.add_tab_unselected(space, Tab::new(&ctx_id, "", &pane, addr));
+        model.add_tab_unselected(space, Tab::new(&ctx_id, names.tab.as_deref().unwrap_or(""), &pane, addr));
     }
 }
 
@@ -9231,16 +9249,17 @@ export default class Probe extends View { render() { return div().child("probe")
     #[test]
     fn automatic_adoption_matches_across_screens_and_machine_names() {
         use crate::{mirror::Document, model::Model};
-        for tab in [None, Some("tab")] {
+        for (tab, names) in [(None, super::AdoptNames::default()), (Some("tab"), super::AdoptNames { space: Some("Work".into()), tab: Some("main".into()) })] {
+            let names = &names;
             let mut local = Model::default();
             let mut remote = Model::default();
-            super::adopt_layout(&mut local, "t1", "space", tab, || "/work".into());
-            super::adopt_layout(&mut remote, "server/t1", "server/space", tab.map(|_| "server/tab"), || "/work".into());
-            super::adopt_layout(&mut local, "t2", "space", tab, || "/work".into());
-            super::adopt_layout(&mut remote, "server/t2", "server/space", tab.map(|_| "server/tab"), || "/work".into());
+            super::adopt_layout(&mut local, "t1", "space", tab, names, || "/work".into());
+            super::adopt_layout(&mut remote, "server/t1", "server/space", tab.map(|_| "server/tab"), names, || "/work".into());
+            super::adopt_layout(&mut local, "t2", "space", tab, names, || "/work".into());
+            super::adopt_layout(&mut remote, "server/t2", "server/space", tab.map(|_| "server/tab"), names, || "/work".into());
             let expected = Document::capture(&local, None);
             assert_eq!(expected, Document::capture(&remote, Some("server")));
-            super::adopt_layout(&mut local, "t2", "space", tab, || "/work".into());
+            super::adopt_layout(&mut local, "t2", "space", tab, names, || "/work".into());
             assert_eq!(expected, Document::capture(&local, None));
         }
     }
@@ -9256,7 +9275,7 @@ export default class Probe extends View { render() { return div().child("probe")
         }
         models[0].tab_mut("tab").unwrap().before = vec!["previous".into()];
         for model in &mut models {
-            super::adopt_layout(model, "t2", "space", Some("tab"), || "/work".into());
+            super::adopt_layout(model, "t2", "space", Some("tab"), &Default::default(), || "/work".into());
         }
         assert_eq!(Document::capture(&models[0], None), Document::capture(&models[1], None));
         let tab = models[0].tab("tab").unwrap();
@@ -9271,21 +9290,21 @@ export default class Probe extends View { render() { return div().child("probe")
         let mut tab = Tab::new("tab", "", "p1", "t1");
         tab.root = Node::container("tab", Axis::Column, vec![model::pane("p1", "t1")]);
         model.add_space("space", "", "/work", tab);
-        super::adopt_layout(&mut model, "t2", "space", Some("tab"), || "/work".into());
+        super::adopt_layout(&mut model, "t2", "space", Some("tab"), &Default::default(), || "/work".into());
         let container = super::adoption_id(&Model::default(), "s", "t2");
         assert!(model.tab("tab").unwrap().root.find(&container).is_some());
-        super::adopt_layout(&mut model, "t3", "space", Some("tab"), || "/work".into());
+        super::adopt_layout(&mut model, "t3", "space", Some("tab"), &Default::default(), || "/work".into());
         let pane = model.pane_of("t2").unwrap();
         model.remove_pane(&pane);
         assert!(model.tab("tab").unwrap().root.find(&container).is_some());
         let mut tab = Tab::new("other", "", "p4", "t4");
         tab.root = Node::container("other", Axis::Column, vec![model::pane("p4", "t4")]);
         model.add_tab("space", tab);
-        super::adopt_layout(&mut model, "t2", "space", Some("other"), || "/work".into());
+        super::adopt_layout(&mut model, "t2", "space", Some("other"), &Default::default(), || "/work".into());
         assert!(model.tab("tab").unwrap().root.find(&container).is_some());
         assert!(model.tab("other").unwrap().root.find(&format!("{container}:1")).is_some());
         let expected = crate::mirror::Document::capture(&model, None);
-        super::adopt_layout(&mut model, "t2", "space", Some("other"), || "/work".into());
+        super::adopt_layout(&mut model, "t2", "space", Some("other"), &Default::default(), || "/work".into());
         assert_eq!(expected, crate::mirror::Document::capture(&model, None));
     }
 
@@ -9303,7 +9322,7 @@ export default class Probe extends View { render() { return div().child("probe")
             assert!(last.select_tab("three"));
 
             for model in [&mut first, &mut last] {
-                super::adopt_layout(model, "t4", "space", label, || "/work".into());
+                super::adopt_layout(model, "t4", "space", label, &Default::default(), || "/work".into());
                 let space = model.space("space").unwrap();
                 let tabs = space.tabs.iter().map(|tab| tab.id.as_str()).collect::<Vec<_>>();
                 assert_eq!(tabs, ["one", "two", "three", label.unwrap_or("adopt:tb:t4")]);
@@ -9340,8 +9359,8 @@ export default class Probe extends View { render() { return div().child("probe")
     fn adopt_two_orphans_of_one_new_space_make_one_space_with_two_tabs() {
         let mut model = adopt_model();
         // Reconcile adopts in sorted order; the second finds the space the first made.
-        super::adopt_layout(&mut model, "t3", "phone-1", Some("a"), || "/new".into());
-        super::adopt_layout(&mut model, "t4", "phone-1", Some("b"), || "/new".into());
+        super::adopt_layout(&mut model, "t3", "phone-1", Some("a"), &Default::default(), || "/new".into());
+        super::adopt_layout(&mut model, "t4", "phone-1", Some("b"), &Default::default(), || "/new".into());
         assert_eq!(model.spaces.iter().filter(|s| s.id == "phone-1").count(), 1);
         let space = model.space("phone-1").unwrap();
         assert_eq!(space.tabs.iter().map(|t| t.id.as_str()).collect::<Vec<_>>(), ["a", "b"]);
@@ -9353,7 +9372,7 @@ export default class Probe extends View { render() { return div().child("probe")
     fn adopt_unknown_tab_is_a_new_unselected_tab_not_a_split() {
         let mut model = adopt_model();
         let before = adopt_state(&model);
-        super::adopt_layout(&mut model, "t3", "s1", Some("fork"), || "/work".into());
+        super::adopt_layout(&mut model, "t3", "s1", Some("fork"), &Default::default(), || "/work".into());
         let space = model.space("s1").unwrap();
         assert_eq!(space.tabs.iter().map(|t| t.id.as_str()).collect::<Vec<_>>(), ["one", "two", "fork"]);
         assert_eq!(space.active.as_deref(), Some("two"), "selected tab unchanged");
@@ -9368,7 +9387,7 @@ export default class Probe extends View { render() { return div().child("probe")
     #[test]
     fn adopt_known_tab_is_a_split_beside_its_last_pane() {
         let mut model = adopt_model();
-        super::adopt_layout(&mut model, "t3", "s1", Some("one"), || "/work".into());
+        super::adopt_layout(&mut model, "t3", "s1", Some("one"), &Default::default(), || "/work".into());
         let tab = model.tab("one").unwrap();
         let panes = tab.root.panes();
         assert_eq!(panes.len(), 2);
@@ -9381,7 +9400,7 @@ export default class Probe extends View { render() { return div().child("probe")
         for (space, tab) in [("phone-9", Some("x")), ("phone-9", None), ("s1", Some("fork")), ("s1", None), ("s1", Some("one"))] {
             let mut model = adopt_model();
             let before = adopt_state(&model);
-            super::adopt_layout(&mut model, "t3", space, tab, || "/new".into());
+            super::adopt_layout(&mut model, "t3", space, tab, &Default::default(), || "/new".into());
             let after = adopt_state(&model);
             assert_eq!(after.0, before.0, "shown space for {space} {tab:?}");
             // A created space adds its own selected tab and focus; everything that existed is as it was.
@@ -9395,7 +9414,7 @@ export default class Probe extends View { render() { return div().child("probe")
     fn adopt_into_a_new_space_leaves_one_terminal_and_runs_no_on_new_space() {
         // adopt_layout is pure: it cannot spawn. The on_new_space line is read only in Win::new_space.
         let mut model = adopt_model();
-        super::adopt_layout(&mut model, "t3", "phone-2", None, || "/new".into());
+        super::adopt_layout(&mut model, "t3", "phone-2", None, &Default::default(), || "/new".into());
         let space = model.space("phone-2").unwrap();
         let terminals = space.tabs.iter().flat_map(|t| t.root.terminals()).collect::<Vec<_>>();
         assert_eq!(terminals.len(), 1);
@@ -9403,6 +9422,46 @@ export default class Probe extends View { render() { return div().child("probe")
         let source = include_str!("window.rs");
         let body = source.split("fn adopt(&mut self").nth(1).unwrap().split("/// Reads each terminal").next().unwrap();
         assert!(!body.contains("on_new_space") && !body.contains("new_space("), "adoption never reaches the on_new_space path");
+    }
+
+    #[test]
+    fn adopt_names_apply_where_a_space_or_tab_is_created_and_never_after() {
+        use super::AdoptNames;
+        let names = |space: &str, tab: &str| AdoptNames { space: Some(space).filter(|s| !s.is_empty()).map(Into::into), tab: Some(tab).filter(|s| !s.is_empty()).map(Into::into) };
+        let mut model = adopt_model();
+        super::adopt_layout(&mut model, "t3", "phone-1", Some("a"), &names("Phone work", "main"), || "/new".into());
+        let space = model.space("phone-1").unwrap();
+        assert_eq!((space.name.as_str(), space.tabs[0].name.as_str()), ("Phone work", "main"));
+        let doc = crate::mirror::Document::capture(&model, None);
+        assert!(serde_json::to_string(&doc).unwrap().contains("Phone work"));
+        // A later terminal of the same space never renames it, nor the existing tab it splits.
+        super::adopt_layout(&mut model, "t4", "phone-1", Some("a"), &names("Other", "other"), || "/new".into());
+        let space = model.space("phone-1").unwrap();
+        assert_eq!((space.name.as_str(), space.tabs[0].name.as_str()), ("Phone work", "main"));
+        assert_eq!(model.tab("a").unwrap().root.panes().len(), 2, "split");
+        // The user renamed it: still theirs.
+        model.space_mut("phone-1").unwrap().name = "Mine".into();
+        super::adopt_layout(&mut model, "t5", "phone-1", Some("b"), &names("Third", "fork ⑂"), || "/new".into());
+        let space = model.space("phone-1").unwrap();
+        assert_eq!(space.name, "Mine");
+        assert_eq!(space.tabs.iter().map(|t| t.name.as_str()).collect::<Vec<_>>(), ["main", "fork ⑂"]);
+        // An existing space's new tab takes only the tab name; a space name is ignored.
+        super::adopt_layout(&mut model, "t6", "s1", Some("f1"), &names("Ignored", "auth ⑂"), || "/work".into());
+        assert_eq!(model.space("s1").unwrap().name, "");
+        assert_eq!(model.tab("f1").unwrap().name, "auth ⑂");
+        // No names: unnamed, Herdr's names.
+        super::adopt_layout(&mut model, "t7", "phone-3", None, &AdoptNames::default(), || "/new".into());
+        assert_eq!(model.space("phone-3").unwrap().name, "");
+        assert_eq!(model.space("phone-3").unwrap().tabs[0].name, "");
+    }
+
+    #[test]
+    fn park_clears_every_adoption_label() {
+        let labels = super::park_labels();
+        for key in ["herdr.space", "herdr.tab", "herdr.space.name", "herdr.tab.name"] {
+            assert_eq!(labels[key], "", "{key}");
+        }
+        assert_eq!(labels.as_object().unwrap().len(), 4);
     }
 
     #[test]
