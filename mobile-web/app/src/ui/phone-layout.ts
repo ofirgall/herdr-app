@@ -1,19 +1,11 @@
-/**
- * The phone's own layout changes (design D7), as the screens reach them. One store per page, made
- * on first use over `localStorage`; tests swap it with `setPhoneLayout`.
- * TODO(phone-layout): move onto `Services` when the wiring task (5.2) puts the store there.
- */
-import { PhoneLayoutStore } from "../layout-overrides/store";
+/** The phone's own layout changes (design D7): the one store of the app, `services.store.layout`. */
+import type { PhoneLayoutStore } from "../layout-overrides/store";
 import { useSubscription } from "./hooks";
-
-let store: PhoneLayoutStore | undefined;
-
-export function phoneLayout(): PhoneLayoutStore { return (store ??= new PhoneLayoutStore()); }
-export function setPhoneLayout(next: PhoneLayoutStore | undefined): void { store = next; }
+import { useServices } from "./services";
 
 /** The store, re-rendering the caller when it changes. */
 export function usePhoneLayout(): PhoneLayoutStore {
-  const s = phoneLayout();
+  const s = useServices().store.layout;
   useSubscription(s);
   return s;
 }

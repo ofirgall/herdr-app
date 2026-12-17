@@ -1,26 +1,13 @@
 /** What the Space screen and the space, tab, group and machine sheets read: one machine's tree, found by id. */
-import type { PhoneLayoutStore } from "../../layout-overrides/store";
-import type { MachineSession, SessionState, SpaceInfo, TabInfo } from "../../core";
+import type { MachineSession, SpaceInfo, TabInfo } from "../../core";
+import { gitSource } from "../git";
 import { useSubscription } from "../hooks";
 import { usePhoneLayout } from "../phone-layout";
 import { useServices } from "../services";
-import { useTree, type SessionSource } from "../use-tree";
-import type { Folds, GroupNode, MachineNode, MoreNode, PendingNode, SpaceNode, Tree } from "../../model/tree-types";
+import { useTree } from "../use-tree";
+import type { GroupNode, MachineNode, MoreNode, PendingNode, SpaceNode, Tree } from "../../model/tree-types";
 
 type SN = SpaceNode | PendingNode;
-
-/** `state.meta` is keyed by machine (`""` = the core's own); the tree reads one space-meta value. */
-// TODO(tree): drop this when buildTree reads the per-machine record itself.
-const ownMeta = (m: unknown): unknown =>
-  m && typeof m === "object" && !("spaces" in m) && !("groups" in m) && "" in m ? (m as Record<string, unknown>)[""] : m;
-
-const adapted = new WeakMap<object, SessionSource["state"]>();
-export function sourceOf(session: MachineSession): SessionSource {
-  const state: SessionState = session.state;
-  let a = adapted.get(state);
-  if (!a) adapted.set(state, (a = { ...state, meta: ownMeta(state.meta) } as SessionSource["state"]));
-  return { config: session.config, state: a };
-}
 
 /** Where a space sits in the (phone-ordered) tree. */
 export interface Where {
@@ -84,18 +71,6 @@ export function groupsOfMachine(m: MachineNode | undefined): GroupNode[] {
   return [...shown, ...hidden];
 }
 
-/** The phone's folds of every scope of one stored machine, as one map. Keeps its identity while the folds do. */
-const foldCache = new Map<string, { parts: object[]; merged: Folds }>();
-export function foldsOf(store: PhoneLayoutStore, machineId: string): Folds {
-  const scopes = store.scopes().filter((s) => s === machineId || s.startsWith(`${machineId}>`)).sort();
-  const parts = scopes.map((s) => store.folds(s));
-  const hit = foldCache.get(machineId);
-  if (hit && hit.parts.length === parts.length && hit.parts.every((p, i) => p === parts[i])) return hit.merged;
-  const merged: Folds = Object.assign({}, ...parts);
-  foldCache.set(machineId, { parts, merged });
-  return merged;
-}
-
 export interface SpaceData {
   session: MachineSession | undefined;
   /** The layout's space, when the computer has adopted it. */
@@ -111,10 +86,10 @@ export function useSpaceData(machineId: string, spaceId: string): SpaceData {
   const { machines } = useServices();
   useSubscription(machines);
   const session = machines.get(machineId);
-  const sources = session ? [sourceOf(session)] : [];
-  const folds = foldsOf(usePhoneLayout(), machineId);
-  const rooted = useTree(sources, { root: spaceId }).rooted;
-  const tree = useTree(sources, { folds });
+  const sources = session ? [session] : [];
+  const layout = usePhoneLayout();
+  const rooted = useTree(sources, { root: spaceId, layout, git: gitSource.value }).rooted;
+  const tree = useTree(sources, { layout, git: gitSource.value });
   const where = locateSpace(tree, spaceId, machineId);
   const space = session?.state.layout.spaces.find((s) => s.id === spaceId);
   return { session, space, node: rooted, where, tree };
@@ -124,8 +99,8 @@ export function useTreeOf(machineId: string): { session: MachineSession | undefi
   const { machines } = useServices();
   useSubscription(machines);
   const session = machines.get(machineId);
-  const folds = foldsOf(usePhoneLayout(), machineId);
-  return { session, tree: useTree(session ? [sourceOf(session)] : [], { folds }) };
+  const layout = usePhoneLayout();
+  return { session, tree: useTree(session ? [session] : [], { layout, git: gitSource.value }) };
 }
 
 /** The tab with the order number the screens show (1-based). */

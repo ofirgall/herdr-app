@@ -3,6 +3,7 @@ import { OPEN_MESSAGE } from "../sw/handlers";
 import { MachineChip, Sheet, TabBar, Toasts } from "./components";
 import { closeSheet, sheets } from "./sheets";
 import { InfoButton } from "./info";
+import { RecordOpened } from "./opened";
 import { useRoute, useSubscription } from "./hooks";
 import { isTopLevel, navigate, type Route } from "./route";
 import { ServicesContext, useServices, type Services } from "./services";
@@ -32,6 +33,7 @@ export function App({ services, createView }: { services: Services; createView: 
       <HostKeyPrompt />
       <NotificationSync />
       <StartRefresh />
+      <RecordOpened />
     </ServicesContext.Provider>
   );
 }

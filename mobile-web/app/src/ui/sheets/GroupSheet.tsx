@@ -2,7 +2,7 @@ import { useState } from "preact/hooks";
 import { targetKey } from "../../core";
 import { isPhoneGroup, newPhoneGroupId } from "../../layout-overrides/types";
 import { Sheet } from "../components";
-import { phoneLayout, usePhoneLayout } from "../phone-layout";
+import { usePhoneLayout } from "../phone-layout";
 import { closeAllSheets, closeSheet, openSheet } from "../sheets";
 import { Pills } from "./parts";
 import { groupsOfMachine, locateGroup, useTreeOf } from "./space-data";

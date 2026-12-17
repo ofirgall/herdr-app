@@ -3,7 +3,7 @@ import { GROUP_ORDER, groupRows, targetKey, type AgentRow as InboxRow, type Mach
 import { MachineBanners } from "../components";
 import { AgentRow, viewOfInbox } from "../rows/AgentRow";
 import { agentNodes } from "../tree-locate";
-import { sourcesOf } from "../tree-sources";
+import { gitSource } from "../git";
 import { useTree } from "../use-tree";
 import { GROUP_LABEL } from "../format";
 import { useNow, useSubscription } from "../hooks";
@@ -43,7 +43,7 @@ export function AgentsScreen() {
   useSubscription(store);
   const now = useNow();
   const sessions = machines.list();
-  const tree = useTree(sourcesOf(sessions));
+  const tree = useTree(sessions, { git: gitSource.value });
   const nodes = useMemo(() => agentNodes(tree), [tree]);
   const all = machines.inbox();
   const chips = machineChips(sessions, all);

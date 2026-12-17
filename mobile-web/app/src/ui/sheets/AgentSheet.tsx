@@ -15,7 +15,7 @@ import { findPr, rowGlyphs } from "../../model/prs";
 import { Copyable, Icon, Sheet, StatusMark } from "../components";
 import { agentBranch } from "../git";
 import { useNow, useSubscription } from "../hooks";
-import { QUICK_REPLIES, quickReplyBytes } from "../keys";
+import { QUICK_REPLIES } from "../keys";
 import { hrefOf, navigate } from "../route";
 import { useServices } from "../services";
 import { closeAllSheets, closeSheet, openSheet } from "../sheets";
@@ -29,20 +29,14 @@ export interface AgentSheetIds {
   from?: "inbox" | "search" | "spaces" | "space" | "terminal";
 }
 
-const enc = new TextEncoder();
-
-/** Types `text` into a terminal through a short attach (the core has no input call without one). */
+/**
+ * Types `text` into a terminal and submits it (`terminal.send`: pasted, then Enter). The agent being
+ * answered is waiting on the person, so it is sent even though the program is blocked.
+ */
 export async function sendInput(session: MachineSession, address: string, text: string): Promise<void> {
   const core = session.connectedCore;
   if (!core) throw new Error("not connected");
-  const rec = session.state.terminals.find((t) => t.address === address);
-  let channel: number | undefined;
-  const attached = await core.attach(address, { cols: rec?.cols || 80, rows: rec?.rows || 24 }, (item) => {
-    if (item.kind === "data" && channel !== undefined) core.credit(channel, item.bytes.length);
-  });
-  channel = attached.channel;
-  core.input(channel, enc.encode(text));
-  core.detach(channel);
+  await core.call("terminal.send", { terminal: address, text, force: true });
 }
 
 const home = (p: string) => p.replace(/^\/(?:home|Users)\/[^/]+/, "~");
@@ -120,7 +114,7 @@ export function AgentSheet({ machineId, address, from }: AgentSheetIds) {
     );
   }
 
-  const reply = (text: string) => act(async () => { await sendInput(session, address, quickReplyBytes(text)); });
+  const reply = (text: string) => act(async () => { await sendInput(session, address, text); });
   return (
     <Sheet label="Agent" onClose={closeSheet}>
       <h2 class="as-title">{row ? <StatusMark group={row.group} seed={address} /> : <StatusMark group="plain" />}<span>{name}</span></h2>

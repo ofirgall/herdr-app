@@ -6,7 +6,7 @@ export const GENERATION = 1;
 /** What the app calls on the core: a core without one of them can't run it. */
 export const USES: readonly string[] = [
   "terminal.run", "terminal.list", "terminal.kill", "terminal.label", "terminal.attach",
-  "terminal.keep", "doc.get", "doc.set", "events.subscribe",
+  "terminal.keep", "terminal.send", "doc.get", "doc.set", "events.subscribe",
 ];
 
 export const HELLO_LINE = '{"jsonrpc":"2.0","id":0,"method":"hello","params":{"framed":true}}\n';

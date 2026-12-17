@@ -116,7 +116,7 @@ function TabBlock({ session, machineId, spaceId, tab, number, machine, blocked }
 
 function TerminalRow({ session, machineId, address, hidden }: { session: MachineSession; machineId: string; address: string; hidden?: boolean }) {
   const row = session.state.rows.find((r) => r.address === address);
-  const lp = longPress(() => openAgentSheet({ machineId, address }));
+  const lp = longPress(() => openAgentSheet({ machineId, address, from: "space" }));
   return (
     <a class={`term-row ${hidden ? "sp-dim" : ""}`} href={terminalHref(machineId, address)} {...lp}
       onClick={(e) => { if (lp.consumed()) e.preventDefault(); }}>

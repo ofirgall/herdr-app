@@ -4,9 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SpaceScreen } from "../../src/ui/screens/Space";
 import { sheets, closeAllSheets } from "../../src/ui/sheets";
 import { PhoneLayoutStore } from "../../src/layout-overrides/store";
-import { setPhoneLayout } from "../../src/ui/phone-layout";
 import { $, $$, click, mount } from "./render";
-import { config, makeServices, MemoryStorage, until, type MachineScript } from "./setup";
+import { config, makeServices, until, type MachineScript } from "./setup";
 import { TOKEN } from "../host/fake-host";
 import { pushEnv, type PushEnvOptions } from "../host/fake-push";
 
@@ -14,14 +13,11 @@ let cleanup: (() => unknown)[] = [];
 let consoleSpies: ReturnType<typeof vi.spyOn>[] = [];
 let store: PhoneLayoutStore;
 beforeEach(() => {
-  store = new PhoneLayoutStore(new MemoryStorage());
-  setPhoneLayout(store);
   consoleSpies = (["log", "info", "warn", "error", "debug"] as const).map((k) => vi.spyOn(console, k));
 });
 afterEach(async () => {
   for (const f of cleanup.splice(0)) await f();
   closeAllSheets();
-  setPhoneLayout(undefined);
   for (const s of consoleSpies) {
     for (const call of s.mock.calls) expect(JSON.stringify(call.map(String))).not.toContain(TOKEN);
     s.mockRestore();
@@ -59,6 +55,7 @@ async function env(o: { push?: PushEnvOptions; configs?: any[]; machines?: Recor
   const pe = pushEnv({ paired: true, ios: false, ...o.push });
   const machines = o.machines ?? { "host:studio": studioScript(o.doc ?? (() => studioDoc())) };
   const s = makeServices(machines, { configs: o.configs ?? [studioCfg], extra: pe.extra });
+  store = s.store.layout;
   cleanup.push(() => s.services.machines.dispose());
   await until(() => s.services.machines.list().every((x) => x.state.status.kind === "connected"), "connected");
   return { ...pe, ...s };

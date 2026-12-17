@@ -1,7 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it } from "vitest";
 import { act } from "preact/test-utils";
-import { DATA } from "../../src/core/frames";
 import { gitSource } from "../../src/ui/git";
 import { closeAllSheets, sheets } from "../../src/ui/sheets";
 import { openAgentSheet, recordFields } from "../../src/ui/sheets/AgentSheet";
@@ -12,7 +11,6 @@ let cleanup: (() => unknown)[] = [];
 afterEach(async () => { for (const f of cleanup.splice(0)) await f(); closeAllSheets(); gitSource.value = undefined; });
 
 function Host() { const st = sheets.value; return st.length ? <>{st[st.length - 1]}</> : null; }
-const dec = new TextDecoder();
 
 async function open(state: string, extra: Record<string, unknown> = {}, from?: "inbox") {
   const env = makeServices({
@@ -23,7 +21,7 @@ async function open(state: string, extra: Record<string, unknown> = {}, from?: "
       ],
       setup: (peer) => {
         peer.on("doc.get", (p) => ((p as any).name === "herdr-app" ? { value: layoutDoc, version: 1 } : { value: null, version: 0 }));
-        peer.on("terminal.attach", () => ({ channel: 7, terminal: {}, automatic_input: true }));
+        peer.on("terminal.send", () => ({}));
         peer.on("terminal.kill", () => ({}));
       },
     },
@@ -65,8 +63,9 @@ describe("agent sheet (reduced)", () => {
     const { root, peer } = await open("blocked");
     expect($$(root, ".as-actions button").map((b) => b.textContent?.trim())).toEqual(["Open", "y", "n", "continue", "Pin", "More"]);
     await click(byText(root, "button", "y"));
-    await until(() => peer.sent(7, DATA).length > 0, "input");
-    expect(peer.sent(7, DATA).map((f) => dec.decode(f.payload))).toEqual(["y\r"]);
+    await until(() => peer.calls.some((c) => c.method === "terminal.send"), "input");
+    expect(peer.calls.filter((c) => c.method === "terminal.send").map((c) => c.params)).toEqual([{ terminal: "t1", text: "y", force: true }]);
+    expect(peer.calls.some((c) => c.method === "terminal.attach")).toBe(false);
     await until(() => !$(root, ".sheet"), "sheet closed");
   });
 

@@ -12,7 +12,8 @@ import { useServices } from "../services";
 import { closeSheet, openSheet } from "../sheets";
 import { openMachineSheet } from "../sheets/MachineSheet";
 import { flashTarget, locateAgent } from "../tree-locate";
-import { sourcesOf } from "../tree-sources";
+import { gitSource } from "../git";
+import { openResetSheet } from "../sheets/ResetSheet";
 import { useTree } from "../use-tree";
 
 export const FOLDS_PREF = "spaces.folds";
@@ -74,11 +75,12 @@ export function SpacesScreen({ root, focus }: SpacesScreenProps = {}) {
   const openRaw = store.getPref(LINES_OPEN_PREF);
   const linesOpen = useMemo(() => parse(openRaw), [openRaw]);
   const showAll = store.getPref(LINES_ALL_PREF) === "1";
-  const sources = sourcesOf(sessions);
+  const sources = sessions;
   const rootId = root?.spaceId;
-  const tree = useTree(sources, { folds, ...(rootId ? { root: rootId } : {}) });
+  const git = gitSource.value;
+  const tree = useTree(sources, { layout: store.layout, git, folds, ...(rootId ? { root: rootId } : {}) });
   // The same tree with nothing folded, only while an agent is to be shown.
-  const full = useTree(focus ? sources : [], rootId ? { root: rootId } : {});
+  const full = useTree(focus ? sources : [], { layout: store.layout, git, ...(rootId ? { root: rootId } : {}) });
   const holder = useRef<HTMLDivElement>(null);
   const [flash, setFlash] = useState<{ agent?: string; key?: string }>({});
   const [openDown, setOpenDown] = useState<Record<string, boolean>>({});
@@ -131,7 +133,7 @@ export function SpacesScreen({ root, focus }: SpacesScreenProps = {}) {
     ...(flash.key ? { flashKey: flash.key } : {}),
   };
 
-  const menu = () => openSheet(<SpacesMenu keys={foldable(tree)} />);
+  const menu = () => openSheet(<SpacesMenu keys={foldable(tree)} changes={tree.phoneChanges} />);
   const s = tree.summary;
   const subtitle = (
     <div class="subtitle">
@@ -166,6 +168,9 @@ export function SpacesScreen({ root, focus }: SpacesScreenProps = {}) {
           <h1 class="screen-title">Spaces</h1>
           <div class="sub-row">
             {subtitle}
+            {tree.phoneChanges > 0 ? (
+              <button class="phone-pill" data-testid="phone-layout-pill" onClick={openResetSheet}>Phone layout · <b>Reset</b></button>
+            ) : null}
             <button class="menu-btn" aria-label="Spaces menu" onClick={menu}>{Icon.more()}</button>
           </div>
         </div>
@@ -176,10 +181,18 @@ export function SpacesScreen({ root, focus }: SpacesScreenProps = {}) {
       {root ? (
         rooted ? <SpaceCard node={rooted} ctx={ctx} /> : <div class="empty"><div class="big">This space is gone</div><button class="btn" onClick={() => history.back()}>Back</button></div>
       ) : (
-        tree.machines.map((m) => (
+        <>
+          {tree.pinned?.length ? (
+            <section class="pinned-sec" aria-label="Pinned on this phone" data-testid="pinned-section">
+              <div class="sec-title">{Icon.pin(true)}Pinned on this phone</div>
+              {tree.pinned.map((n) => <SpaceCard key={n.key} node={n} ctx={ctx} />)}
+            </section>
+          ) : null}
+          {tree.machines.map((m) => (
           <MachineSection key={m.key} m={m} ctx={ctx} seen={seen.current} now={now}
             open={!!openDown[m.key]} onOpen={() => setOpenDown({ ...openDown, [m.key]: !openDown[m.key] })} />
-        ))
+          ))}
+        </>
       )}
     </div>
   );
@@ -224,31 +237,31 @@ function MachineSection({ m, ctx, seen, now, open, onOpen }: { m: MachineNode; c
               <div>No spaces on this machine yet</div>
               <button class="btn" disabled={!writable} onClick={() => navigate({ name: "new-space" })}>New space there</button>
             </div>
-          ) : m.children.map((c) => <MachineChild key={c.key} node={c} machineId={m.machineId} ctx={ctx} />)}
+          ) : m.children.map((c) => <MachineChild key={c.key} node={c} machineId={m.machineId} on={m.machine} ctx={ctx} />)}
         </div>
       ) : null}
     </section>
   );
 }
 
-function MachineChild({ node, machineId, ctx }: { node: TreeNode; machineId: string; ctx: TreeCtx }) {
+function MachineChild({ node, machineId, on, ctx }: { node: TreeNode; machineId: string; on?: string | null; ctx: TreeCtx }) {
   switch (node.kind) {
     case "group":
       return (
         <div class="group" data-key={node.key}>
           <GroupHeader node={node} machineId={machineId} ctx={ctx} />
-          {node.folded ? null : node.children.map((c) => <MachineChild key={c.key} node={c} machineId={machineId} ctx={ctx} />)}
+          {node.folded ? null : node.children.map((c) => <MachineChild key={c.key} node={c} machineId={machineId} on={on} ctx={ctx} />)}
         </div>
       );
     case "space":
     case "pending": return <SpaceCard node={node} ctx={ctx} />;
-    case "more": return <MoreRow node={node} machineId={machineId} />;
+    case "more": return <MoreRow node={node} machineId={machineId} on={on} />;
     default: return null;
   }
 }
 
-/** The Spaces `⋯` menu. Arranging and resetting the phone's layout come with the layout task. */
-function SpacesMenu({ keys }: { keys: string[] }) {
+/** The Spaces `⋯` menu. */
+function SpacesMenu({ keys, changes }: { keys: string[]; changes: number }) {
   const { store } = useServices();
   useSubscription(store);
   const all = store.getPref(LINES_ALL_PREF) === "1";
@@ -256,6 +269,7 @@ function SpacesMenu({ keys }: { keys: string[] }) {
   return (
     <Sheet label="Spaces menu" onClose={closeSheet}>
       <button class="menu-item" onClick={done(() => navigate({ name: "arrange" }))}>Arrange</button>
+      <button class="menu-item" onClick={() => { closeSheet(); openResetSheet(); }}>Reset to PC layout{changes ? ` · ${changes}` : ""}</button>
       <button class="menu-item" onClick={done(() => store.setPref(FOLDS_PREF, JSON.stringify(Object.fromEntries(keys.map((k) => [k, true])))))}>Fold all</button>
       <button class="menu-item" onClick={done(() => store.setPref(FOLDS_PREF, undefined))}>Unfold all</button>
       <button class="menu-item" role="switch" aria-checked={all} onClick={done(() => store.setPref(LINES_ALL_PREF, all ? undefined : "1"))}>

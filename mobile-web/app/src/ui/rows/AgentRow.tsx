@@ -11,7 +11,7 @@ import { Icon, StatusMark } from "../components";
 import { ago } from "../format";
 import { longPress } from "../hooks";
 import { navigate, terminalHref } from "../route";
-import { openAgentSheet } from "../sheets/AgentSheet";
+import { openAgentSheet, type AgentSheetIds } from "../sheets/AgentSheet";
 import { activity, activityKey, running, visibleLines, type ActivityLine } from "./activity";
 import { LinkTokens, PrTokens, stop } from "./Tokens";
 
@@ -93,7 +93,7 @@ function Lines({ lines, now, view }: { lines: ActivityLine[]; now: number; view:
         );
       })}
       {rest > 0 ? (
-        <button class="amore" onClick={() => openAgentSheet({ machineId: view.machineId, address: view.address })}>+{rest} more</button>
+        <button class="amore" onClick={() => openAgentSheet({ machineId: view.machineId, address: view.address, from: "spaces" })}>+{rest} more</button>
       ) : null}
     </div>
   );
@@ -109,10 +109,14 @@ export interface AgentRowProps {
   onToggleLines?: () => void;
   /** Flash once ("Show in Spaces"). */
   flash?: boolean;
+  /** Where the agent sheet says it was opened from; the variant names it when absent. */
+  from?: AgentSheetIds["from"];
 }
 
-export function AgentRow({ view, now, variant, open = false, onToggleLines, flash }: AgentRowProps) {
-  const press = longPress(() => openAgentSheet({ machineId: view.machineId, address: view.address }));
+export function AgentRow({ view, now, variant, open = false, onToggleLines, flash, from }: AgentRowProps) {
+  const origin = from ?? (variant === "inbox" ? "inbox" : "spaces");
+  const sheet = () => openAgentSheet({ machineId: view.machineId, address: view.address, from: origin });
+  const press = longPress(sheet);
   const all = activity.value.get(activityKey(view.machineId, view.address));
   const lines = visibleLines(all, now);
   const subs = view.subagents ?? running(lines, "subagent");
@@ -171,7 +175,7 @@ export function AgentRow({ view, now, variant, open = false, onToggleLines, flas
           {chip("shell", shells)}
         </div>
         <button class="more" aria-label={`Actions for ${view.name}`} onPointerDown={stop}
-          onClick={(e) => { e.stopPropagation(); openAgentSheet({ machineId: view.machineId, address: view.address }); }}>
+          onClick={(e) => { e.stopPropagation(); sheet(); }}>
           {Icon.more()}
         </button>
       </div>

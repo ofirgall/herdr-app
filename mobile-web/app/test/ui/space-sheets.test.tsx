@@ -3,7 +3,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { UnreachableError } from "../../src/core";
 import { PhoneLayoutStore } from "../../src/layout-overrides/store";
-import { setPhoneLayout } from "../../src/ui/phone-layout";
 import { closeAllSheets, sheets } from "../../src/ui/sheets";
 import { openSpaceSheet } from "../../src/ui/sheets/SpaceSheet";
 import { openTabSheet } from "../../src/ui/sheets/TabSheet";
@@ -11,12 +10,12 @@ import { openGroupSheet } from "../../src/ui/sheets/GroupSheet";
 import { openMachineSheet } from "../../src/ui/sheets/MachineSheet";
 import { act } from "preact/test-utils";
 import { $, $$, byText, click, mount, typeInto } from "./render";
-import { config, makeServices, MemoryStorage, until, type MachineScript } from "./setup";
+import { config, makeServices, until, type MachineScript } from "./setup";
 
 let cleanup: (() => unknown)[] = [];
 let store: PhoneLayoutStore;
-beforeEach(() => { store = new PhoneLayoutStore(new MemoryStorage()); setPhoneLayout(store); location.hash = "#/"; });
-afterEach(async () => { for (const f of cleanup.splice(0)) await f(); closeAllSheets(); setPhoneLayout(undefined); });
+beforeEach(() => { location.hash = "#/"; });
+afterEach(async () => { for (const f of cleanup.splice(0)) await f(); closeAllSheets(); });
 
 const term = (id: string, terminal: string) => ({ id, type: "block", content: { terminal } });
 const tab = (id: string, name: string, ...children: unknown[]) => ({ id, name, root: { id: `r-${id}`, type: "row", children } });
@@ -59,6 +58,7 @@ function Stack() { return <>{sheets.value.at(-1)}</>; }
 
 async function env(machines: Record<string, MachineScript> = { vps: script() }, configs = [config("vps", { name: "mbp", source: "host", hostComputer: "mbp" })]) {
   const s = makeServices(machines, { configs });
+  store = s.store.layout;
   cleanup.push(() => s.services.machines.dispose());
   await until(() => s.services.machines.list().every((x) => x.state.status.kind === "connected"), "connected");
   const m = await mount(s.services, <Stack />);

@@ -6,7 +6,7 @@ import type { AgentNode } from "../../model/tree-types";
 import { Copyable, Icon, Sheet, StatusMark } from "../components";
 import { ago } from "../format";
 import { useNow } from "../hooks";
-import { phoneLayout, usePhoneLayout } from "../phone-layout";
+import { usePhoneLayout } from "../phone-layout";
 import { hrefOf, navigate, terminalHref, webHref } from "../route";
 import { closeAllSheets, closeSheet, openSheet } from "../sheets";
 import { toast } from "../toasts";
@@ -146,9 +146,8 @@ export function MoveToGroupSheet({ machineId, spaceId }: SpaceSheetIds) {
   const pick = (id: string | null, name: string) => { layout.add(scope, { kind: "setGroup", space: root.id, group: id }); done(name); };
   const make = (name: string) => {
     const id = newPhoneGroupId();
-    const store = phoneLayout();
-    store.add(scope, { kind: "newGroup", id, name, after: groups.filter((g) => !g.minimized).at(-1)?.id ?? null });
-    store.add(scope, { kind: "setGroup", space: root.id, group: id });
+    layout.add(scope, { kind: "newGroup", id, name, after: groups.filter((g) => !g.minimized).at(-1)?.id ?? null });
+    layout.add(scope, { kind: "setGroup", space: root.id, group: id });
     done(name);
   };
   return (

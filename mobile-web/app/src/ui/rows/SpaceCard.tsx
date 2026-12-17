@@ -1,7 +1,9 @@
 /** The Spaces tree's space card and the rows inside it (ux-spec 3.1, 3.2, 3.5, 3.7). */
 import type { AgentNode, DeeperNode, GroupNode, MoreNode, PendingNode, ReviewNode, SpaceChild, SpaceNode } from "../../model/tree-types";
+import { targetKey } from "../../core";
 import { Icon, Sheet } from "../components";
 import { longPress } from "../hooks";
+import { usePhoneLayout } from "../phone-layout";
 import { navigate, terminalHref } from "../route";
 import { closeSheet, openSheet } from "../sheets";
 import { openGroupSheet } from "../sheets/GroupSheet";
@@ -49,8 +51,13 @@ function DeeperRow({ node, machineId }: { node: DeeperNode; machineId: string })
   );
 }
 
-/** What the "+N more" sheet lists: each minimized space or group, with Restore (the phone's layout comes later). */
-function MinimizedSheet({ node, machineId }: { node: MoreNode; machineId: string }) {
+/** What the "+N more" sheet lists: each minimized space or group, with Restore (on this phone). */
+function MinimizedSheet({ node, machineId, on }: { node: MoreNode; machineId: string; on?: string | null }) {
+  const layout = usePhoneLayout();
+  const restore = (it: MoreNode["items"][number]) => {
+    const scope = it.kind === "group" ? targetKey(machineId, on) : targetKey(it.machineId, it.machine);
+    layout.add(scope, { kind: "restore", target: it.kind === "group" ? it.id ?? "" : it.id, of: it.kind === "group" ? "group" : "space" });
+  };
   return (
     <Sheet label="Minimized" onClose={closeSheet}>
       <h2>Minimized · {node.items.length}</h2>
@@ -61,7 +68,7 @@ function MinimizedSheet({ node, machineId }: { node: MoreNode; machineId: string
             onPointerDown={press.onPointerDown} onPointerUp={press.onPointerUp} onPointerLeave={press.onPointerLeave} onPointerCancel={press.onPointerCancel} onContextMenu={press.onContextMenu}>
             <span class="mname">{it.name}</span>
             <StatusCounts counts={it.summary.counts} />
-            <button class="btn" disabled title="Restore comes with the phone layout">Restore</button>
+            <button class="btn" onClick={() => restore(it)}>Restore</button>
           </div>
         );
       })}
@@ -69,11 +76,11 @@ function MinimizedSheet({ node, machineId }: { node: MoreNode; machineId: string
   );
 }
 
-export function MoreRow({ node, machineId }: { node: MoreNode; machineId: string }) {
+export function MoreRow({ node, machineId, on }: { node: MoreNode; machineId: string; on?: string | null }) {
   const n = node.items.length;
   return (
-    <button class="more-row" data-key={node.key} onClick={() => openSheet(<MinimizedSheet node={node} machineId={machineId} />)}>
-      <span class="mtext">+{n} more {node.what === "groups" ? (n === 1 ? "group" : "groups") : (n === 1 ? "space" : "spaces")}</span>
+    <button class="more-row" data-key={node.key} onClick={() => openSheet(<MinimizedSheet node={node} machineId={machineId} on={on} />)}>
+      <span class="mtext">+{n} more {node.what === "groups" ? (n === 1 ? "group" : "groups") : (n === 1 ? "space" : "spaces")}{node.phone ? <span class="phone-mark" title="Hidden on this phone" aria-label="hidden on this phone">{Icon.phone()}</span> : null}</span>
       <StatusCounts counts={node.summary.counts} />
     </button>
   );
@@ -120,7 +127,7 @@ export function SpaceCard({ node, ctx }: { node: SpaceNode | PendingNode; ctx: T
     if (c.kind === "review") return <ReviewRow key={c.key} node={c} />;
     const id = `${c.machineId}/${c.address}`;
     return (
-      <AgentRow key={c.key} view={viewOfNode(c)} now={ctx.now} variant="tree" open={ctx.linesOpen(c.key)} onToggleLines={() => ctx.toggleLines(c.key)} flash={ctx.flash === id} />
+      <AgentRow key={c.key} from="spaces" view={viewOfNode(c)} now={ctx.now} variant="tree" open={ctx.linesOpen(c.key)} onToggleLines={() => ctx.toggleLines(c.key)} flash={ctx.flash === id} />
     );
   };
   return (
@@ -156,6 +163,7 @@ export function GroupHeader({ node, machineId, ctx }: { node: GroupNode; machine
       onPointerDown={press.onPointerDown} onPointerUp={press.onPointerUp} onPointerLeave={press.onPointerLeave} onPointerCancel={press.onPointerCancel} onContextMenu={press.onContextMenu}>
       {node.ungrouped ? null : <span class={`gchev ${node.folded ? "" : "open"}`}>{Icon.chevron()}</span>}
       <span class="gname">{node.name}</span>
+      {node.phone ? <span class="phone-mark" title="A group on this phone only" aria-label="phone only">{Icon.phone()}</span> : null}
       {node.empty ? <span class="gnote">empty</span> : null}
       {node.folded ? <span class="gnote">{plural(node.summary.spaces, "space", "spaces")}</span> : null}
       <span class="grow" />

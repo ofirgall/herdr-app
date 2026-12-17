@@ -378,6 +378,10 @@ class Conn implements Transport {
         t.labels = { ...t.labels, ...p.labels };
         return [{}, () => core.event("labels", t.address, { labels: t.labels, record: core.record(t) })];
       }
+      case "terminal.send": {
+        if (!core.find(p.terminal)) throw new RpcFailure({ message: `no terminal ${p.terminal}`, data: { kind: "not_found" } });
+        return [{}];
+      }
       case "terminal.list": return [{ terminals: core.listed() }];
       default:
         throw new RpcFailure({ message: `unknown method ${method}`, data: { kind: "unknown_method" } });
