@@ -4,6 +4,7 @@ import type { Host, HostModule } from "../host.ts";
 import { DEFAULT_AWAY_MS, DEFAULT_GRACE_MS, VapidKeys, validSubject } from "./keys.ts";
 import { idleReader } from "./idle.ts";
 import { CommandWatcher } from "./commands.ts";
+import { registerJobNotifier } from "./jobs.ts";
 import { Notifier } from "./notifier.ts";
 import { addPushRoutes } from "./routes.ts";
 import { Sender, endpointTail, shortAgent, type PushPayload, type SendResult } from "./send.ts";
@@ -77,6 +78,7 @@ export const pushModule: HostModule = (host: Host) => {
   const s = keys.pushSettings() as Record<string, any>;
   const commands = s["data.pushes"] === false || s.data?.pushes === false ? null : new CommandWatcher({ core: host.core, notifier, state: host.state, machineName: () => thisMachineName(), log: host.log });
 
+  if (commands) registerJobNotifier(host, notifier); // ez job pushes (push/jobs.ts), off with `data.pushes: false`
   host.onStopping(() => { notifier.stop(); commands?.stop(); });
   notifier.start();
   commands?.start();

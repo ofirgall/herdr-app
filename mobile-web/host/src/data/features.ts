@@ -16,6 +16,10 @@ import { prPollerFeature } from "./pr-poller.ts";
 import { agentFeature } from "./actions/agent.ts";
 import { forkFeature } from "./actions/fork.ts";
 import { watchFeature } from "./notify-watch.ts";
+import { createsFeature } from "./actions/creates.ts";
+import { newSpaceFeature } from "./actions/new-space.ts";
+import { resumeFeature } from "./actions/resume.ts";
+import { jobPushFeature } from "../push/jobs.ts";
 import type { Host } from "../host.ts";
 import type { ApiHandler } from "../router.ts";
 import type { Activation } from "./activation.ts";
@@ -47,11 +51,15 @@ export const features: DataFeature[] = [
   gitFeature,
   ezFeature,
   ezJobsFeature,
+  createsFeature,
+  jobPushFeature,
   newSpaceOptionsFeature,
   worktreesFeature,
   chatsFeature,
   prPollerFeature,
+  newSpaceFeature,
   agentFeature,
   forkFeature,
+  resumeFeature,
   watchFeature,
 ];

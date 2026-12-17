@@ -131,3 +131,56 @@ describe("GET /api/new-space/options", () => {
     expect((await h.get("/api/new-space/options?machine=nope")).status).toBe(404);
   });
 });
+
+describe("GET /api/new-space/options: recent folders", () => {
+  const view = { recent: [{ name: "web", folder: "/w/web" }, { name: "app", folder: "/w/app" }, { name: "bad", folder: "relative" }] };
+
+  it("this computer: the desktop's view.json recent spaces become cards (open ones and repos keep their own)", async () => {
+    const h = await host({
+      files: { "view.json": view },
+      table: { "ez --no-color repo list --json --sort lru": REPOS },
+      machine: { ...emptyMachine(), spaces: [{ id: "s1", name: "a", folder: "/w/app", tabs: [] }] },
+    });
+    const { json } = await h.get("/api/new-space/options");
+    expect(json.cards.map((c: any) => c.path)).toEqual(["/w/app", "/w/web"]);
+    expect(json.cards[0]).toMatchObject({ repo: "r1", tags: ["open"] });
+    expect(json.cards[1]).toMatchObject({ name: "web", repo: null });
+    expect(json.cards[1].tags).not.toContain("open");
+  });
+
+  it("a missing, unreadable or odd view.json is tolerated", async () => {
+    for (const files of [{}, { "view.json": { recent: "nope" } }, { "view.json": [] }]) {
+      const h = await host({ files, machine: { ...emptyMachine(), spaces: [{ id: "s1", name: "a", folder: "/w/app", tabs: [] }] } });
+      const r = await h.get("/api/new-space/options");
+      expect(r.status).toBe(200);
+      expect(r.json.cards.map((c: any) => c.path).slice(0, 1)).toEqual(["/w/app"]);
+      expect(r.json.cards.map((c: any) => c.path)).not.toContain("/w/web");
+    }
+    const dir = appHome();
+    writeFileSync(join(dir, "view.json"), "{ not json");
+    const h = await dataHost({ runner: runnerWith(["claude"]), features: [(ctx) => newSpaceOptionsFeature(ctx, { appHome: dir })], env: { HOME: "/home/me" } });
+    expect((await h.get("/api/new-space/options")).status).toBe(200);
+  });
+
+  it("a remote machine: its view.json is read with file.read {on} from that machine's home", async () => {
+    const h = await host({
+      machine: { ...emptyMachine(), remotes: [{ name: "devbox", state: "connected", installed: [], spaces: [{ id: "s9", name: "r", folder: "/home/dev/proj", tabs: [] }] }] },
+      scripts: {
+        "machine.exec": ({ argv }: { argv: string[] }) => (argv.join(" ").includes("herdr-check-complete") ? found("codex") : "/home/dev\n/home/dev/.local/state\n"),
+        "file.read": ({ path }: { path: string }) => { if (path === "/home/dev/.config/herdr-app/view.json") return JSON.stringify({ recent: [{ name: "old", folder: "/home/dev/old" }] }); throw new Error("no such file"); },
+      },
+    });
+    const { json } = await h.get("/api/new-space/options?machine=devbox");
+    expect(json.cards.map((c: any) => c.path)).toEqual(["/home/dev/proj", "/home/dev/old", "/home/dev"]); // home last: ez listed nothing
+    expect(h.core.callsOf("file.read")).toEqual([{ path: "/home/dev/.config/herdr-app/view.json", on: "devbox" }]);
+    expect(h.runner.calls!.some((c) => c.includes("view.json"))).toBe(false);
+  });
+
+  it("a remote machine without a view.json: open spaces only", async () => {
+    const h = await host({
+      machine: { ...emptyMachine(), remotes: [{ name: "devbox", state: "connected", installed: [], spaces: [{ id: "s9", name: "r", folder: "/home/dev/proj", tabs: [] }] }] },
+      scripts: { "machine.exec": ({ argv }: { argv: string[] }) => (argv.join(" ").includes("herdr-check-complete") ? found("codex") : "/home/dev\n/home/dev/.local/state\n"), "file.read": () => { throw new Error("no such file"); } },
+    });
+    expect((await h.get("/api/new-space/options?machine=devbox")).json.cards.map((c: any) => c.path)).toEqual(["/home/dev/proj", "/home/dev"]);
+  });
+});

@@ -4,8 +4,8 @@
  * What the desktop's New space dialog shows for that machine:
  *  - `tiles`: the shared `tiles()`: the `on_new_space` default from the desktop's settings.json (this computer
  *    only), Terminal, and the other installed agents; each says whether it `takesTask` (a first message);
- *  - `cards`: the shared `mergeProjects` over ez's repos (this computer, ez usable) and the folders of that
- *    machine's open spaces; for a remote machine open spaces only, and `ez: false`;
+ *  - `cards`: the shared `mergeProjects` over ez's repos (this computer, ez usable), the folders of that
+ *    machine's open spaces and its recent spaces (the desktop's view.json); for a remote machine no ez repos, and `ez: false`;
  *  - `suggestedBranch`: `wip-<MMDD>`.
  * Which agents are installed is asked of the machine's own shell (as the desktop does), cached 60 s per machine;
  * the program table is the app's shipped one (`AGENTS`), with the person's programs.json entries that have a `run`
@@ -91,6 +91,25 @@ export function newSpaceOptionsFeature(ctx: DataContext, o: NewSpaceOptions = {}
     return found;
   }
 
+  /**
+   * Recently closed spaces' folders from the desktop's `view.json` (`recent: [{name, folder}]`, most recent first):
+   * this computer's from `<app home>/view.json`, a remote machine's from `<its home>/.config/herdr-app/view.json`
+   * through `file.read {on}`. A missing or unreadable file means none.
+   */
+  async function recentFolders(machine: string | undefined, home: string): Promise<string[]> {
+    let text: string | null = null;
+    try {
+      if (machine) text = home ? await ctx.exec.readRemoteFile(machine, `${home.replace(/\/+$/, "")}/.config/herdr-app/view.json`) : null;
+      else text = readFileSync(join(appHome, "view.json"), "utf8");
+    } catch { return []; }
+    if (!text) return [];
+    try {
+      const recent = JSON.parse(text)?.recent;
+      if (!Array.isArray(recent)) return [];
+      return recent.map((r: any) => (typeof r?.folder === "string" ? r.folder : "")).filter((f: string) => f.startsWith("/"));
+    } catch { return []; }
+  }
+
   ctx.addRoute("GET", "/api/new-space/options", async (req) => {
     const machine = await ctx.exec.resolve(req.query.get("machine"));
     const list = table();
@@ -120,7 +139,8 @@ export function newSpaceOptionsFeature(ctx: DataContext, o: NewSpaceOptions = {}
         if (!(e instanceof EzUnavailable)) throw e;
       }
     }
-    const cards = newSpace.mergeProjects({ spaces, repos: [...repos], home });
+    const recent = await recentFolders(machine, home);
+    const cards = newSpace.mergeProjects({ spaces, recent, repos: [...repos], home });
     return { tiles, cards, suggestedBranch: newSpace.suggestBranch(new Date(now()), []), ez: ezOk };
   });
 }
