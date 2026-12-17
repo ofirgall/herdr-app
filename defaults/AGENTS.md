@@ -1456,10 +1456,33 @@ The logic that mods, the phone app and its host share (groups, nesting, PRs,
 links, fork lineage, ez and fr parsing, detection) is the package
 `@herdr/agent-model` in `shared/agent-model/` of the herdr-app repository; mods
 carry a vendored copy in `<mod>/agent-model/`. The data it reads is documented in
-`docs/documents.md` (the `herdr.space-meta` and `herdr.pull-requests` documents,
-and the fork and session state files) and `docs/labels.md` (terminal labels:
+`docs/documents.md` (the `herdr.space-meta`, `herdr.pull-requests` and
+`herdr.conversations` documents, and the fork and session state files) and `docs/labels.md` (terminal labels:
 `herdr.seen`, `herdr.pinned`, `herdr.link.<token>`, `herdr.watch`, `herdr.fresh`,
 adoption labels, and the labels agents' hooks write) of the same repository.
+
+### Conversations (Chats)
+
+A conversation is a session on a machine, keyed `<agent>:<session id>`: a running
+agent joined by its terminal's `session` field (`terminals()`, `hc get`), or a
+closed session from fr (last 14 days, 10 per group, then "Show more"). Agents with
+no `session` are listed by terminal, can't be pinned, grouped or nested, and leave
+the list when they close. `conversations.js` `build()` in agent-model makes the one
+list that the desktop's Chats mode and the phone's Chats tab only draw: a Pinned
+card, a card per repo (worktrees share their repo's), your groups, then Archived,
+per machine; a machine that is away stays greyed from its last list. Running chats
+are numbered 1-10 in that order (`tree-sidebar.agent-N` while Chats is shown).
+
+How a person organised them lives in the `herdr.conversations` document of the
+machine the chats run on (one per machine, never shared across machines):
+`chats.<key>` with `group`, `parent`, `root`, `pinned`, `archived`, `title`,
+`order`, and a `groups` list (`id`, `name`, `minimized`). Pins are here too, not in
+the `herdr.pinned` label. Read it with `doc.get`; to change it use agent-model's
+`with*` writers (`conversations-doc.js`) through compare-and-set (`hc-doc.js`
+`update`), keeping unknown fields, and never write a `v` higher than you know.
+Tree-sidebar's Chats mode (`tree-sidebar.toggle-mode`, `new-chat`,
+`chat-action:<json>`) and the phone app are the writers. An archived chat that
+runs still shows in its group, and archiving a running one closes its pane.
 
 ## Keep in mind
 
