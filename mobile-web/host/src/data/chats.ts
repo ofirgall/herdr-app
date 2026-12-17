@@ -10,10 +10,10 @@
  *
  * `GET /api/chats/recent?machine&days` is the Chats tab's feed (shared model `conversations.build`): every
  * session whose last turn is within `days` days (default 14), nothing filtered, from the same runner,
- * cache and once-a-minute refresh. It answers `{machine, days, sessions, total, lineage, repos, at}`:
+ * cache and once-a-minute refresh. It answers `{machine, days, sessions, total, lineage, repos, gone, at}`:
  * `lineage` is that machine's `claude-forks.tsv` text ("" when it has none), `repos` maps each session folder
- * that exists to its git common dir (one `git` shell per batch, cached 5 minutes; folders git cannot answer
- * for, such as gone worktrees, are left out so the model's path rule decides). Same 503/404 as the search.
+ * that exists to its git common dir (one `git` shell per batch, cached 5 minutes; a folder that is no repo, or is gone,
+ * is left out so the model's path rule decides) and `gone` lists the session folders that no longer exist. Same 503/404 as the search.
  */
 import { posix } from "node:path";
 import { readFileSync } from "node:fs";
@@ -189,31 +189,38 @@ export const chatsFeature: DataFeature = (ctx) => {
 
   // ---- /api/chats/recent -------------------------------------------------------------------
 
-  const repoCache = new Map<string, { at: number; repo: string | null }>();
+  const repoCache = new Map<string, { at: number; repo: string | null; gone: boolean }>();
 
-  /** The git common dir of each folder (this machine's), one shell for the folders not cached. Folders git cannot answer for are null. */
-  async function reposOf(on: string | undefined, machine: string, folders: string[]): Promise<Record<string, string>> {
+  /**
+   * The git common dir of each folder (this machine's) and which folders are gone, one shell for the folders not
+   * cached. A folder git cannot answer for (not a repo) is in neither.
+   */
+  async function reposOf(on: string | undefined, machine: string, folders: string[]): Promise<{ repos: Record<string, string>; gone: string[] }> {
     const now = Date.now();
-    const out: Record<string, string> = {};
+    const repos: Record<string, string> = {};
+    const gone: string[] = [];
     const todo: string[] = [];
+    const note = (f: string, hit: { repo: string | null; gone: boolean }) => { if (hit.repo) repos[f] = hit.repo; if (hit.gone) gone.push(f); };
     for (const f of folders) {
       const hit = repoCache.get(`${machine}\0${f}`);
-      if (hit && now - hit.at < REPOS_TTL_MS) { if (hit.repo) out[f] = hit.repo; } else todo.push(f);
+      if (hit && now - hit.at < REPOS_TTL_MS) note(f, hit); else todo.push(f);
     }
     for (let i = 0; i < todo.length; i += 100) {
       const batch = todo.slice(i, i + 100);
-      // One line per folder, empty when git has no answer (not a repo, folder gone).
-      const r = await exec.exec(["sh", "-c", 'for d; do c=$(git -C "$d" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || c=; printf "%s\\n" "$c"; done', "sh", ...batch], { ...(on ? { machine: on } : {}), timeoutMs: 15_000 });
-      if (r.code !== 0) continue; // unsure: not cached, the path rule decides this time
+      // One line per folder: "!" when it is gone, else git's common dir (empty when it is no repo).
+      const script = 'for d; do if [ -d "$d" ]; then c=$(git -C "$d" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || c=; printf "%s\\n" "$c"; else printf "!\\n"; fi; done';
+      const r = await exec.exec(["sh", "-c", script, "sh", ...batch], { ...(on ? { machine: on } : {}), timeoutMs: 15_000 });
+      if (r.code !== 0) continue; // unsure: not cached, the model's path rule decides this time
       const lines = r.stdout.split("\n");
       batch.forEach((f, j) => {
-        const repo = (lines[j] ?? "").trim();
-        repoCache.set(`${machine}\0${f}`, { at: now, repo: repo.startsWith("/") ? repo : null });
-        if (repo.startsWith("/")) out[f] = repo;
+        const line = (lines[j] ?? "").trim();
+        const hit = { at: now, repo: line.startsWith("/") ? line : null, gone: line === "!" };
+        repoCache.set(`${machine}\0${f}`, hit);
+        note(f, hit);
       });
     }
     if (repoCache.size > 5000) for (const k of repoCache.keys()) { repoCache.delete(k); if (repoCache.size <= 2500) break; }
-    return out;
+    return { repos, gone };
   }
 
   /** The text of the machine's fork lineage file ("" when it has none or cannot be read). */
@@ -247,7 +254,7 @@ export const chatsFeature: DataFeature = (ctx) => {
     // Newest first in fr's output: cache from the end so the newest rows are the last evicted.
     for (let i = sessions.length - 1; i >= 0; i--) if (sessions[i]!.id) chatsCache.set(sessions[i]!);
     const folders = [...new Set(sessions.map((s) => (typeof s.directory === "string" ? s.directory : "")).filter((d) => d.startsWith("/") && !d.includes("\n")))].slice(0, REPOS_MAX_FOLDERS);
-    const [repos, lineage] = await Promise.all([reposOf(on, machine, folders), lineageText(on)]);
-    return { machine, days, sessions, total: sessions.length, lineage, repos, at: Date.now() };
+    const [{ repos, gone }, lineage] = await Promise.all([reposOf(on, machine, folders), lineageText(on)]);
+    return { machine, days, sessions, total: sessions.length, lineage, repos, gone, at: Date.now() };
   });
 };

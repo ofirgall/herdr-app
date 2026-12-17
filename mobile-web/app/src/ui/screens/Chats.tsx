@@ -9,9 +9,9 @@ import { DOC_POLL_MS } from "../chats-feed";
 import { useHostData } from "../use-host";
 import { useSubscription } from "../hooks";
 import { ChatCard, type ChatCardCtx } from "../rows/ChatCard";
-import { hrefOf, navigate, terminalHref } from "../route";
+import { hrefOf, navigate } from "../route";
 import { useServices } from "../services";
-import { toast } from "../toasts";
+import { openChatActions, openChatSheet } from "../sheets/ChatSheets";
 import { useChats } from "../use-chats";
 
 export function ChatsScreen() {
@@ -34,12 +34,8 @@ export function ChatsScreen() {
     now: c.now,
     collapsed: c.collapsed,
     toggle: c.toggle,
-    open: (row: ChatRow) => {
-      const slot = c.slot(row.machine);
-      if (row.running && row.terminal && slot) navigate(terminalHref(slot.sessionId, row.terminal));
-      else toast(row.running ? "That chat has no terminal here" : "Resume comes with the conversation sheet");
-    },
-    actions: () => undefined,
+    open: (row: ChatRow) => openChatSheet({ machine: row.machine, key: row.key }),
+    actions: (row: ChatRow) => openChatActions({ machine: row.machine, key: row.key }),
     headerMenu: () => undefined,
     newIn: (card: Card) => {
       const slot = c.slot(card.machine);

@@ -31,7 +31,7 @@ export interface SlotCache {
   /** The `herdr.conversations` value last read or written (null: never written). */
   doc: unknown | null;
   /** fr's recent sessions, the forks file text and the repo of each folder, as the host last answered. */
-  recent?: { sessions: FrRow[]; lineage: string; repos: Record<string, string>; days: number; at: number };
+  recent?: { sessions: FrRow[]; lineage: string; repos: Record<string, string>; gone?: string[]; days: number; at: number };
   /** Why there is no fr list ("fr is not installed on vps"), when there is none. */
   note?: string;
 }

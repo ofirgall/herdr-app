@@ -97,12 +97,14 @@ export interface NameSheetOptions {
   /** The OK button's word ("OK", "Rename"). */
   action: string;
   initial?: string;
+  /** The field's label and aria-label (default "group name"). */
+  label?: string;
   /** Called with the trimmed name; the sheet then closes itself. */
   onSubmit(name: string): void;
 }
 
 /** The name sheet of New group and Rename: field "group name", Cancel and OK, "Type a name." for an empty one. */
-export function NameSheet({ title, action, initial = "", onSubmit }: NameSheetOptions) {
+export function NameSheet({ title, action, initial = "", label = "group name", onSubmit }: NameSheetOptions) {
   const [value, setValue] = useState(initial);
   const [error, setError] = useState("");
   const submit = (e: Event) => {
@@ -117,8 +119,8 @@ export function NameSheet({ title, action, initial = "", onSubmit }: NameSheetOp
       <h2>{title}</h2>
       <form class="form" onSubmit={submit}>
         <label class="field">
-          <span>group name</span>
-          <input type="text" value={value} aria-label="group name" aria-invalid={error ? "true" : undefined} autocapitalize="off" autocorrect="off" spellcheck={false}
+          <span>{label}</span>
+          <input type="text" value={value} aria-label={label} aria-invalid={error ? "true" : undefined} autocapitalize="off" autocorrect="off" spellcheck={false}
             autofocus onInput={(e) => { setValue((e.target as HTMLInputElement).value); setError(""); }} />
         </label>
         {error ? <div class="sp-error" role="alert">{error}</div> : null}

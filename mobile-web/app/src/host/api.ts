@@ -195,8 +195,8 @@ export interface ChatRow {
 }
 export interface ChatQuery { machine?: string; q?: string; agent?: string; account?: string; offset?: number }
 export interface Chats { machine: string; sessions: ChatRow[]; total: number; facets: unknown }
-/** `GET /api/chats/recent`: every session of the last `days` days of one machine, its fork lineage (the forks file's text) and the git repo of each folder that exists. */
-export interface RecentChats { machine: string; days: number; sessions: ChatRow[]; total: number; lineage: string; repos: Record<string, string>; at: number }
+/** `GET /api/chats/recent`: every session of the last `days` days of one machine, its fork lineage (the forks file's text) the git repo of each folder that exists and the folders that are gone. */
+export interface RecentChats { machine: string; days: number; sessions: ChatRow[]; total: number; lineage: string; repos: Record<string, string>; gone?: string[]; at: number }
 export interface ChatTurn { role: "user" | "agent" | "other" | (string & {}); text: string }
 export interface ChatPreview {
   machine: string; id: string; title: string | null; agent: string | null; account: string;

@@ -100,7 +100,8 @@ export const routes: DemoHandler[] = [
       if (unknown(machine)) return reply(404, { error: `unknown machine ${machine}` });
       const sessions = (SEEDS[machine] ?? []).filter((s) => s.ageMin <= days * 24 * 60).map((s) => rows(machine, "", "", "").find((r) => r.id === s.id)!);
       const repos = Object.fromEntries([...new Set(sessions.map((s) => String(s.directory)))].filter((d) => REPOS[d] && machine === "vps").map((d) => [d, REPOS[d]!]));
-      return reply(200, { machine, days, sessions, total: sessions.length, lineage: machine === "vps" ? LINEAGE : "", repos, at: Date.now() });
+      const gone = machine === "vps" ? [...new Set(sessions.map((s) => String(s.directory)))].filter((d) => d.includes("/.ez/")) : [];
+      return reply(200, { machine, days, sessions, total: sessions.length, lineage: machine === "vps" ? LINEAGE : "", repos, gone, at: Date.now() });
     })();
   },
   (req) => {

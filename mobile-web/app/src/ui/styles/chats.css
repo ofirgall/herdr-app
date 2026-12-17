@@ -30,3 +30,12 @@
 .crow .more svg { width: 20px; height: 20px; }
 .crow.blocked::after { content: ""; position: absolute; left: 0; top: 6px; bottom: 6px; width: 3px; border-radius: 2px; background: var(--blocked); }
 .chats-screen .older { margin: 8px auto 24px; display: block; font-size: 13px; }
+
+/* the conversation sheet */
+.cs-facts { display: flex; flex-direction: column; gap: 4px; padding: 6px 0; }
+.cs-fact { display: flex; gap: 10px; font-size: 14px; }
+.cs-fact .k, .cs-turn .k { flex: none; width: 82px; color: var(--dim-text); font-size: 12.5px; padding-top: 1px; }
+.cs-turn .k { display: block; width: auto; margin-bottom: 2px; }
+.cs-fact .v { min-width: 0; overflow-wrap: anywhere; font-family: var(--mono); font-size: 13px; }
+.cs-turn { padding: 6px 10px; background: var(--term-bg); border-radius: 8px; }
+.cs-turn p { color: var(--text); font-size: 13px; white-space: pre-wrap; margin: 0; }

@@ -81,6 +81,12 @@ export class ChatsFeed {
     return slot.name in data.machineTools.value ? slot.name : null;
   }
 
+  /** The machine's name as the host knows it (for resume, peeks and previews); null when the host does not reach it. */
+  hostName(slot: Slot): string | null {
+    const m = this.frMachine(slot);
+    return m === null ? null : m ?? this.d.hostData()?.machine.value ?? slot.name;
+  }
+
   private session(slot: Slot): MachineSession | undefined { return this.d.machines.get(slot.sessionId); }
 
   /** Reads one machine's document (a failed read keeps the last). */
@@ -105,7 +111,7 @@ export class ChatsFeed {
     const have = this.caches.get(slot.name)?.recent;
     if (!force && have && have.days >= days && this.now() - have.at < FR_POLL_MS) return;
     const r = await this.d.host.api.chatsRecent(token, { ...(machine ? { machine } : {}), days });
-    if (r.ok) this.patch(slot.name, { recent: { sessions: r.data.sessions, lineage: r.data.lineage ?? "", repos: r.data.repos ?? {}, days: r.data.days ?? days, at: this.now() }, note: undefined });
+    if (r.ok) this.patch(slot.name, { recent: { sessions: r.data.sessions, lineage: r.data.lineage ?? "", repos: r.data.repos ?? {}, gone: r.data.gone ?? [], days: r.data.days ?? days, at: this.now() }, note: undefined });
     else if (this.caches.get(slot.name)?.note !== failureText(r, slot.name)) this.patch(slot.name, { note: failureText(r, slot.name) });
   }
 

@@ -259,7 +259,7 @@ describe("GET /api/chats/recent", () => {
   }
 
   it("lists every session of the window with the repo of each existing folder, and refreshes first", async () => {
-    const runner = withGit(() => out([session("a", { directory: "/w/app" }), session("b", { directory: "/w/.ez/app/x" }), session("c", { agent: "codex", directory: "/tmp/scratch" })]), { "/w/app": "/w/app/.git" });
+    const runner = withGit(() => out([session("a", { directory: "/w/app" }), session("b", { directory: "/w/.ez/app/x" }), session("c", { agent: "codex", directory: "/tmp/scratch" })]), { "/w/app": "/w/app/.git", "/w/.ez/app/x": "!" });
     const h = await dataHost({ runner, features: [chatsFeature] });
     const r = await h.get("/api/chats/recent");
     expect(r.status).toBe(200);
@@ -268,6 +268,7 @@ describe("GET /api/chats/recent", () => {
     expect(r.json).toMatchObject({ machine: "testbox", days: 14, total: 3, lineage: "" });
     expect(r.json.sessions.map((s: any) => [s.id, s.agent, s.machine])).toEqual([["a", "claude", "testbox"], ["b", "claude", "testbox"], ["c", "codex", "testbox"]]);
     expect(r.json.repos).toEqual({ "/w/app": "/w/app/.git" });
+    expect(r.json.gone).toEqual(["/w/.ez/app/x"]);
     expect(runner.shells).toHaveLength(1);
     expect(chatsCache.get("testbox", "b")?.directory).toBe("/w/.ez/app/x");
   });
