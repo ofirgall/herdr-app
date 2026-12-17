@@ -236,3 +236,13 @@ describe("machines", () => {
     expect(spacesIn(m)[0].rows).toHaveLength(1);
   });
 });
+
+describe("focused agent", () => {
+  it("marks the agent in each tab's focused pane", () => {
+    const sp = space("s1", "alpha", [["t1", "t2"]]);
+    sp.tabs[0].focusedTerminal = "t2";
+    const m = own(session({ layout: layoutOf(sp), terminals: [agent("t1", "working"), agent("t2", "idle")] }));
+    const rows = (m.children[0] as SpaceNode).rows as any[];
+    expect(rows.map((r) => [r.address, !!r.focused])).toEqual([["t1", false], ["t2", true]]);
+  });
+});

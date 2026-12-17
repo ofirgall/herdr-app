@@ -108,7 +108,7 @@ interface Ctx {
 
 const gitOf = (g: GitInfoLike | null | undefined) => (g ? g : null);
 
-function agentNode(ctx: Ctx, row: AgentRow, tabName: string, tabId: string | undefined, spaceGit: GitInfoLike | null): AgentNode {
+function agentNode(ctx: Ctx, row: AgentRow, tabName: string, tabId: string | undefined, spaceGit: GitInfoLike | null, focused = false): AgentNode {
   const rec = ctx.records.get(row.address);
   const name = tabName || row.program || "agent";
   const title = row.title.trim();
@@ -128,6 +128,7 @@ function agentNode(ctx: Ctx, row: AgentRow, tabName: string, tabId: string | und
     pinned: row.pinned,
     ...(bell ? { bell: true } : {}),
     ...(tabId ? { tab: tabId } : {}),
+    ...(focused ? { focused: true } : {}),
   };
 }
 
@@ -136,18 +137,18 @@ function buildSpace(ctx: Ctx, item: Item, depth: number, isRoot: boolean): Space
   const spaceGit = gitOf(ctx.git?.space?.(item.id));
   const rows: (AgentNode | ReviewNode)[] = [];
   const seen = new Set<string>();
-  const place = (address: string, tabName: string, tabId?: string) => {
+  const place = (address: string, tabName: string, tabId?: string, focusedAt?: string) => {
     if (seen.has(address)) return;
     seen.add(address);
     const row = ctx.rowsBy.get(address);
-    if (row) { rows.push(agentNode(ctx, row, tabName, tabId, spaceGit)); return; }
+    if (row) { rows.push(agentNode(ctx, row, tabName, tabId, spaceGit, focusedAt === address)); return; }
     const rec = ctx.records.get(address);
     const review = rec && rec.state === "live" ? reviewProgress(rec.labels) : null;
     if (rec && review) {
       rows.push({ kind: "review", key: `r:${address}`, machineId: session.id, address, name: tabName || "Review", review });
     }
   };
-  for (const tab of item.space?.tabs ?? []) for (const a of tab.terminals) place(a, tab.name, tab.id);
+  for (const tab of item.space?.tabs ?? []) for (const a of tab.terminals) place(a, tab.name, tab.id, tab.focusedTerminal);
   for (const a of item.extra) place(a, "");
   const agents = rows.filter((r): r is AgentNode => r.kind === "agent");
 

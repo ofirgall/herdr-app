@@ -5,6 +5,7 @@ import { Icon, Sheet } from "../components";
 import { longPress } from "../hooks";
 import { usePhoneLayout } from "../phone-layout";
 import { navigate, terminalHref } from "../route";
+import { newAgentHref } from "../screens/NewAgent";
 import { closeSheet, openSheet } from "../sheets";
 import { openGroupSheet } from "../sheets/GroupSheet";
 import { openSpaceSheet } from "../sheets/SpaceSheet";
@@ -110,7 +111,7 @@ function SpaceHeader({ node, ctx }: { node: SpaceNode | PendingNode; ctx: TreeCt
         {node.pr ? <PrTokens pr={node.pr} machineId={node.machineId} /> : null}
         <LinkTokens links={node.links} />
         <button class="plus-btn" aria-label={`New agent in ${node.name}`} disabled={!ctx.writable(node.machineId)} onPointerDown={stop}
-          onClick={(e) => { e.stopPropagation(); navigate({ name: "new" }); }}>{Icon.plus()}</button>
+          onClick={(e) => { e.stopPropagation(); navigate(newAgentHref(targetKey(node.machineId, node.machine), node.id)); }}>{Icon.plus()}</button>
         {hasAgents ? (
           <button class="fold-btn" aria-label={node.folded ? "Show agents" : "Hide agents"} aria-expanded={!node.folded} onPointerDown={stop}
             onClick={(e) => { e.stopPropagation(); ctx.toggleFold(node.key); }}>{Icon.chevron()}</button>
@@ -154,7 +155,7 @@ function Child({ node, ctx, machineId }: { node: SpaceChild; ctx: TreeCtx; machi
   }
 }
 
-export function GroupHeader({ node, machineId, ctx }: { node: GroupNode; machineId: string; ctx: TreeCtx }) {
+export function GroupHeader({ node, machineId, on, ctx }: { node: GroupNode; machineId: string; on?: string | null; ctx: TreeCtx }) {
   const press = longPress(() => openGroupSheet({ machineId, groupId: node.id ?? "" }));
   const fold = () => { if (!node.ungrouped) ctx.toggleFold(node.key); };
   return (
@@ -169,7 +170,7 @@ export function GroupHeader({ node, machineId, ctx }: { node: GroupNode; machine
       <span class="grow" />
       {node.folded ? <StatusCounts counts={node.summary.counts} /> : null}
       <button class="plus-btn" aria-label={`New space in ${node.name}`} disabled={!ctx.writable(machineId)} onPointerDown={stop}
-        onClick={(e) => { e.stopPropagation(); navigate({ name: "new-space" }); }}>{Icon.plus()}</button>
+        onClick={(e) => { e.stopPropagation(); navigate({ name: "new-space", machineId, ...(on ? { on } : {}), ...(node.id ? { group: node.id } : {}) }); }}>{Icon.plus()}</button>
     </div>
   );
 }

@@ -74,6 +74,15 @@ describe("spaces tree", () => {
     expect(location.hash).toBe("#/space/vps/a");
   });
 
+  it("the header + opens New agent prefilled for the space; a group's + opens New space with the group", async () => {
+    const m = await screen(base, meta({ a: { group: "g1" } }, [{ id: "g1", name: "work", machine: null }]), term);
+    await click($(m.root, "[data-space='a'] .thead .plus-btn"));
+    expect(location.hash).toBe("#/new?machine=vps&space=a");
+    await click($$(m.root, ".ghead .plus-btn")[0]!);
+    expect(location.hash).toContain("#/new-space");
+    expect(location.hash).toContain("group=g1");
+  });
+
   it("worktrees nest to depth 2; deeper ones are one counted row opening a rooted tree", async () => {
     const doc = { spaces: [sp("r", "root"), sp("w1", "w1"), sp("w2", "w2"), sp("w3", "w3", ["t1"])] };
     const m = await screen(doc, meta({ w1: { parent: "r" }, w2: { parent: "w1" }, w3: { parent: "w2" } }), [agentRecord("t1", "blocked", { turn: 1 })]);

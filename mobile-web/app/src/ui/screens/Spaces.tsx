@@ -249,7 +249,7 @@ function MachineChild({ node, machineId, on, ctx }: { node: TreeNode; machineId:
     case "group":
       return (
         <div class="group" data-key={node.key}>
-          <GroupHeader node={node} machineId={machineId} ctx={ctx} />
+          <GroupHeader node={node} machineId={machineId} on={on} ctx={ctx} />
           {node.folded ? null : node.children.map((c) => <MachineChild key={c.key} node={c} machineId={machineId} on={on} ctx={ctx} />)}
         </div>
       );

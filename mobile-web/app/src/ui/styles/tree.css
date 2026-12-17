@@ -89,7 +89,8 @@ button.tok::after { content: ""; position: absolute; inset: -8px -3px; }
 .c-human-threads, .c-bot-threads { color: var(--pr-threads); }
 .c-review { color: var(--pr-review); }
 .c-merged { color: var(--pr-merged); }
-.tok.pulse { animation: pulse 1.4s ease-in-out infinite; }
+@media (prefers-reduced-motion: no-preference) { .tok.pulse { animation: pulse 1.4s ease-in-out infinite; } }
+.sp-line.focused { background: linear-gradient(90deg, var(--focus-row), transparent); }
 
 /* rows inside cards */
 .rrow, .deeper, .more-row, .creating { display: flex; align-items: center; gap: 8px; min-height: 38px; padding: 4px 12px; color: var(--text); font-size: 14px; }

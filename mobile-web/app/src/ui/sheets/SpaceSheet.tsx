@@ -93,7 +93,7 @@ export function SpaceSheet({ machineId, spaceId }: SpaceSheetIds) {
         <section class="sp-block" aria-label="Agents">
           <h3>Agents · {agents.length}</h3>
           {agents.slice(0, LIST_MAX).map((a) => (
-            <a class="sp-line" key={a.address} href={terminalHref(machineId, a.address)} onClick={closeAllSheets}>
+            <a class={`sp-line ${a.focused ? "focused" : ""}`} key={a.address} href={terminalHref(machineId, a.address)} onClick={closeAllSheets}>
               <StatusMark group={a.group} seed={a.address} />
               <span class="sp-main"><b>{a.name}</b><span class="sp-detail">{a.detail}</span></span>
               <span class="sp-age">{ago(a.since, now)}</span>
