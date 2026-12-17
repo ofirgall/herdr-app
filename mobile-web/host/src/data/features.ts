@@ -16,6 +16,8 @@ import type { Activation } from "./activation.ts";
 import type { ExecSeam } from "./exec.ts";
 import type { DataHub } from "./hub.ts";
 import type { DataTools } from "./tools.ts";
+import { chatsFeature } from "./chats.ts";
+import { prPollerFeature } from "./pr-poller.ts";
 
 export interface DataContext {
   host: Host;
@@ -45,4 +47,6 @@ export const features: DataFeature[] = [
   ezJobsFeature,
   newSpaceOptionsFeature,
   worktreesFeature,
+  chatsFeature,
+  prPollerFeature,
 ];
