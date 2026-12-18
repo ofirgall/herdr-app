@@ -16,14 +16,27 @@ type Env = Pick<Services, "machines"> & { hostData?: HostData };
 /** The agent as the host names it: `machine` and `address` are what `/api/mdp/:machine/:address` takes. */
 export interface AgentTarget { machine: string; address: string; key: string; summary?: AgentSummary }
 
+/**
+ * What the host calls the session's machine. The hub keys its facts by its own name for this computer (`snapshot.machine`);
+ * a host-paired machine stored under another name (the hostname changed since pairing) must still find its agents.
+ * The stored name wins while the host knows an agent under it.
+ */
+export function hostMachineName(session: { config: { name: string; source?: string } }, hostData: HostData | undefined, address?: string): string {
+  const own = session.config.name;
+  const theirs = hostData?.machine?.value;
+  if (session.config.source !== "host" || !theirs || theirs === own) return own;
+  return address !== undefined && hostData?.agents?.value?.[`${own}/${address}`] ? own : theirs;
+}
+
 /** The host's summary of a terminal of this phone's machine `machineId` (a session id, `host:<name>` or a name). */
 export function agentTarget(env: Pick<Env, "machines">, hostData: HostData | undefined, machineId: string, address: string): AgentTarget | undefined {
   const hit = env.machines.resolve(machineId, address);
   if (!hit) return undefined;
   const origin = originOf(hit.address);
-  const key = hostKeys(hit.session, hit.address);
+  const name = hostMachineName(hit.session, hostData, hit.address);
+  const key = hostKeys({ config: { name } }, hit.address);
   return {
-    machine: origin ?? hit.session.config.name,
+    machine: origin ?? name,
     address: origin ? hit.address.slice(origin.length + 1) : hit.address,
     key,
     ...(hostData?.agents?.value?.[key] ? { summary: hostData.agents.value[key] } : {}),

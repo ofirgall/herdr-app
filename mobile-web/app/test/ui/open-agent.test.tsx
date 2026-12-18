@@ -4,7 +4,7 @@ import { act } from "preact/test-utils";
 import { render } from "preact";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import { App } from "../../src/ui/App";
-import { agentHref, openAgent } from "../../src/ui/open-agent";
+import { agentHref, agentTarget, hostMachineName, openAgent } from "../../src/ui/open-agent";
 import { resultHref } from "../../src/ui/screens/Search";
 import { closeAllSheets } from "../../src/ui/sheets";
 import { openChatSheet } from "../../src/ui/sheets/ChatSheets";
@@ -65,6 +65,24 @@ describe("agentHref and openAgent", () => {
   it("an older host, or none, opens terminals", async () => {
     const e = await mount("#/inbox", { host: false });
     expect(agentHref(e.services, "vps", "t1")).toBe("#/t/vps/t1");
+  });
+});
+
+describe("a paired computer whose stored name differs from the host's own name for it", () => {
+  // The hub keys agents by the host's machine name (`snapshot.machine`); a host-paired machine stored under another
+  // name (the host's hostname changed since pairing, or the phone is a release behind) must still find its agents.
+  it("looks agents up under the host's name, and names the machine so for the proxy", async () => {
+    history.replaceState(null, "", "#/inbox");
+    const env = makeServices({ "host:old-name": { terminals, doc: layoutDoc } }, { configs: [config("host:old-name", { name: "old-name", source: "host" } as never)] });
+    await until(() => env.services.machines.list().every((s) => s.state.status.kind === "connected"), "connected");
+    cleanup.push(() => env.services.machines.dispose());
+    const { services } = withAgents(env.services, { "studio/t1": summary({ conversation: { available: true } }) }); // withAgents: machine "studio"
+    expect(agentHref(services, "host:old-name", "t1")).toBe("#/c/host%3Aold-name/t1");
+    expect(agentTarget(services, services.hostData, "host:old-name", "t1")?.machine).toBe("studio");
+    // A hand-added machine is not the host's: it keeps its own name.
+    expect(hostMachineName({ config: { name: "mine" } }, services.hostData)).toBe("mine");
+    // The stored name wins while the host knows an agent under it.
+    expect(hostMachineName({ config: { name: "studio", source: "host" } }, services.hostData, "t1")).toBe("studio");
   });
 });
 
