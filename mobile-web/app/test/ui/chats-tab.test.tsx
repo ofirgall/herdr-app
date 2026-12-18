@@ -4,6 +4,7 @@ import { act } from "preact/test-utils";
 import { render } from "preact";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import { App } from "../../src/ui/App";
+import { parseRoute } from "../../src/ui/route";
 import { chatsUi } from "../../src/ui/use-chats";
 import { agentRecord, config, makeServices, until } from "./setup";
 
@@ -102,5 +103,33 @@ describe("Chats tab", () => {
     expect($(e.root, "[data-testid=show-more]")!.textContent).toContain("Show 10 more (15 older)");
     await act(() => { $(e.root, "[data-testid=show-more]")!.click(); });
     expect($$(e.root, ".crow")).toHaveLength(21);
+  });
+
+  it("Show less hides the revealed closed chats again (back to the running ones and Show N more); no row while none is revealed", async () => {
+    const many = Array.from({ length: 25 }, (_, i) => fr(`s${i}`, `chat ${i}`, "/w/big", 10 + i));
+    const e = await mount({ vps: { terminals: [{ ...agentRecord("t9", "idle", { cwd: "/w/big" }), ...ses("claude", "live") }] } }, ({ services }) => {
+      services.chats.patch("vps", { recent: { days: 14, at: Date.now(), repos: {}, lineage: "", sessions: [...many, fr("live", "running one", "/w/big", 1)] as any } });
+    });
+    await until(() => !!$(e.root, "[data-testid=show-more]"), "more row");
+    expect($(e.root, "[data-testid=show-less]")).toBeNull();
+    await act(() => { $(e.root, "[data-testid=show-more]")!.click(); });
+    await act(() => { $(e.root, "[data-testid=show-more]")!.click(); });
+    expect($$(e.root, ".crow")).toHaveLength(21);
+    expect($(e.root, "[data-testid=show-less]")!.textContent).toBe("Show less");
+    await act(() => { $(e.root, "[data-testid=show-less]")!.click(); });
+    expect(chatsUi.value.more[$(e.root, "[data-testid=chat-card]")!.getAttribute("data-key")!]).toBe(0);
+    expect($$(e.root, ".crow")).toHaveLength(1);
+    expect($(e.root, "[data-testid=show-less]")).toBeNull();
+    expect($(e.root, "[data-testid=show-more]")!.textContent).toContain("Show 10 more (25 older)");
+  });
+
+  it("a repo card has a search button that opens Past chats scoped to the card's repo", async () => {
+    const e = await mount({ vps: { terminals: [{ ...agentRecord("t9", "idle", { cwd: "/w/big" }), ...ses("claude", "live") }] } }, ({ services }) => {
+      services.chats.patch("vps", { recent: { days: 14, at: Date.now(), repos: { "/w/big": "/w/big/.git" }, lineage: "", sessions: [fr("live", "running one", "/w/big", 1)] as any } });
+    });
+    await until(() => !!$(e.root, "[data-testid=card-search]"), "search button");
+    await act(() => { $(e.root, "[data-testid=card-search]")!.click(); });
+    const r = parseRoute(location.hash);
+    expect(r).toEqual({ name: "search", chats: true, scope: { machine: "vps", repos: ["/w/big"], names: ["big"] } });
   });
 });

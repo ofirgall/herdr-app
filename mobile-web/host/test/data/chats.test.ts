@@ -331,3 +331,83 @@ describe("GET /api/chats/recent", () => {
     expect(h.core.callsOf("machine.exec").filter((c) => c.argv[0] === "sh" && c.argv[1] === "-c" && c.argv.includes("/home/b/app"))).toHaveLength(1);
   });
 });
+
+describe("GET /api/chats with a card's scope (repo keys)", () => {
+  /** fr answers by the `dir:<name>` of the query (substring, as fr does); git answers `repos` for a folder that exists. */
+  function scopedRunner(all: Record<string, unknown>[], repos: Record<string, string>) {
+    const inner = localRunner((args) => {
+      const q = args.at(-1) ?? "";
+      const dir = /^dir:(\S+)/.exec(q)?.[1];
+      return out(all.filter((s) => !dir || String(s.directory).includes(dir)));
+    });
+    const run: CommandRunner = async (cmd, args, opts) => {
+      if (cmd === "sh" && args[0] === "-c") return { code: 0, stdout: args.slice(3).map((d) => repos[d] ?? "").join("\n") + "\n", stderr: "" };
+      return inner(cmd, args, opts);
+    };
+    return Object.assign(run, { searches: inner.searches });
+  }
+  const at = (d: string) => `2026-0${d}T10:00:00Z`;
+  const ALL = [
+    session("a", { directory: "/w/drift", at: at("3-01") }),
+    session("b", { directory: "/w/.ez/drift/fix-login", at: at("5-01") }),
+    session("c", { directory: "/w/drift-tools", at: at("4-01") }),
+    session("d", { directory: "/w/api", at: at("1-01") }),
+    session("e", { directory: "/w/drift/.claude/worktrees/x", at: at("2-01") }),
+  ];
+  const REPOS = { "/w/drift": "/w/drift/.git", "/w/drift-tools": "/w/drift-tools/.git", "/w/api": "/w/api/.git" };
+  const url = (extra: string) => `/api/chats?${extra}`;
+  const ids = (r: any) => r.json.sessions.map((s: any) => s.id);
+
+  it("a repo: one dir: search with no date limit, worktrees included, newest first", async () => {
+    const runner = scopedRunner(ALL, REPOS);
+    const h = await dataHost({ runner, features: [chatsFeature] });
+    const r = await h.get(url("q=login&repo=%2Fw%2Fdrift&name=drift"));
+    expect(r.status).toBe(200);
+    expect(runner.searches()).toEqual([["--json", "--no-refresh", "--limit", "150", "dir:drift login"]]);
+    expect(ids(r)).toEqual(["b", "a", "e"]); // c (drift-tools) is not drift
+    expect(r.json.total).toBe(3);
+    expect(r.json.extra).toBeNull();
+  });
+
+  it("a false substring hit (drift-tools for drift) is dropped, also when git knows its folder", async () => {
+    const h = await dataHost({ runner: scopedRunner(ALL, REPOS), features: [chatsFeature] });
+    const r = await h.get(url("repo=%2Fw%2Fdrift&name=drift"));
+    expect(ids(r)).not.toContain("c");
+    const tools = await h.get(url("repo=%2Fw%2Fdrift-tools&name=drift-tools"));
+    expect(ids(tools)).toEqual(["c"]);
+  });
+
+  it("a user group: one search per repo, merged by recency without duplicates", async () => {
+    const runner = scopedRunner(ALL, REPOS);
+    const h = await dataHost({ runner, features: [chatsFeature] });
+    const r = await h.get(url("repo=%2Fw%2Fdrift&name=drift&repo=%2Fw%2Fapi&name=api"));
+    expect(runner.searches().map((a) => a.at(-1))).toEqual(["dir:drift", "dir:api"]);
+    expect(ids(r)).toEqual(["b", "a", "e", "d"]);
+  });
+
+  it("repos beyond the cap of 8 are answered as extra, not searched", async () => {
+    const runner = scopedRunner([], {});
+    const h = await dataHost({ runner, features: [chatsFeature] });
+    const q = Array.from({ length: 10 }, (_, i) => `repo=%2Fw%2Fr${i}&name=r${i}`).join("&");
+    const r = await h.get(url(q));
+    expect(runner.searches()).toHaveLength(8);
+    expect(r.json.extra).toEqual({ repos: ["/w/r8", "/w/r9"], names: ["r8", "r9"] });
+  });
+
+  it("scope removed: the same search is unscoped, one page of everything, no extra field", async () => {
+    const runner = scopedRunner(ALL, REPOS);
+    const h = await dataHost({ runner, features: [chatsFeature] });
+    const r = await h.get(url("q=login"));
+    expect(runner.searches()).toEqual([["--json", "--no-refresh", "--limit", "150", "login"]]);
+    expect(ids(r)).toEqual(["a", "b", "c", "d", "e"]);
+    expect(r.json).not.toHaveProperty("extra");
+  });
+
+  it("pages by offset over the merged list, and rejects too many or bad repos", async () => {
+    const h = await dataHost({ runner: scopedRunner(ALL, REPOS), features: [chatsFeature] });
+    expect(ids(await h.get(url("repo=%2Fw%2Fdrift&name=drift&offset=1")))).toEqual(["a", "e"]);
+    const many = Array.from({ length: 51 }, (_, i) => `repo=%2Fw%2Fr${i}`).join("&");
+    expect((await h.get(url(many))).status).toBe(400);
+    expect((await h.get(url("repo=%0A"))).status).toBe(400);
+  });
+});

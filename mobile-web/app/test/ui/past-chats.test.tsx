@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { HostApi, type FetchLike, type MachineTool, type ToolFact } from "../../src/host/api";
 import type { HostData } from "../../src/host/data";
 import { forgetChats, lastSearch } from "../../src/ui/past-chats";
+import { hrefOf } from "../../src/ui/route";
 import { ChatScreen } from "../../src/ui/screens/Chat";
 import { SearchScreen } from "../../src/ui/screens/Search";
 import { closeAllSheets, sheets } from "../../src/ui/sheets";
@@ -122,6 +123,29 @@ describe("Past chats: machines answer one by one", () => {
     cleanup.push(m.unmount, () => e.services.machines.dispose());
     await wait(() => byText(m.root, ".seg-item", /Past chats/)!.getAttribute("aria-selected") === "true", "past chats tab");
     expect(byText(m.root, ".seg-item", /Open now/)!.getAttribute("aria-selected")).toBe("false");
+  });
+
+  it("a card's scope shows as a chip, asks only its machine with the repos and names, and removing it searches everything again", async () => {
+    const e = setup({ tools: { mbp: { reachable: true, fr: ok }, vps: { reachable: true, fr: ok } } }, { mbp: [row("mbp", "a1")], vps: [row("vps", "v1")] });
+    const repos = Array.from({ length: 10 }, (_, i) => `/w/r${i}`);
+    location.hash = hrefOf({ name: "search", chats: true, scope: { machine: "mbp", repos, names: repos.map((r) => r.slice(3)) } });
+    const m = await mount(e.services, <SearchScreen />);
+    cleanup.push(m.unmount, () => e.services.machines.dispose());
+    await wait(() => e.chats().length === 1, "scoped request");
+    const q = e.chats()[0]!.query;
+    expect(q.get("machine")).toBe("mbp");
+    expect(q.getAll("repo")).toEqual(repos);
+    expect(q.getAll("name")).toEqual(repos.map((r) => r.slice(3)));
+    const chip = $(m.root, "[data-testid=scope-chip]")!;
+    expect(chip.textContent).toContain("r0, r1, r2 +7");
+    expect(byText(m.root, ".chip", /^vps/)).toBeNull(); // another machine is not offered while scoped
+    await click(chip);
+    expect($(m.root, "[data-testid=scope-chip]")).toBeNull();
+    expect(location.hash).toBe("#/search?chats=1");
+    await wait(() => e.chats().length === 3, "unscoped requests");
+    const after = e.chats().slice(1);
+    expect(after.map((c) => c.query.get("machine")).sort()).toEqual(["mbp", "vps"]);
+    expect(after.every((c) => c.query.getAll("repo").length === 0)).toBe(true);
   });
 
   it("a machine without fr gets a hint line and no request; the others' results show", async () => {

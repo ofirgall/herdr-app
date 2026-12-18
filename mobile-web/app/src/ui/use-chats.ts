@@ -36,6 +36,8 @@ export interface UseChats {
   collapsed(card: ChatsView["cards"][number]): boolean;
   toggle(card: ChatsView["cards"][number]): void;
   showMore(cardId: string): void;
+  /** Hides the revealed closed chats of a card again (the model's `less` row). */
+  showLess(cardId: string): void;
   days: number;
   /** The next window back, or null at the widest. */
   older: number | null;
@@ -72,6 +74,7 @@ export function useChats(): UseChats {
       if (card.minimized || card.kind === "archived") save({ ...folds, expanded: flip(folds.expanded, card.id) });
       else save({ ...folds, folded: flip(folds.folded, card.id) });
     },
+    showLess: (id) => { chatsUi.value = { ...ui, more: { ...ui.more, [id]: 0 } }; },
     showMore: (id) => { chatsUi.value = { ...ui, more: { ...ui.more, [id]: (ui.more[id] ?? 0) + 10 } }; },
     older: step,
     showOlder: () => { if (step) chatsUi.value = { ...ui, days: step }; },

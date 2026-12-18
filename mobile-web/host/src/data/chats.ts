@@ -8,6 +8,12 @@
  * fr's index refresh is rate-limited per machine (once a minute). The last 500 rows returned are
  * kept in `chatsCache`, keyed by `fr.sessionKey(machine, id)`, for the preview and for resume.
  *
+ * `GET /api/chats?machine&repo=<key>&name=<name>…` (a Chats card's search) limits the search to those repos (at most
+ * `SCOPE_MAX_REPOS` `repo` params, each with a `name` of the same position): one fr search per repo (`fr.scopeQueries`,
+ * `dir:<name>` plus the text, no date limit, at most 8 repos, the rest answered as `extra`), each row kept only when
+ * `fr.inScope` says its folder's repo key (git's common dir, as `/api/chats/recent` finds it) is one of them, so a look-alike
+ * folder (`drift-tools` for `drift`) is dropped; the answers are merged by recency and paged by `offset`.
+ *
  * `GET /api/chats/recent?machine&days` is the Chats tab's feed (shared model `conversations.build`): every
  * session whose last turn is within `days` days (default 14), nothing filtered, from the same runner,
  * cache and once-a-minute refresh. It answers `{machine, days, sessions, total, lineage, repos, gone, at}`:
@@ -26,6 +32,8 @@ import type { DataFeature } from "./features.ts";
 
 export const CHATS_PER_PAGE = 150;
 export const CHATS_LRU = 500;
+/** Most `repo` parameters a scoped search takes. */
+export const SCOPE_MAX_REPOS = 50;
 export const REFRESH_MS = 60_000;
 export const FR_TIMEOUT_MS = 20_000;
 /** Recent window: days accepted by `/api/chats/recent`, and the most folders asked of git in one call. */
@@ -129,7 +137,12 @@ export const chatsFeature: DataFeature = (ctx) => {
     const offset = rawOffset === null || rawOffset === "" ? 0 : Number(rawOffset);
     if (!Number.isInteger(offset) || offset < 0) throw new HttpError(400, "offset must be a whole number of 0 or more");
     if (q.length > 500) throw new HttpError(400, "q is too long");
-    return { q, agent, account, offset };
+    const repos = req.query.getAll("repo");
+    const scopeNames = req.query.getAll("name");
+    if (repos.length > SCOPE_MAX_REPOS) throw new HttpError(400, `at most ${SCOPE_MAX_REPOS} repo parameters`);
+    if (repos.some((r) => !r || r.length > 1000 || r.includes("\n"))) throw new HttpError(400, "repo must be a folder path");
+    const scope = repos.length ? { repos, names: repos.map((_, i) => scopeNames[i] ?? "") } : null;
+    return { q, agent, account, offset, scope };
   };
 
   const rowOf = (s: any, machine: string, terminals: readonly unknown[]): ChatRow => {
@@ -147,9 +160,10 @@ export const chatsFeature: DataFeature = (ctx) => {
   };
 
   ctx.addRoute("GET", "/api/chats", async (req) => {
-    const { q, agent, account, offset } = read(req);
+    const { q, agent, account, offset, scope } = read(req);
     const { on, machine } = await target(req.query.get("machine"));
     await refresh(on, machine);
+    if (scope) return scoped(on, machine, { q, agent, account, offset }, scope);
     const ran = await runFr(on, machine, fr.searchArgs(q, { agent, account, offset, limit: CHATS_PER_PAGE }));
     if ("fail" in ran) return ran.fail;
     const parsed = fr.parseSessions(ran.stdout);
@@ -160,6 +174,40 @@ export const chatsFeature: DataFeature = (ctx) => {
     for (const s of sessions) if (s.id) chatsCache.set(s);
     return { machine, sessions, total: fr.parseTotal(ran.stdout) ?? sessions.length, facets: fr.facets(sessions) };
   });
+
+  /** A card's search: see the file comment. Each query asks for `offset + page` rows so the merged list can be paged. */
+  async function scoped(on: string | undefined, machine: string, p: { q: string; agent: string | null; account: string | null; offset: number }, scope: { repos: string[]; names: string[] }) {
+    const limit = p.offset + CHATS_PER_PAGE;
+    const { queries, extra } = fr.scopeQueries(scope, p.q, { agent: p.agent, account: p.account, limit });
+    const ran = await Promise.all(queries.map((args: string[]) => runFr(on, machine, args)));
+    const failed = ran.find((r) => "fail" in r);
+    if (failed && "fail" in failed) return failed.fail;
+    const terminals = (host.core.lines?.live() ?? []).map(withMachine);
+    const seen = new Set<string>();
+    const found: ChatRow[] = [];
+    let full = false;
+    for (const r of ran) {
+      const out = (r as { stdout: string }).stdout;
+      const parsed = fr.parseSessions(out);
+      const parseErr = fr.parseError(parsed);
+      if (parseErr) return unavailable("fr", machine, String(parseErr));
+      if ((parsed as any[]).length >= limit) full = true;
+      for (const s of parsed as any[]) {
+        const row = rowOf(s, machine, terminals);
+        if (row.id && !seen.has(row.id)) { seen.add(row.id); found.push(row); }
+      }
+    }
+    const folders = [...new Set(found.map((s) => (typeof s.directory === "string" ? s.directory : "")).filter((d) => d.startsWith("/") && !d.includes("\n")))].slice(0, REPOS_MAX_FOLDERS);
+    const { repos } = await reposOf(on, machine, folders);
+    const inside = found.filter((s) => fr.inScope({ directory: typeof s.directory === "string" ? s.directory : undefined }, scope, (f: string) => repos[f]));
+    const time = (s: ChatRow) => { const t = new Date(String(s.at ?? "")).getTime(); return Number.isFinite(t) ? t : 0; };
+    inside.sort((a, b) => time(b) - time(a));
+    const sessions = inside.slice(p.offset, p.offset + CHATS_PER_PAGE);
+    for (const s of sessions) chatsCache.set(s);
+    // A query that filled its page may have more behind it: say there is one more until the list ends.
+    const total = full ? inside.length + 1 : inside.length;
+    return { machine, sessions, total, facets: fr.facets(sessions), extra };
+  }
 
   ctx.addRoute("GET", "/api/chats/:machine/:id", async (req) => {
     const { q, agent, account, offset } = read(req);

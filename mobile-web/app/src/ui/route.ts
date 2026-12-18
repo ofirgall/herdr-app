@@ -1,5 +1,20 @@
 /** Hash routes (design D6: no router library). */
 
+/** What a card search is limited to: one machine's repos (git keys) and their display names. */
+export interface SearchScope { machine: string; repos: string[]; names: string[] }
+
+/** `scope=` of the search route: a JSON `[machine, repos, names]`, or undefined when it is unusable. */
+function parseScope(raw: string | null): SearchScope | undefined {
+  if (!raw) return undefined;
+  try {
+    const [machine, repos, names] = JSON.parse(raw) as [unknown, unknown, unknown];
+    const list = (x: unknown) => (Array.isArray(x) ? x.filter((v): v is string => typeof v === "string") : []);
+    const r = list(repos);
+    if (typeof machine !== "string" || !machine || !r.length) return undefined;
+    return { machine, repos: r, names: list(names) };
+  } catch { return undefined; }
+}
+
 export type Route =
   /** The Chats tab: the start tab (`#/`, an empty hash). */
   | { name: "chats" }
@@ -12,8 +27,8 @@ export type Route =
   /** `focus`: an agent to scroll to and flash ("Show in Spaces"). */
   | { name: "spaces"; focus?: { machineId: string; address: string } }
   | { name: "prs" }
-  /** `chats`: open on the Past chats tab (the New sheet's "Resume a past chat"). */
-  | { name: "search"; chats?: boolean }
+  /** `chats`: open on the Past chats tab (the New sheet's "Resume a past chat"). `scope`: Past chats limited to a Chats card (its machine, repo keys and names). */
+  | { name: "search"; chats?: boolean; scope?: SearchScope }
   /** One space's screen: its tabs, terminals and web panes. */
   | { name: "space"; machineId: string; spaceId: string }
   /** The Spaces tree rooted at one space. */
@@ -54,7 +69,11 @@ export function parseRoute(hash: string): Route {
   if (parts[0] === "spaces" && parts.length === 3) return { name: "tree", machineId: dec(parts[1]), spaceId: dec(parts[2]) };
   if (parts[0] === "space" && parts.length === 3) return { name: "space", machineId: dec(parts[1]), spaceId: dec(parts[2]) };
   if (parts[0] === "prs" && parts.length === 1) return { name: "prs" };
-  if (parts[0] === "search" && parts.length === 1) return /(?:^|&)chats=1(?:&|$)/.test(query) ? { name: "search", chats: true } : { name: "search" };
+  if (parts[0] === "search" && parts.length === 1) {
+    if (!/(?:^|&)chats=1(?:&|$)/.test(query)) return { name: "search" };
+    const scope = parseScope(new URLSearchParams(query).get("scope"));
+    return { name: "search", chats: true, ...(scope ? { scope } : {}) };
+  }
   if (parts[0] === "arrange" && parts.length === 1) return { name: "arrange" };
   if (parts[0] === "chat" && parts.length === 3) return { name: "chat", machineId: dec(parts[1]), id: dec(parts[2]) };
   if (parts[0] === "chat" && parts.length === 2) return { name: "chat", machineId: "", id: dec(parts[1]) };
@@ -83,7 +102,10 @@ export function hrefOf(r: Route): string {
     case "web": return `#/w/${encodeURIComponent(r.machineId)}/${encodeURIComponent(r.blockId)}`;
     case "spaces": return r.focus ? `#/spaces?focus=${encodeURIComponent(r.focus.machineId)}/${encodeURIComponent(r.focus.address)}` : "#/spaces";
     case "prs": return "#/prs";
-    case "search": return r.chats ? "#/search?chats=1" : "#/search";
+    case "search": {
+      if (!r.chats) return "#/search";
+      return r.scope ? `#/search?chats=1&scope=${encodeURIComponent(JSON.stringify([r.scope.machine, r.scope.repos, r.scope.names]))}` : "#/search?chats=1";
+    }
     case "space": return `#/space/${encodeURIComponent(r.machineId)}/${encodeURIComponent(r.spaceId)}`;
     case "tree": return `#/spaces/${encodeURIComponent(r.machineId)}/${encodeURIComponent(r.spaceId)}`;
     case "arrange": return "#/arrange";

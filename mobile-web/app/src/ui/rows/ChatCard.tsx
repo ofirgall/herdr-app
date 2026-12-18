@@ -4,7 +4,7 @@
  * mark and ctrl+N number; a closed one is a hollow, dimmed mark. Tap opens the conversation sheet,
  * long-press (or the dots) the action sheet; the header taps to fold and long-presses for its menu.
  */
-import type { Card, ChatRow, MoreRow } from "@herdr/agent-model/conversations.js";
+import type { Card, ChatRow, LessRow, MoreRow } from "@herdr/agent-model/conversations.js";
 import { Icon, StatusMark } from "../components";
 import { ago } from "../format";
 import { longPress } from "../hooks";
@@ -28,6 +28,9 @@ export interface ChatCardCtx {
   headerMenu(card: Card): void;
   newIn(card: Card): void;
   showMore(card: Card): void;
+  showLess(card: Card): void;
+  /** Opens Past chats limited to the card (cards with a `scope`). */
+  search(card: Card): void;
 }
 
 function Row({ row, ctx }: { row: ChatRow; ctx: ChatCardCtx }) {
@@ -65,6 +68,14 @@ function MoreButton({ row, card, ctx }: { row: MoreRow; card: Card; ctx: ChatCar
   );
 }
 
+function LessButton({ card, ctx }: { row: LessRow; card: Card; ctx: ChatCardCtx }) {
+  return (
+    <button class="more-row" data-testid="show-less" onClick={() => ctx.showLess(card)}>
+      <span class="mtext">Show less</span>
+    </button>
+  );
+}
+
 const counts = (card: Card): StatusCount[] => card.counts.status.map((s: { status: string; count: number }) => ({ status: (s.status === "error" ? "blocked" : s.status) as StatusCount["status"], count: s.count }));
 
 export function ChatCard({ card, ctx }: { card: Card; ctx: ChatCardCtx }) {
@@ -84,6 +95,9 @@ export function ChatCard({ card, ctx }: { card: Card; ctx: ChatCardCtx }) {
           <span class={`ktag ${card.offline ? "offline" : card.kind}`}>{card.offline ? "offline" : KIND_TAG[card.kind]}</span>
           <span class="grow" />
           {collapsed ? <StatusCounts counts={counts(card)} /> : null}
+          {card.scope && !card.offline ? (
+            <button class="plus-btn" data-testid="card-search" aria-label={`Search chats in ${card.title}`} onPointerDown={stop} onClick={(e) => { e.stopPropagation(); ctx.search(card); }}>{Icon.search()}</button>
+          ) : null}
           {card.kind === "repo" && !card.offline ? (
             <button class="plus-btn" aria-label={`New chat in ${card.title}`} onPointerDown={stop} onClick={(e) => { e.stopPropagation(); ctx.newIn(card); }}>{Icon.plus()}</button>
           ) : null}
@@ -93,7 +107,7 @@ export function ChatCard({ card, ctx }: { card: Card; ctx: ChatCardCtx }) {
       </div>
       {collapsed ? null : (
         <div class="crows">
-          {card.rows.map((r: ChatRow | MoreRow) => (r.kind === "more" ? <MoreButton key={r.id} row={r} card={card} ctx={ctx} /> : <Row key={r.id} row={r} ctx={ctx} />))}
+          {card.rows.map((r: ChatRow | MoreRow | LessRow) => (r.kind === "more" ? <MoreButton key={r.id} row={r} card={card} ctx={ctx} /> : r.kind === "less" ? <LessButton key={r.id} row={r} card={card} ctx={ctx} /> : <Row key={r.id} row={r} ctx={ctx} />))}
         </div>
       )}
     </section>

@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from "preact/hooks";
-import { facets, mergeMachines, shortDirectories } from "@herdr/agent-model/fr.js";
+import { SCOPE_REPOS, facets, mergeMachines, shortDirectories } from "@herdr/agent-model/fr.js";
 import type { ChatRow } from "../../host/api";
 import { searchOpen, type OpenResult, type SearchMachine } from "../../model/open-search";
 import { Icon, StatusMark } from "../components";
 import { useSubscription } from "../hooks";
-import { hrefOf, parseRoute, terminalHref, webHref } from "../route";
+import { hrefOf, parseRoute, terminalHref, webHref, type SearchScope } from "../route";
 import { useServices } from "../services";
 import { useAgentLinks } from "../open-agent";
 import { AGENT_COLORS } from "../theme";
@@ -40,7 +40,16 @@ export function SearchScreen() {
   const fr = useFeature("fr");
   const pastOn = fr.available;
   const showing = pastOn ? side : "open";
-  const past = usePastChats(query, showing === "past");
+  // A card's search (`#/search?chats=1&scope=…`): the chip limits Past chats to that card until it is removed.
+  const routeScope = () => { const r = parseRoute(location.hash); return r.name === "search" ? r.scope ?? null : null; };
+  const [scope, setScope] = useState<SearchScope | null>(routeScope);
+  useEffect(() => {
+    const on = () => { const s = routeScope(); if (s) setScope(s); };
+    window.addEventListener("hashchange", on);
+    return () => window.removeEventListener("hashchange", on);
+  }, []);
+  const removeScope = () => { setScope(null); history.replaceState(null, "", hrefOf({ name: "search", chats: true })); };
+  const past = usePastChats(query, showing === "past", scope);
   const sessions = machines.list().filter((s) => s.state.status.kind === "connected");
   const hideText = !!host.pairing.get()?.prefs?.hideText;
   const input: SearchMachine[] = sessions.map((s) => ({
@@ -67,7 +76,7 @@ export function SearchScreen() {
         </button>
       </div>
       {!pastOn && fr.reason && <p class="seg-note muted">{fr.reason}</p>}
-      {showing === "past" ? <PastChatsView past={past} query={query} hideText={hideText} /> : !sessions.length ? (
+      {showing === "past" ? <PastChatsView past={past} query={query} hideText={hideText} scope={scope} removeScope={removeScope} /> : !sessions.length ? (
         <div class="empty"><div class="big">No machine is connected</div></div>
       ) : !typed ? (
         <div class="empty"><div class="big">Find something that is open</div><div>Spaces, tabs, terminals and web panes on {sessions.length === 1 ? sessions[0]!.config.name : "your machines"}.</div></div>
@@ -130,11 +139,13 @@ export interface PastChats {
  * answer joins the merged list when it arrives; a newer query makes the answers of the old one unwelcome
  * (the host call has no abort, so they are dropped here).
  */
-export function usePastChats(query: string, active: boolean): PastChats {
+export function usePastChats(query: string, active: boolean, cardScope: SearchScope | null = null): PastChats {
   const { host } = useServices();
   const data = useHostData();
   const facts = factsOf(data);
-  const names = Object.keys(facts?.machineTools ?? {});
+  const known = Object.keys(facts?.machineTools ?? {});
+  // A card's scope is one machine's: only that machine is asked, with the scope.
+  const names = cardScope ? known.filter((m) => m === cardScope.machine) : known;
   const [machine, setMachine] = useState<string | null>(null);
   const [agent, setAgent] = useState<string | null>(null);
   const [account, setAccount] = useState<string | null>(null);
@@ -157,7 +168,7 @@ export function usePastChats(query: string, active: boolean): PastChats {
     for (const m of target) {
       const from = more ? states[m]?.sessions.length ?? 0 : 0;
       setStates((s) => ({ ...s, [m]: { status: "searching", sessions: more ? s[m]?.sessions ?? [] : [], total: more ? s[m]?.total ?? 0 : 0 } }));
-      void host.api.chats(token, { machine: m, q, ...(agent ? { agent } : {}), ...(account ? { account } : {}), ...(from ? { offset: from } : {}) }).then((res) => {
+      void host.api.chats(token, { machine: m, q, ...(agent ? { agent } : {}), ...(account ? { account } : {}), ...(from ? { offset: from } : {}), ...(cardScope ? { scope: { repos: cardScope.repos, names: cardScope.names } } : {}) }).then((res) => {
         if (n !== gen.current) return;
         if (res.ok) {
           const rows = res.data.sessions;
@@ -181,7 +192,7 @@ export function usePastChats(query: string, active: boolean): PastChats {
     if (!active || !askable.length) return;
     const t = setTimeout(() => run(askable, false), DEBOUNCE_MS);
     return () => clearTimeout(t);
-  }, [active, query.trim(), agent, account, askKey]);
+  }, [active, query.trim(), agent, account, askKey, cardScope?.machine, cardScope?.repos.join("\0")]);
   // Leaving the tab (or the screen) drops what is in flight.
   useEffect(() => () => { gen.current++; }, []);
 
@@ -211,7 +222,14 @@ const withSelected = (list: string[], sel: string | null): string[] => (sel && !
 const stateText = (s: MachineState): string =>
   s.status === "searching" ? "searching…" : s.status === "no-fr" ? "no fr" : s.status === "not-connected" ? "not connected" : s.status === "error" ? "error" : String(s.total);
 
-function PastChatsView({ past, query, hideText }: { past: PastChats; query: string; hideText: boolean }) {
+/** The scope chip's words: the names (three at most), "+N" for the rest and for repos beyond the search cap. */
+export function scopeLabel(scope: SearchScope): { text: string; extra: number } {
+  const names = scope.repos.map((r, i) => scope.names[i] || r.split("/").filter(Boolean).pop() || r);
+  const shown = names.slice(0, 3);
+  return { text: shown.join(", "), extra: names.length - shown.length };
+}
+
+function PastChatsView({ past, query, hideText, scope, removeScope }: { past: PastChats; query: string; hideText: boolean; scope: SearchScope | null; removeScope(): void }) {
   const text = query.trim();
   const inScope = past.machine ? [past.machine] : past.machines;
   const hints = inScope.filter((m) => {
@@ -229,6 +247,17 @@ function PastChatsView({ past, query, hideText }: { past: PastChats; query: stri
   const showAccount = past.accounts.length > 1;
   return (
     <div class="past">
+      {scope ? (() => {
+        const l = scopeLabel(scope);
+        const unsearched = Math.max(0, scope.repos.length - SCOPE_REPOS);
+        return (
+          <div class="chips" role="group" aria-label="Scope">
+            <button class="chip on scope-chip" data-testid="scope-chip" aria-label={`Remove the ${l.text} scope`} title={unsearched ? `${unsearched} more repos are not searched` : undefined} onClick={removeScope}>
+              {l.text}{l.extra ? ` +${l.extra}` : ""} <span aria-hidden="true">×</span>
+            </button>
+          </div>
+        );
+      })() : null}
       <div class="chips" role="group" aria-label="Machines">
         <button class={`chip ${past.machine === null ? "on" : ""}`} aria-pressed={past.machine === null} onClick={() => past.setMachine(null)}>all machines</button>
         {past.machines.map((m) => {

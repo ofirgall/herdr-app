@@ -50,6 +50,8 @@ export function ChatsScreen() {
       if (slot) navigate({ name: "new-space", machineId: slot.sessionId, ...(slot.on ? { on: slot.on } : {}), ...(card.sub ? { folder: card.sub } : {}) });
     },
     showMore: (card: Card) => c.showMore(card.id),
+    showLess: (card: Card) => c.showLess(card.id),
+    search: (card: Card) => { if (card.scope) navigate({ name: "search", chats: true, scope: { machine: card.machine, repos: card.scope.repos, names: card.scope.names } }); },
   };
 
   if (!c.slots.length) {

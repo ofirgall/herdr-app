@@ -123,7 +123,9 @@ with `+` between Chats and Spaces. A machine chip in every header opens Machines
   model (`shared/agent-model/conversations.js`), so the desktop's Chats view shows the same groups,
   nesting, order and numbers. Per machine: Pinned, your groups, one card per repo (worktrees under
   their repo), Archived (folded). Closed chats are fr's sessions of the last 14 days (10 per card, then
-  "Show N more"; "Show older" widens the window); an offline machine keeps its last list, greyed.
+  "Show N more", and "Show less" hides them again; "Show older" widens the window); an offline machine keeps its last list,
+  greyed. A repo or group card's search button opens Search › Past chats limited to it (a chip with its repo names,
+  "×" removes it): its repos with their worktrees, no 14-day limit.
   Needs the host for the closed chats (fr, `GET /api/chats/recent`); running chats come from the core.
   - Tap a row: the conversation sheet (status, fork origin, group, machine, folder, branch, agent,
     last prompt and reply, **Open** or **Resume**). Resume opens a tab in the open space for the
@@ -228,7 +230,7 @@ a paired device (`Authorization: Bearer <device token>`); an old host answers
 | `GET /api/projects/branches` | a repo's branches (`repo`) |
 | `GET /api/worktrees` | every checkout of the repo holding a folder |
 | `GET /api/new-space/options` | tiles, cards, a suggested branch and `ez` state for a machine |
-| `GET /api/chats` | past chats of one machine (`machine`, `q`, `agent`, `account`, `offset`) |
+| `GET /api/chats` | past chats of one machine (`machine`, `q`, `agent`, `account`, `offset`; `repo` + `name`, repeated, limit it to those repos and their worktrees, with no date limit) |
 | `GET /api/chats/recent` | the Chats tab's feed for one machine (`machine`, `days`): every session of the last `days` days (default 14) with the fork lineage and the git repo of each folder |
 | `GET /api/chats/worktree` | where a deleted worktree's branch can point (`machine`, `id`): local branch, its remote, a new branch from the default, another ref |
 | `GET /api/chats/:machine/:id` | a chat's preview |

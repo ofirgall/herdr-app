@@ -211,8 +211,9 @@ export interface ChatRow {
   snippet?: string;
   [k: string]: unknown;
 }
-export interface ChatQuery { machine?: string; q?: string; agent?: string; account?: string; offset?: number }
-export interface Chats { machine: string; sessions: ChatRow[]; total: number; facets: unknown }
+/** `scope`: only chats of these repos (git keys) and their worktrees, with no date limit (a Chats card's search). */
+export interface ChatQuery { machine?: string; q?: string; agent?: string; account?: string; offset?: number; scope?: { repos: string[]; names: string[] } }
+export interface Chats { machine: string; sessions: ChatRow[]; total: number; facets: unknown; /** A scoped search: the repos beyond the cap that were not searched. */ extra?: { repos: string[]; names: string[] } | null }
 /** `GET /api/chats/recent`: every session of the last `days` days of one machine, its fork lineage (the forks file's text) the git repo of each folder that exists and the folders that are gone. */
 export interface RecentChats { machine: string; days: number; sessions: ChatRow[]; total: number; lineage: string; repos: Record<string, string>; gone?: string[]; at: number }
 export interface ChatTurn { role: "user" | "agent" | "other" | (string & {}); text: string }
@@ -494,7 +495,10 @@ export class HostApi {
   }
 
   chats(token: string, q: ChatQuery = {}): Promise<DataResult<Chats>> {
-    return this.data("GET", `/api/chats${query({ machine: q.machine, q: q.q, agent: q.agent, account: q.account, offset: q.offset })}`, token);
+    const u = new URLSearchParams(query({ machine: q.machine, q: q.q, agent: q.agent, account: q.account, offset: q.offset }).slice(1));
+    for (const [i, repo] of (q.scope?.repos ?? []).entries()) { u.append("repo", repo); u.append("name", q.scope?.names[i] ?? ""); }
+    const text = u.toString();
+    return this.data("GET", `/api/chats${text ? `?${text}` : ""}`, token);
   }
 
   /** Where a deleted worktree's branch can point (for Resume). */

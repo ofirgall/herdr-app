@@ -38,6 +38,8 @@ describe("routes", () => {
       { name: "web", machineId: "m", blockId: "b1" },
       { name: "conversation", machineId: "host:mbp", address: "mac/t2" },
       { name: "conversation", machineId: "m", address: "t3", ask: "a/1 x" },
+      { name: "search", chats: true },
+      { name: "search", chats: true, scope: { machine: "mb air", repos: ["/w/drift", "/w/a,b:c&d"], names: ["drift", "a b"] } },
     ];
     for (const r of routes) expect(parseRoute(hrefOf(r)), hrefOf(r)).toEqual(r);
   });
@@ -48,6 +50,16 @@ describe("routes", () => {
     expect(hrefOf({ name: "tree", machineId: "m", spaceId: "s" })).toBe("#/spaces/m/s");
     expect(parseRoute("#/chat/abc")).toEqual({ name: "chat", machineId: "", id: "abc" });
     expect(parseRoute("#/chat/m/abc")).toEqual({ name: "chat", machineId: "m", id: "abc" });
+  });
+
+  it("the card search scope rides on the Past chats route and is ignored when unusable", () => {
+    const scope = { machine: "vps", repos: ["/w/drift"], names: ["drift"] };
+    expect(hrefOf({ name: "search", chats: true, scope })).toBe(`#/search?chats=1&scope=${encodeURIComponent('["vps",["/w/drift"],["drift"]]')}`);
+    expect(hrefOf({ name: "search", scope })).toBe("#/search"); // a scope needs Past chats
+    for (const bad of ["x", "[]", '["vps",[],[]]', '["",["/w/a"],[]]', '[1,["/w/a"],[]]']) {
+      expect(parseRoute(`#/search?chats=1&scope=${encodeURIComponent(bad)}`), bad).toEqual({ name: "search", chats: true });
+    }
+    expect(parseRoute("#/search?scope=%5B%22vps%22%2C%5B%22%2Fw%22%5D%2C%5B%5D%5D")).toEqual({ name: "search" });
   });
 
   it("the conversation route", () => {

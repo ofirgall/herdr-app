@@ -4,6 +4,7 @@
  * studio (this computer) at once, vps after 2 s, mac without fr (503 `fr`). Only machines in the demo snapshot's
  * `machineTools` are asked by the app.
  */
+import { inScope } from "@herdr/agent-model/fr.js";
 import type { ChatPreview, ChatRow } from "../../host/api";
 import type { DemoHandler } from "./index";
 import { reply } from "./index";
@@ -81,7 +82,11 @@ export const routes: DemoHandler[] = [
       if (machine === "mac") return reply(503, { unavailable: "fr", machine, error: "fr is not installed on mac" });
       if (unknown(machine)) return reply(404, { error: `unknown machine ${machine}` });
       const q = req.url.searchParams.get("q") ?? "";
-      const all = rows(machine, q, req.url.searchParams.get("agent") ?? "", req.url.searchParams.get("account") ?? "");
+      // A card's search: the `repo` keys (and `name`s) limit the rows to those repos, worktrees included, as the host does.
+      const repos = req.url.searchParams.getAll("repo");
+      const scope = repos.length ? { repos } : null;
+      const all = rows(machine, q, req.url.searchParams.get("agent") ?? "", req.url.searchParams.get("account") ?? "")
+        .filter((r) => inScope({ directory: String(r.directory) }, scope, (f: string) => (machine === "vps" ? REPOS[f] : undefined)));
       const offset = Number(req.url.searchParams.get("offset") ?? 0) || 0;
       const sessions = all.slice(offset);
       const agents = [...new Set(sessions.map((s) => s.agent))];

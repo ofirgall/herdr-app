@@ -5,6 +5,7 @@ import { createDemoServices } from "../../src/demo";
 import { AgentsScreen } from "../../src/ui/screens/Agents";
 import { ChatsScreen } from "../../src/ui/screens/Chats";
 import { parseRoute } from "../../src/ui/route";
+import { SearchScreen } from "../../src/ui/screens/Search";
 import { SpacesScreen } from "../../src/ui/screens/Spaces";
 import { SettingsScreen } from "../../src/ui/screens/Settings";
 import { HostWiring } from "../../src/ui/host-wiring";
@@ -71,6 +72,25 @@ describe("demo mode screens", () => {
     expect($$(card("Auth work")!, ".crow").map((r) => [r.querySelector(".name")!.textContent, r.className.match(/depth-(\d)/)![1]])).toEqual(
       expect.arrayContaining([["Rate limits", "0"], ["fix the login redirect", "1"], ["limits per account instead", "1"]]));
     expect(card("api")!.querySelector(".crow.closed .mark.closed")).not.toBeNull();
+    // Show less hides what was revealed again; Show more brings it back
+    expect(card("api")!.querySelector("[data-testid=show-less]")).not.toBeNull();
+    await act(() => { (card("api")!.querySelector("[data-testid=show-less]") as HTMLElement).click(); });
+    expect(card("api")!.querySelector(".crow.closed")).toBeNull();
+    expect(card("api")!.querySelector("[data-testid=show-less]")).toBeNull();
+    await act(() => { (card("api")!.querySelector("[data-testid=show-more]") as HTMLElement).click(); });
+    expect(card("api")!.querySelector(".crow.closed")).not.toBeNull();
+    // the card's search button: Past chats limited to the api repo (its worktrees included, other repos not)
+    await act(() => { (card("api")!.querySelector("[data-testid=card-search]") as HTMLElement).click(); });
+    const scope = parseRoute(location.hash);
+    expect(scope).toMatchObject({ name: "search", chats: true, scope: { machine: "vps", repos: ["/home/me/code/api"], names: ["api"] } });
+    const found = await mount(services, <SearchScreen />);
+    cleanup.push(found.unmount);
+    await until(() => !!$(found.root, "[data-testid=scope-chip]") && $$(found.root, ".chat-result").length > 0, "scoped past chats", 8000);
+    const dirs = $$(found.root, ".chat-result .result-sub").map((e) => e.textContent ?? "");
+    expect(dirs.length).toBeGreaterThan(0);
+    expect(dirs.every((d) => /^(api|api-fix|sqlite-store) · /.test(d))).toBe(true); // the repo, its worktree and its gone worktree; not relay, web or notes
+    expect($(found.root, "[data-testid=scope-chip]")!.textContent).toContain("api");
+    history.replaceState(null, "", "#/");
     expect(card("Archived")).toBeTruthy();
     expect($$(chats.root, ".crow .num").map((e) => e.textContent)).toEqual(["1", "2", "3", "4", "5", "6", "7", "8", "9", "10"]);
     expect(chats.root.textContent).toContain("fr is not installed on mac");
