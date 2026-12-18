@@ -62,7 +62,11 @@ describe("demo mode screens", () => {
     cleanup.push(chats.unmount);
     const card = (name: string) => $$(chats.root, "[data-testid=chat-card]").find((c) => c.querySelector(".sname")!.textContent === name);
     // fr answers after 2 s for vps: closed chats, repo names and the fork appear
-    await until(() => !!card("Auth work") && /limits per account/.test(card("Auth work")!.textContent ?? ""), "vps chats", 8000);
+    // closed chats start behind "Show N more" (and a repo with none running is not drawn): open the two cards
+    await until(() => !!card("Auth work") && !!card("Auth work")!.querySelector("[data-testid=show-more]") && !!card("api")?.querySelector("[data-testid=show-more]"), "vps chats", 8000);
+    expect(card("api")!.querySelector(".crow.closed")).toBeNull();
+    for (const name of ["Auth work", "api"]) await act(() => { (card(name)!.querySelector("[data-testid=show-more]") as HTMLElement).click(); });
+    await until(() => /limits per account/.test(card("Auth work")!.textContent ?? ""), "closed chats shown", 4000);
     expect($$(card("Pinned")!, ".crow .name").map((e) => e.textContent)).toEqual(["audit table migration"]);
     expect($$(card("Auth work")!, ".crow").map((r) => [r.querySelector(".name")!.textContent, r.className.match(/depth-(\d)/)![1]])).toEqual(
       expect.arrayContaining([["Rate limits", "0"], ["fix the login redirect", "1"], ["limits per account instead", "1"]]));

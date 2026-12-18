@@ -15,6 +15,8 @@ beforeAll(() => {
 });
 const cleanup: (() => unknown)[] = [];
 afterEach(async () => { for (const f of cleanup.splice(0)) await f(); closeAllSheets(); history.replaceState(null, "", "#/"); chatsUi.value = { days: 14, more: {} }; });
+// every card reveals all its closed chats (the screen starts with none)
+const ALL = new Proxy({} as Record<string, number>, { get: () => 999 });
 const $ = (r: ParentNode, s: string) => r.querySelector(s) as HTMLElement | null;
 const $$ = (r: ParentNode, s: string) => [...r.querySelectorAll(s)] as HTMLElement[];
 const text = (e: Element | null) => e?.textContent ?? "";
@@ -44,6 +46,7 @@ const sessions = [fr("a", "limits", "/w/app", 3), fr("b", "audit", "/w/app", 4),
 
 async function mount(doc: unknown = { v: 1, groups: [{ id: "g-1", name: "Auth work" }] }) {
   history.replaceState(null, "", "#/");
+  chatsUi.value = { days: 14, more: ALL }; // closed chats sit behind "Show more"; these tests act on them
   let store!: ReturnType<typeof docStore>;
   const s = makeServices({ vps: { terminals, setup: (p) => { store = docStore(p, doc); } } }, { configs: [config("vps")] });
   s.services.chats.patch("vps", { recent: { days: 14, at: Date.now(), repos: { "/w/app": "/w/app/.git" }, gone: ["/w/.ez/app/x"], lineage: "", sessions: sessions as any } });

@@ -16,6 +16,13 @@ const run = (machines, o = {}) => build({ machines, now: NOW, ...o });
 const card = (r, title) => r.cards.find((c) => c.title === title);
 const chats = (c) => c.rows.filter((r) => r.kind === "chat");
 const keys = (c) => chats(c).map((r) => r.key);
+// Closed chats sit behind "Show more" and a repo card needs a running chat. Scenarios about how closed chats
+// are grouped, nested and ordered reveal them all (ALL) and keep the repo drawn with a running anchor chat
+// (live) that the assertions then leave out (closed).
+const ALL = new Proxy({}, { get: () => 999 });
+const live = (folder = "/w/app") => term(`t-live-${folder}`, `live-${folder}`, { folder });
+const closed = (c) => chats(c).filter((r) => !r.running);
+const closedKeys = (c) => closed(c).map((r) => r.key);
 
 describe("A conversation is a session on a machine", () => {
   test("scenario: live and closed are one row", () => {
@@ -42,47 +49,79 @@ describe("A conversation is a session on a machine", () => {
   });
 
   test("a closed row is a session no terminal carries", () => {
-    const r = run([mach({ terminals: [term("t1", "a")], sessions: [sess("a"), sess("b")] })]);
+    const r = run([mach({ terminals: [term("t1", "a")], sessions: [sess("a"), sess("b")] })], { more: ALL });
     const rows = chats(r.cards[0]);
     expect(rows.map((x) => [x.key, x.running])).toEqual([["claude:a", true], ["claude:b", false]]);
   });
 });
 
 describe("Closed conversations window", () => {
-  test("scenario: busy repo - 10 newest and Show 15 more", () => {
-    const sessions = Array.from({ length: 25 }, (_, i) => sess(`s${String(i).padStart(2, "0")}`, { timestamp: iso(1 + i * 0.4) }));
-    const c = run([mach({ sessions })]).cards[0];
-    expect(keys(c)).toEqual(sessions.slice(0, PER_GROUP).map((s) => `claude:${s.id}`));
-    expect(c.rows.at(-1)).toMatchObject({ kind: "more", hidden: 15, cardId: c.id });
-    expect(c.counts).toMatchObject({ closed: 25, total: 25, running: 0 });
+  const busy = () => Array.from({ length: 25 }, (_, i) => sess(`s${String(i).padStart(2, "0")}`, { timestamp: iso(1 + i * 0.4) }));
+  const idOf = (sessions) => card(run([mach({ sessions, terminals: [live()] })]), "app").id;
+
+  test("scenario: busy repo - closed chats are hidden, Show 25 more reveals them all", () => {
+    const sessions = busy();
+    const c = card(run([mach({ sessions, terminals: [live()] })]), "app");
+    expect(closedKeys(c)).toEqual([]);
+    expect(c.rows.at(-1)).toMatchObject({ kind: "more", hidden: 25, cardId: c.id });
+    expect(c.counts).toMatchObject({ closed: 25, total: 26, running: 1 });
   });
 
-  test("Show more pages in: the `more` state reveals further rows", () => {
-    const sessions = Array.from({ length: 25 }, (_, i) => sess(`s${String(i).padStart(2, "0")}`, { timestamp: iso(1 + i * 0.4) }));
-    const id = run([mach({ sessions })]).cards[0].id;
-    const c = run([mach({ sessions })], { more: { [id]: 10 } }).cards[0];
-    expect(chats(c)).toHaveLength(20);
+  test("the first Show more reveals 10 (the newest), then it pages in", () => {
+    const sessions = busy();
+    const id = idOf(sessions);
+    const first = card(run([mach({ sessions, terminals: [live()] })], { more: { [id]: PER_GROUP } }), "app");
+    expect(closedKeys(first)).toEqual(sessions.slice(0, PER_GROUP).map((s) => `claude:${s.id}`));
+    expect(first.rows.at(-1).hidden).toBe(15);
+    const c = card(run([mach({ sessions, terminals: [live()] })], { more: { [id]: 2 * PER_GROUP } }), "app");
+    expect(closed(c)).toHaveLength(20);
     expect(c.rows.at(-1).hidden).toBe(5);
-    const all = run([mach({ sessions })], { more: new Map([[id, 15]]) }).cards[0];
+    const all = card(run([mach({ sessions, terminals: [live()] })], { more: new Map([[id, 25]]) }), "app");
     expect(all.rows.some((r) => r.kind === "more")).toBe(false);
+  });
+
+  test("a user group hides its closed chats too, and its card stays when it has only closed ones", () => {
+    const doc = { v: 1, groups: [{ id: "g-1", name: "Auth" }], chats: { "claude:a": { group: "g-1" }, "claude:b": { group: "g-1" } } };
+    const sessions = [sess("a"), sess("b", { timestamp: iso(2) })];
+    const r = run([mach({ doc, sessions })]);
+    expect(r.cards.map((c) => [c.kind, c.title, keys(c)])).toEqual([["group", "Auth", []]]);
+    expect(r.cards[0].rows).toMatchObject([{ kind: "more", hidden: 2 }]);
+    expect(keys(run([mach({ doc, sessions })], { more: { [r.cards[0].id]: PER_GROUP } }).cards[0])).toEqual(["claude:a", "claude:b"]);
+  });
+
+  test("a repo with only closed chats has no card", () => {
+    const r = run([mach({ sessions: [sess("a"), sess("b", { directory: "/w/other" })], terminals: [live("/w/other")] })]);
+    expect(r.cards.map((c) => c.title)).toEqual(["other"]);
+    expect(run([mach({ sessions: [sess("a")] })]).cards).toEqual([]);
+    // its closed chats stay out even when a "Show more" state names the card
+    const id = idOf([]);
+    expect(run([mach({ sessions: [sess("a")] })], { more: { [id]: 99 } }).cards).toEqual([]);
+  });
+
+  test("a pinned closed chat still shows in Pinned; an archived one in Archived", () => {
+    const doc = { v: 1, chats: { "claude:a": { pinned: 1 }, "claude:b": { archived: 5 } } };
+    const r = run([mach({ doc, sessions: [sess("a"), sess("b")] })]);
+    expect(r.cards.map((c) => [c.title, keys(c)])).toEqual([["Pinned", ["claude:a"]], ["Archived", ["claude:b"]]]);
   });
 
   test("running chats are never paged out", () => {
     const sessions = Array.from({ length: 12 }, (_, i) => sess(`s${i}`, { timestamp: iso(1 + i) }));
     const c = run([mach({ sessions, terminals: [term("t1", "s11")] })]).cards[0];
-    expect(keys(c)).toContain("claude:s11");
+    expect(keys(c)).toEqual(["claude:s11"]);
+    expect(c.rows.at(-1)).toMatchObject({ kind: "more", hidden: 11 });
   });
 
   test("14 days by default, wider on request; no agent or folder is filtered out", () => {
     const sessions = [sess("new"), sess("old", { timestamp: iso(20) })];
-    expect(keys(run([mach({ sessions })]).cards[0])).toEqual(["claude:new"]);
-    expect(run([mach({ sessions })], { days: 28 }).cards.flatMap(chats)).toHaveLength(2);
+    const terminals = [live()];
+    expect(closedKeys(run([mach({ sessions, terminals })], { more: ALL }).cards[0])).toEqual(["claude:new"]);
+    expect(run([mach({ sessions, terminals })], { days: 28, more: ALL }).cards.flatMap(closed)).toHaveLength(2);
   });
 
   test("scenario: scratch folders appear in their own group like any other", () => {
-    const r = run([mach({ sessions: [sess("t", { directory: "/tmp/scratch-1", agent: "codex" })] })]);
+    const r = run([mach({ sessions: [sess("t", { directory: "/tmp/scratch-1", agent: "codex" })], terminals: [live("/tmp/scratch-1")] })], { more: ALL });
     expect(r.cards[0]).toMatchObject({ kind: "repo", title: "scratch-1", sub: "/tmp/scratch-1" });
-    expect(chats(r.cards[0])[0].key).toBe("codex:t");
+    expect(closed(r.cards[0])[0].key).toBe("codex:t");
   });
 });
 
@@ -105,34 +144,34 @@ describe("Automatic repo groups", () => {
 
   test("scenario: worktree chat - in the drift group with the main checkout's conversations", () => {
     const repoOf = (f) => (f === "/Users/me/workspace/work/drift" ? "/Users/me/workspace/work/drift/.git" : null);
-    const r = run([mach({ repoOf, sessions: [
+    const r = run([mach({ repoOf, terminals: [live("/Users/me/workspace/work/drift")], sessions: [
       sess("main", { directory: "/Users/me/workspace/work/drift" }),
       sess("ez", { directory: "/Users/me/workspace/work/.ez/drift/scale-issues", timestamp: iso(2) }),
       sess("cl", { directory: "/Users/me/workspace/work/drift/.claude/worktrees/x", timestamp: iso(3) }),
-    ] })]);
+    ] })], { more: ALL });
     expect(r.cards).toHaveLength(1);
     expect(r.cards[0]).toMatchObject({ kind: "repo", title: "drift" });
-    expect(keys(r.cards[0])).toEqual(["claude:main", "claude:ez", "claude:cl"]);
+    expect(closedKeys(r.cards[0])).toEqual(["claude:main", "claude:ez", "claude:cl"]);
   });
 
   test("scenario: not a repo - the group is that folder", () => {
-    const r = run([mach({ sessions: [sess("a", { directory: "/home/me/notes" })] })]);
+    const r = run([mach({ sessions: [sess("a", { directory: "/home/me/notes" })], terminals: [live("/home/me/notes")] })]);
     expect(r.cards[0]).toMatchObject({ title: "notes", sub: "/home/me/notes" });
   });
 
   test("a chat the document puts in a user group is there; an unknown group means its automatic one", () => {
     const doc = { v: 1, groups: [{ id: "g-1", name: "Auth" }], chats: { "claude:a": { group: "g-1" }, "claude:b": { group: "g-gone" } } };
-    const r = run([mach({ doc, sessions: [sess("a"), sess("b", { timestamp: iso(2) })] })]);
-    expect(r.cards.map((c) => [c.title, c.kind, keys(c)])).toEqual([["Auth", "group", ["claude:a"]], ["app", "repo", ["claude:b"]]]);
+    const r = run([mach({ doc, sessions: [sess("a"), sess("b", { timestamp: iso(2) })], terminals: [live()] })], { more: ALL });
+    expect(r.cards.map((c) => [c.title, c.kind, closedKeys(c)])).toEqual([["Auth", "group", ["claude:a"]], ["app", "repo", ["claude:b"]]]);
   });
 });
 
 describe("Nesting", () => {
   const forks = [{ child: "b", parent: "a", at: 1 }];
   test("scenario: fork - b is drawn under a", () => {
-    const c = run([mach({ sessions: [sess("a", { timestamp: iso(2) }), sess("b")], lineage: forks })]).cards[0];
-    expect(chats(c).map((r) => [r.key, r.depth, r.parent, r.forkOf])).toEqual([["claude:a", 0, null, null], ["claude:b", 1, "claude:a", "claude:a"]]);
-    expect(chats(c)[0].children).toBe(1);
+    const c = run([mach({ sessions: [sess("a", { timestamp: iso(2) }), sess("b")], lineage: forks, terminals: [live()] })], { more: ALL }).cards[0];
+    expect(closed(c).map((r) => [r.key, r.depth, r.parent, r.forkOf])).toEqual([["claude:a", 0, null, null], ["claude:b", 1, "claude:a", "claude:a"]]);
+    expect(closed(c)[0].children).toBe(1);
   });
 
   test("the claude.forked_from label nests a running fork too", () => {
@@ -142,45 +181,48 @@ describe("Nesting", () => {
 
   test("scenario: manual nest wins - c is a fork of b, the document says a", () => {
     const doc = { v: 1, chats: { "claude:c": { parent: "claude:a" } } };
-    const c = run([mach({ doc, lineage: [{ child: "c", parent: "b", at: 1 }], sessions: [sess("a", { timestamp: iso(3) }), sess("b", { timestamp: iso(2) }), sess("c")] })]).cards[0];
-    expect(chats(c).map((r) => [r.key, r.depth, r.parent, r.forkOf])).toEqual([
+    const c = run([mach({ doc, lineage: [{ child: "c", parent: "b", at: 1 }], terminals: [live()], sessions: [sess("a", { timestamp: iso(3) }), sess("b", { timestamp: iso(2) }), sess("c")] })], { more: ALL }).cards[0];
+    expect(closed(c).map((r) => [r.key, r.depth, r.parent, r.forkOf])).toEqual([
       ["claude:b", 0, null, null], ["claude:a", 0, null, null], ["claude:c", 1, "claude:a", "claude:b"],
     ]);
   });
 
   test("`root` detaches a fork; a parent that is unknown or archived is ignored", () => {
     const sessions = [sess("a", { timestamp: iso(2) }), sess("b")];
-    const detached = run([mach({ sessions, lineage: forks, doc: { v: 1, chats: { "claude:b": { root: true } } } })]).cards[0];
-    expect(chats(detached).map((r) => r.depth)).toEqual([0, 0]);
-    const unknown = run([mach({ sessions, doc: { v: 1, chats: { "claude:b": { parent: "claude:zz" } } } })]).cards[0];
-    expect(chats(unknown).map((r) => r.depth)).toEqual([0, 0]);
-    const archivedParent = run([mach({ sessions, lineage: forks, doc: { v: 1, chats: { "claude:a": { archived: 5 } } } })]);
-    expect(card(archivedParent, "app").rows.map((r) => [r.key, r.depth])).toEqual([["claude:b", 0]]);
+    const terminals = [live()];
+    const detached = run([mach({ sessions, terminals, lineage: forks, doc: { v: 1, chats: { "claude:b": { root: true } } } })], { more: ALL }).cards[0];
+    expect(closed(detached).map((r) => r.depth)).toEqual([0, 0]);
+    const unknown = run([mach({ sessions, terminals, doc: { v: 1, chats: { "claude:b": { parent: "claude:zz" } } } })], { more: ALL }).cards[0];
+    expect(closed(unknown).map((r) => r.depth)).toEqual([0, 0]);
+    const archivedParent = run([mach({ sessions, terminals, lineage: forks, doc: { v: 1, chats: { "claude:a": { archived: 5 } } } })], { more: ALL });
+    expect(closed(card(archivedParent, "app")).map((r) => [r.key, r.depth])).toEqual([["claude:b", 0]]);
     expect(keys(card(archivedParent, "Archived"))).toEqual(["claude:a"]);
   });
 
   test("a child is always in its root's group", () => {
     const doc = { v: 1, groups: [{ id: "g-1", name: "Auth" }], chats: { "claude:a": { group: "g-1" }, "claude:b": { group: "g-gone" } } };
-    const r = run([mach({ doc, sessions: [sess("a", { timestamp: iso(2) }), sess("b", { directory: "/elsewhere/x" })], lineage: forks })]);
+    const r = run([mach({ doc, sessions: [sess("a", { timestamp: iso(2) }), sess("b", { directory: "/elsewhere/x" })], lineage: forks })], { more: ALL });
     expect(r.cards.map((c) => [c.title, keys(c)])).toEqual([["Auth", ["claude:a", "claude:b"]]]);
   });
 
   test("nesting never forms a cycle (the smallest key becomes the top)", () => {
     const doc = { v: 1, chats: { "claude:a": { parent: "claude:b" }, "claude:b": { parent: "claude:c" }, "claude:c": { parent: "claude:a" } } };
-    const c = run([mach({ doc, sessions: [sess("a"), sess("b"), sess("c")] })]).cards[0];
-    expect(chats(c).map((r) => [r.key, r.depth])).toEqual([["claude:a", 0], ["claude:c", 1], ["claude:b", 2]]);
-    const twoFork = run([mach({ sessions: [sess("a"), sess("b")], lineage: [{ child: "a", parent: "b" }, { child: "b", parent: "a" }] })]).cards[0];
-    expect(chats(twoFork).map((r) => r.depth).sort()).toEqual([0, 1]);
-    expect(run([mach({ sessions: [sess("a")], lineage: [{ child: "a", parent: "a" }] })]).cards[0].rows).toHaveLength(1);
+    const terminals = [live()];
+    const c = run([mach({ doc, terminals, sessions: [sess("a"), sess("b"), sess("c")] })], { more: ALL }).cards[0];
+    expect(closed(c).map((r) => [r.key, r.depth])).toEqual([["claude:a", 0], ["claude:c", 1], ["claude:b", 2]]);
+    const twoFork = run([mach({ terminals, sessions: [sess("a"), sess("b")], lineage: [{ child: "a", parent: "b" }, { child: "b", parent: "a" }] })], { more: ALL }).cards[0];
+    expect(closed(twoFork).map((r) => r.depth).sort()).toEqual([0, 1]);
+    expect(closed(run([mach({ terminals, sessions: [sess("a")], lineage: [{ child: "a", parent: "a" }] })], { more: ALL }).cards[0])).toHaveLength(1);
   });
 });
 
 describe("Order", () => {
   test("scenario: manual order - x above y, then the rest by recency", () => {
     const sessions = [sess("new", { timestamp: iso(1) }), sess("y", { timestamp: iso(2) }), sess("x", { timestamp: iso(5) })];
-    expect(keys(run([mach({ sessions })]).cards[0])).toEqual(["claude:new", "claude:y", "claude:x"]);
+    const terminals = [live()];
+    expect(closedKeys(run([mach({ sessions, terminals })], { more: ALL }).cards[0])).toEqual(["claude:new", "claude:y", "claude:x"]);
     const doc = d.withOrder(null, ["claude:x", "claude:y"]);
-    expect(keys(run([mach({ sessions, doc })]).cards[0])).toEqual(["claude:x", "claude:y", "claude:new"]);
+    expect(closedKeys(run([mach({ sessions, doc, terminals })], { more: ALL }).cards[0])).toEqual(["claude:x", "claude:y", "claude:new"]);
   });
   test("pinned chats go to Pinned in pin order; running ones need no section", () => {
     const doc = { v: 1, chats: { "claude:b": { pinned: 20 }, "claude:a": { pinned: 10 } } };
@@ -190,8 +232,8 @@ describe("Order", () => {
   });
   test("a pinned child is lifted out of its parent, with its own children", () => {
     const lineage = [{ child: "b", parent: "a" }, { child: "c", parent: "b" }];
-    const r = run([mach({ lineage, doc: { v: 1, chats: { "claude:b": { pinned: 1 } } }, sessions: [sess("a", { timestamp: iso(3) }), sess("b", { timestamp: iso(2) }), sess("c")] })]);
-    expect(r.cards.map((c) => [c.title, chats(c).map((x) => [x.key, x.depth])])).toEqual([
+    const r = run([mach({ lineage, doc: { v: 1, chats: { "claude:b": { pinned: 1 } } }, sessions: [sess("a", { timestamp: iso(3) }), sess("b", { timestamp: iso(2) }), sess("c")], terminals: [live()] })], { more: ALL });
+    expect(r.cards.map((c) => [c.title, closed(c).map((x) => [x.key, x.depth])])).toEqual([
       ["Pinned", [["claude:b", 0], ["claude:c", 1]]], ["app", [["claude:a", 0]]],
     ]);
   });
@@ -204,7 +246,9 @@ describe("Card order", () => {
   ];
   test("Pinned, ordered groups, unordered repos by recent activity, Archived", () => {
     const doc = { v: 1, groups: [{ id: "g-1", name: "Mine" }, { id: "repo:/w/ordered", name: "ordered" }], chats: { "claude:p1": { pinned: 1 }, "claude:p2": { archived: 5 }, "claude:p4": { group: "repo:/w/ordered" } } };
-    const r = run([mach({ doc, sessions: [...sessions, sess("p5", { directory: "/w/x", timestamp: iso(4), }), sess("p6", { directory: "/w/y", timestamp: iso(1.5), })] })]);
+    // a repo is drawn only with a running chat: p3-p6 run (their session times keep the recency order)
+    const terminals = ["p3", "p4", "p5", "p6"].map((id) => term(`t-${id}`, id));
+    const r = run([mach({ doc, terminals, sessions: [...sessions, sess("p5", { directory: "/w/x", timestamp: iso(4), }), sess("p6", { directory: "/w/y", timestamp: iso(1.5), })] })]);
     expect(r.cards.map((c) => [c.kind, c.title])).toEqual([
       ["pinned", "Pinned"], ["group", "Mine"], ["repo", "ordered"], ["repo", "y"], ["repo", "mid"], ["repo", "x"], ["archived", "Archived"],
     ]);
@@ -212,19 +256,20 @@ describe("Card order", () => {
   });
   test("scenario: new repo - its card appears after the ordered groups", () => {
     const doc = { v: 1, groups: [{ id: "g-1", name: "Mine" }] };
-    const r = run([mach({ doc, sessions: [sess("n", { directory: "/w/never-seen" })] })]);
+    const r = run([mach({ doc, terminals: [live("/w/never-seen")], sessions: [sess("n", { directory: "/w/never-seen" })] })]);
     expect(r.cards.map((c) => c.title)).toEqual(["Mine", "never-seen"]);
     expect(r.cards[0].rows).toEqual([]);
   });
   test("a placed repo group with no chats shows nothing; a minimized one is folded until expanded", () => {
     const doc = { v: 1, groups: [{ id: "repo:/w/gone", name: "gone", minimized: true }, { id: "repo:/w/app", name: "app", minimized: true }] };
-    const r = run([mach({ doc, sessions: [sess("a")] })]);
+    const m = () => mach({ doc, terminals: [live()], sessions: [sess("a")] });
+    const r = run([m()], { more: ALL });
     expect(r.cards.map((c) => [c.title, c.folded, c.minimized])).toEqual([["app", true, true]]);
-    expect(chats(r.cards[0])).toHaveLength(1); // rows are there: the caller draws the header only
-    expect(run([mach({ doc, sessions: [sess("a")] })], { expanded: [r.cards[0].id] }).cards[0].folded).toBe(false);
+    expect(closed(r.cards[0])).toHaveLength(1); // rows are there: the caller draws the header only
+    expect(run([m()], { expanded: [r.cards[0].id] }).cards[0].folded).toBe(false);
   });
   test("cards are per machine, machines in input order", () => {
-    const r = run([mach({ name: "b", sessions: [sess("a")] }), mach({ name: "a", sessions: [sess("a")] })]);
+    const r = run([mach({ name: "b", sessions: [sess("a")], terminals: [live()] }), mach({ name: "a", sessions: [sess("a")], terminals: [live()] })]);
     expect(r.cards.map((c) => c.machine)).toEqual(["b", "a"]);
     expect(new Set(r.cards.map((c) => c.id)).size).toBe(2);
   });
@@ -235,7 +280,7 @@ describe("Index for running conversations", () => {
     const doc = { v: 1, groups: [{ id: "repo:/w/b", name: "b", minimized: true }], chats: { "claude:z": { pinned: 1 } } };
     const r = run([mach({ doc, sessions: [
       sess("a", { directory: "/w/a" }), sess("b", { directory: "/w/b" }), sess("z", { directory: "/w/z" }), sess("closed", { directory: "/w/a", timestamp: iso(3) }),
-    ], terminals: [term("t1", "a"), term("t2", "b"), term("t3", "z")] })]);
+    ], terminals: [term("t1", "a"), term("t2", "b"), term("t3", "z")] })], { more: ALL });
     expect(r.cards.map((c) => c.title)).toEqual(["Pinned", "b", "a"]);
     expect([...r.index].map(([n, row]) => [n, row.key])).toEqual([[1, "claude:z"], [2, "claude:b"], [3, "claude:a"]]);
     expect(r.cards[1].folded).toBe(true);
@@ -254,8 +299,8 @@ describe("Index for running conversations", () => {
 describe("Archive visibility", () => {
   const doc = { v: 1, chats: { "claude:a": { archived: 5 } } };
   test("an archived conversation is listed only under Archived", () => {
-    const r = run([mach({ doc, sessions: [sess("a"), sess("b")] })]);
-    expect(r.cards.map((c) => [c.title, keys(c)])).toEqual([["app", ["claude:b"]], ["Archived", ["claude:a"]]]);
+    const r = run([mach({ doc, terminals: [live()], sessions: [sess("a"), sess("b")] })], { more: ALL });
+    expect(r.cards.map((c) => [c.title, closedKeys(c)])).toEqual([["app", ["claude:b"]], ["Archived", ["claude:a"]]]);
     expect(r.cards[1].rows[0]).toMatchObject({ archived: 5, depth: 0 });
   });
   test("scenario: archived chat resumed elsewhere - it shows in its group as running", () => {
@@ -320,8 +365,8 @@ describe("One model for both clients", () => {
 
 describe("titles and row fields", () => {
   test("the document's title wins over fr's and is exposed for Rename", () => {
-    const r = run([mach({ doc: { v: 1, chats: { "claude:a": { title: "Mine" } } }, sessions: [sess("a")] })]);
-    expect(chats(r.cards[0])[0]).toMatchObject({ title: "Mine", custom: "Mine" });
+    const r = run([mach({ doc: { v: 1, chats: { "claude:a": { title: "Mine" } } }, sessions: [sess("a")], terminals: [live()] })], { more: ALL });
+    expect(closed(r.cards[0])[0]).toMatchObject({ title: "Mine", custom: "Mine" });
   });
   test("a running chat fr does not list yet counts as now and shows the terminal's folder and title", () => {
     const r = run([mach({ terminals: [term("t1", "n", { folder: "/w/fresh", title: "starting" })] })]);

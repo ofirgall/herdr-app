@@ -41,6 +41,7 @@ describe("Chats tab", () => {
   const doc = { v: 1, chats: { "claude:b": { pinned: 5 }, "claude:old": { archived: 9 } } };
 
   it("draws the model's cards: Pinned, a repo card with its closed chats hollow and nested forks, Archived folded; numbers on running rows", async () => {
+    chatsUi.value = { days: 14, more: new Proxy({} as Record<string, number>, { get: () => 999 }) }; // closed chats start behind "Show more"
     const e = await mount({ vps: { terminals, doc: undefined, setup: (p) => p.on("doc.get", (q: any) => ({ value: q.name === "herdr.conversations" ? doc : null, version: 1 })) } }, ({ services }) => {
       services.chats.patch("vps", { recent: { days: 14, at: Date.now(), repos: { "/w/app": "/w/app/.git" }, lineage: "kid\ta\t1\t\t\n", sessions: [
         fr("a", "limits", "/w/app", 3), fr("b", "audit", "/w/app", 4), fr("kid", "fork of a", "/w/app", 60), fr("c", "closed one", "/w/app", 120), fr("old", "archived one", "/w/app", 300),
@@ -86,13 +87,20 @@ describe("Chats tab", () => {
     expect($(e.root, ".ccard .ktag.offline")!.textContent).toBe("offline");
   });
 
-  it("Show more reveals ten more closed chats; the model pages", async () => {
+  it("closed chats start behind Show N more; each click reveals ten more, newest first, and a repo with none running has no card", async () => {
     const many = Array.from({ length: 25 }, (_, i) => fr(`s${i}`, `chat ${i}`, "/w/big", 10 + i));
-    const e = await mount({ vps: { terminals: [] } }, ({ services }) => { services.chats.patch("vps", { recent: { days: 14, at: Date.now(), repos: {}, lineage: "", sessions: many as any } }); });
+    const e = await mount({ vps: { terminals: [{ ...agentRecord("t9", "idle", { cwd: "/w/big" }), ...ses("claude", "live") }] } }, ({ services }) => {
+      services.chats.patch("vps", { recent: { days: 14, at: Date.now(), repos: {}, lineage: "", sessions: [...many, fr("live", "running one", "/w/big", 1), fr("idle", "idle repo chat", "/w/idle", 2)] as any } });
+    });
     await until(() => !!$(e.root, "[data-testid=show-more]"), "more row");
-    expect($$(e.root, ".crow")).toHaveLength(10);
-    expect($(e.root, "[data-testid=show-more]")!.textContent).toContain("Show 10 more");
+    expect($$(e.root, ".crow").map((r) => r.textContent).join()).not.toContain("chat 0");
+    expect($$(e.root, ".crow")).toHaveLength(1); // the running chat only
+    expect($(e.root, "[data-testid=show-more]")!.textContent).toContain("Show 10 more (25 older)");
+    expect($$(e.root, "[data-testid=chat-card] .sname").map((n) => n.textContent)).toEqual(["big"]); // /w/idle has no running chat
     await act(() => { $(e.root, "[data-testid=show-more]")!.click(); });
-    expect($$(e.root, ".crow")).toHaveLength(20);
+    expect($$(e.root, ".crow")).toHaveLength(11);
+    expect($(e.root, "[data-testid=show-more]")!.textContent).toContain("Show 10 more (15 older)");
+    await act(() => { $(e.root, "[data-testid=show-more]")!.click(); });
+    expect($$(e.root, ".crow")).toHaveLength(21);
   });
 });

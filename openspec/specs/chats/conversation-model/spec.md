@@ -19,18 +19,26 @@ A conversation SHALL be identified by machine, agent and session id. A running t
 - **THEN** it is listed as a running conversation keyed by its terminal, with no history, no pin, group override or nesting, and it leaves the list when it closes
 
 ### Requirement: Closed conversations window
-Closed conversations SHALL come from fr on each machine: those with a last turn in the past 14 days, at most 10 per group at first, with a "Show more" row that pages further back. No agent, folder or temporary location SHALL be filtered out.
+Closed conversations SHALL come from fr on each machine: those with a last turn in the past 14 days. In repo and user-group cards they SHALL start hidden behind a "Show N more" row (N is all of them), and each "Show more" SHALL reveal 10 more, newest first; running conversations are always shown. A pinned closed conversation SHALL still show in Pinned and an archived one in Archived. No agent, folder or temporary location SHALL be filtered out.
 
 #### Scenario: Busy repo
-- **WHEN** a repo group has 25 closed conversations from the last 14 days
-- **THEN** it shows the 10 newest and "Show 15 more"
+- **WHEN** a repo group has a running conversation and 25 closed conversations from the last 14 days
+- **THEN** its card shows only the running one and "Show 25 more"; the first "Show more" reveals the 10 newest, leaving "Show 15 more"
+
+#### Scenario: User group with only closed conversations
+- **WHEN** a user group has only closed conversations
+- **THEN** its card is still drawn, with "Show N more" and no conversations until it is clicked
+
+#### Scenario: Pinned closed conversation
+- **WHEN** a closed conversation is pinned
+- **THEN** it shows in Pinned without any "Show more"
 
 #### Scenario: Scratch folders
 - **WHEN** fr lists a session started in a temporary folder
 - **THEN** it appears in the group for that folder like any other
 
 ### Requirement: Automatic repo groups
-Each conversation SHALL belong to an automatic group for its repo on its machine, unless the conversation document puts it (or its root) in a user group. Worktrees of a repo SHALL share the repo's group, including folders that no longer exist.
+Each conversation SHALL belong to an automatic group for its repo on its machine, unless the conversation document puts it (or its root) in a user group. Worktrees of a repo SHALL share the repo's group, including folders that no longer exist. An automatic repo card SHALL be drawn only while the group has at least one running conversation.
 
 #### Scenario: Worktree chat
 - **WHEN** a conversation's folder is `~/workspace/work/.ez/drift/scale-issues` or `~/workspace/work/drift/.claude/worktrees/x`
@@ -39,6 +47,10 @@ Each conversation SHALL belong to an automatic group for its repo on its machine
 #### Scenario: Not a repo
 - **WHEN** a conversation's folder is not inside a git repo
 - **THEN** its group is that folder
+
+#### Scenario: Repo with only closed conversations
+- **WHEN** an automatic repo group has no running conversation
+- **THEN** its card is not drawn (its closed conversations are found through search); user groups, Pinned and Archived are unaffected
 
 ### Requirement: Nesting
 A fork SHALL be listed under the conversation it was forked from. A manual parent in the conversation document SHALL override that, and a `root` mark SHALL detach the conversation. A child SHALL always appear in its root's group, and nesting SHALL never form a cycle.

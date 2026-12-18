@@ -1,7 +1,7 @@
 # @herdr/agent-model
 
 Pure model logic for Herdr agents: parsing, planning and bookkeeping that the
-desktop mods, the mobile web app and its host run unchanged. Version 1.1.0,
+desktop mods, the mobile web app and its host run unchanged. Version 1.1.1,
 semver: module names and exports are a contract; additions only, a removal or
 rename is a major version.
 
@@ -89,7 +89,7 @@ const { cards, index, machines } = build({
   now,                 // ms, the caller's clock
   days: 14,            // closed chats back this far (fr.RECENT_DAYS); pass what the sessions were fetched with
   expanded: [cardId],  // cards the person opened (a minimized group, Archived)
-  more: { [cardId]: 10 },  // "Show more" state: extra closed chats revealed beyond the first 10
+  more: { [cardId]: 10 },  // "Show more" state: closed chats revealed (none until the first "Show more"); repo cards with no running chat are not drawn
 });
 ```
 

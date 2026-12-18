@@ -136,6 +136,7 @@ describe("what a tap opens", () => {
 describe("the Chats tab", () => {
   async function chats() {
     history.replaceState(null, "", "#/");
+    chatsUi.value = { days: 14, more: new Proxy({} as Record<string, number>, { get: () => 999 }) }; // closed chats start behind "Show more"
     const env = makeServices({ vps: { terminals, doc: null } }, { configs: [config("vps")] });
     env.services.chats.patch("vps", { recent: { days: 14, at: Date.now(), repos: { "/w/app": "/w/app/.git" }, gone: [], lineage: "", sessions: [
       fr("a", "limits", "/w/app", 3), fr("z", "audit", "/w/app", 4), fr("c", "third", "/w/app", 5), fr("old", "closed one", "/w/app", 120),

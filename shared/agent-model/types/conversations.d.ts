@@ -1,6 +1,6 @@
 import { RECENT_DAYS } from "./fr.js";
 export { RECENT_DAYS };
-/** Closed conversations shown per group before "Show more". */
+/** Closed conversations each "Show more" step reveals (clients add it to `more`); none show before the first. */
 export declare const PER_GROUP = 10;
 /** Running conversations that get a ctrl+N number. */
 export declare const MAX_NUMBER = 10;
@@ -234,7 +234,7 @@ export declare function repoGroup(folder: string | null | undefined, repoOf?: ((
  * clock. `days`: how far back closed conversations are listed (RECENT_DAYS; pass the same value
  * the sessions were fetched with, widened by "Show more" steps). `expanded`: ids of the cards the
  * person opened (a minimized group, Archived). `more`: card id -> how many closed conversations
- * beyond the first 10 are revealed (the "Show more" state). The caller keeps both and passes them in.
+ * are revealed (the "Show more" state; none before the first step). The caller keeps both and passes them in.
  *
  * Per machine (a group never mixes machines) the cards are: Pinned, the groups in the document's
  * order, the other automatic groups by most recent activity, then Archived (folded, with its

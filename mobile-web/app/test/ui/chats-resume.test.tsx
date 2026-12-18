@@ -16,6 +16,8 @@ beforeAll(() => {
 });
 const cleanup: (() => unknown)[] = [];
 afterEach(async () => { for (const f of cleanup.splice(0)) await f(); closeAllSheets(); toasts.value = []; history.replaceState(null, "", "#/"); chatsUi.value = { days: 14, more: {} }; });
+// every card reveals all its closed chats (the screen starts with none)
+const ALL = new Proxy({} as Record<string, number>, { get: () => 999 });
 const $ = (r: ParentNode, s: string) => r.querySelector(s) as HTMLElement | null;
 const $$ = (r: ParentNode, s: string) => [...r.querySelectorAll(s)] as HTMLElement[];
 const text = (e: Element | null) => e?.textContent ?? "";
@@ -42,7 +44,7 @@ async function env(o: { resume?: Route; doc?: unknown } = {}) {
   };
   const host = scriptedHost(routes);
   const store = { value: (o.doc ?? { v: 1, chats: { "claude:archived-one": { archived: 5 } } }) as any, version: 1, writes: [] as any[] };
-  const s = makeServices({ vps: { terminals: [agentRecord("t1", "idle", { cwd: "/home/me/code/api" })], doc: layout, setup: (p) => {
+  const s = makeServices({ vps: { terminals: [agentRecord("t1", "idle", { cwd: "/home/me/code/api" }), agentRecord("t2", "idle", { cwd: "/home/me/code/relay" })], doc: layout, setup: (p) => {
     p.on("doc.get", (q: any) => (q.name === "herdr.conversations" ? { value: store.value, version: store.version } : { value: layout, version: 1 }));
     p.on("doc.set", (q: any) => { store.value = q.value; store.version++; store.writes.push(q.value); return { version: store.version }; });
   } } }, {
@@ -50,6 +52,7 @@ async function env(o: { resume?: Route; doc?: unknown } = {}) {
     extra: { hostData: true, api: host.api, pairing: host.pairing, hostDataOptions: { stream: { idleMs: 0 } } },
   });
   history.replaceState(null, "", "#/");
+  chatsUi.value = { days: 14, more: ALL }; // closed chats sit behind "Show more"; these tests act on them
   const root = document.createElement("div");
   document.body.append(root);
   await act(() => { render(<App services={s.services} createView={() => { throw new Error("no terminal"); }} />, root); });
