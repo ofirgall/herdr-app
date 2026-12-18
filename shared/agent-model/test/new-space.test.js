@@ -3,7 +3,7 @@ import { readFileSync } from "fs";
 import { repoArgs, workspaceArgs, branchArgs, addArgs, touchArgs, sessionNewArgs, parseRepos, parseWorkspace, parseBranches, ezError, madePath, parseError } from "../ez.js";
 import {
   mergeProjects, workspaceCards, rank, fuzzy, tiles, keepTile, lineName, lineAgent, branchError, validBranch, suggestBranch,
-  spaceAt, plan, typedPath, tilde, moveCard,
+  spaceAt, plan, typedPath, tilde, moveCard, agentTiles,
 } from "../new-space.js";
 
 const today = readFileSync(new URL("./fixtures/repos-1.0.json", import.meta.url), "utf8");
@@ -237,5 +237,41 @@ describe("plan onCreate", () => {
     expect(p.kind).toBe("add");
     expect(p.next.args.slice(0, 2)).toEqual(["--on-create", "none"]);
     expect(p.next.env).toEqual([]);
+  });
+});
+
+describe("chat mode", () => {
+  const claude = { key: "claude", name: "Claude", installed: true, run: ["claude"], icon: null, tint: true };
+  const spaces = [{ id: "s1", folder: "/w/api" }, { id: "s2", folder: "/w/app", machine: "box" }];
+  const tile = { key: "claude", argv: ["claude"], takesTask: true, taskArgv: ["claude"] };
+  const choice = (o = {}) => ({ tile, folder: "/w/api", machine: "", task: "fix the flaky test", branch: null, ...o });
+
+  test("agentTiles drops the plain terminal", () => {
+    expect(agentTiles(tiles("", [claude])).map((t) => t.key)).toEqual(["claude"]);
+    expect(agentTiles(tiles("", [])).length).toBe(0);
+  });
+  test("match: a tab in the open space for the folder", () => {
+    expect(plan(choice(), { chat: true, spaces })).toEqual({ kind: "tab", space: "s1", args: { machine: "", argv: ["claude"], task: "fix the flaky test" } });
+    expect(plan(choice({ folder: "/w/app", machine: "box" }), { chat: true, spaces })).toMatchObject({ kind: "tab", space: "s2", args: { machine: "box" } });
+  });
+  test("the default tile runs its taskArgv in the tab", () => {
+    const t = { key: "default", argv: null, takesTask: true, taskArgv: ["codex"] };
+    expect(plan(choice({ tile: t }), { chat: true, spaces })).toMatchObject({ kind: "tab", args: { argv: ["codex"] } });
+  });
+  test("no match: today's plan (a new space)", () => {
+    expect(plan(choice({ folder: "/w/none" }), { chat: true, spaces })).toEqual(plan(choice({ folder: "/w/none" })));
+    expect(plan(choice({ machine: "box" }), { chat: true, spaces }).kind).toBe("space"); // /w/api is on another machine
+    expect(plan(choice(), { chat: true }).kind).toBe("space");
+  });
+  test("branch on: today's plan, whatever space is open", () => {
+    const c = choice({ branch: "fix-flaky", repo: { main: "/w/api", registered: true, id: "api" } });
+    expect(plan(c, { chat: true, spaces })).toEqual(plan(c));
+    expect(plan(c, { chat: true, spaces }).kind).toBe("ez");
+  });
+  test("without chat mode a matching space does not matter", () => {
+    expect(plan(choice(), { spaces }).kind).toBe("space");
+  });
+  test("errors are the same", () => {
+    expect(plan(choice({ folder: "api" }), { chat: true, spaces })).toHaveProperty("error");
   });
 });

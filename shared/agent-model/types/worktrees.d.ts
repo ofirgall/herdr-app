@@ -71,3 +71,16 @@ export declare function goneWorktree(folder: string | null | undefined): {
     root: string;
     layout: "ez" | "claude";
 } | null;
+/**
+ * The repo a folder belongs to, for the automatic groups. `repoOf(folder)` (git: the common dir of a
+ * folder that exists) decides when it answers; otherwise, for folders git cannot answer for, the path
+ * rule: `<p>/.ez/<repo>/<branch>` is `<p>/<repo>`, `<repo>/.claude/worktrees/<x>` is `<repo>`, and any
+ * other folder is its own repo (a folder that is not in a git repo is its own group). No folder: "".
+ * @param {string | null | undefined} folder
+ * @param {((folder: string) => string | null | undefined) | undefined} [repoOf]
+ * @returns {{ key: string, name: string }}
+ */
+export declare function repoGroup(folder: string | null | undefined, repoOf?: ((folder: string) => string | null | undefined) | undefined): {
+    key: string;
+    name: string;
+};

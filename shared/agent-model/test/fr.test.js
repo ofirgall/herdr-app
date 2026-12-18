@@ -1,5 +1,5 @@
 import { describe, test, expect } from "bun:test";
-import { searchArgs, refreshArgs, parseSessions, parseTotal, parseTotalError, parseError, allArgs, facets, accountLabel, sessionAccount, shortDirectories, cycle, ago, turns, terms, hits, mergeMachines, sessionKey, recentArgs } from "../fr.js";
+import { searchArgs, refreshArgs, parseSessions, parseTotal, parseTotalError, parseError, allArgs, facets, accountLabel, sessionAccount, shortDirectories, cycle, ago, turns, terms, hits, mergeMachines, sessionKey, recentArgs, scopeQueries, inScope, SCOPE_REPOS } from "../fr.js";
 
 const cswap = (id) => ({ id, agent: "claude", directory: "/w/app", account: "me@x.io", resume_command: ["cswap", "run", "me@x.io", "--", "--resume", id] });
 
@@ -137,4 +137,41 @@ test("recentArgs output parses like any fr output", () => {
   const out = JSON.stringify({ schema_version: 1, sessions: [cswap("a"), cswap("b")] });
   expect(parseSessions(out).map((s) => s.id)).toEqual(["a", "b"]);
   expect(parseError(parseSessions("not json"))).toContain("not JSON");
+});
+
+describe("card scope", () => {
+  test("one dir: query per repo, no date limit, the typed text after it", () => {
+    const { queries, extra } = scopeQueries({ repos: ["/w/drift", "/w/api"], names: ["drift", "api"] }, " login ");
+    expect(queries).toEqual([
+      ["--json", "--no-refresh", "--limit", "150", "dir:drift login"],
+      ["--json", "--no-refresh", "--limit", "150", "dir:api login"],
+    ]);
+    expect(queries.flat().some((a) => a.includes("date:"))).toBe(false);
+    expect(extra).toBeNull();
+    expect(scopeQueries({ repos: ["/w/drift"], names: ["drift"] }, "").queries[0].at(-1)).toBe("dir:drift");
+    expect(scopeQueries({ repos: ["/w/drift"], names: ["drift"] }, "x", { account: "me", offset: 5 }).queries[0]).toContain("--offset");
+  });
+  test("names default to the repo folder's name; duplicates collapse; no scope gives no queries", () => {
+    expect(scopeQueries({ repos: ["/w/a", "/w/a"], names: [] }, "q").queries).toHaveLength(1);
+    expect(scopeQueries({ repos: ["/w/a"], names: [] }, "q").queries[0].at(-1)).toBe("dir:a q");
+    expect(scopeQueries(null, "q")).toEqual({ queries: [], extra: null });
+  });
+  test("more than 8 repos: the first 8 are searched, the rest are reported", () => {
+    const repos = Array.from({ length: 11 }, (_, i) => `/w/r${i}`);
+    const { queries, extra } = scopeQueries({ repos, names: repos.map((r) => r.slice(3)) }, "q");
+    expect(SCOPE_REPOS).toBe(8);
+    expect(queries).toHaveLength(8);
+    expect(extra).toEqual({ repos: repos.slice(8), names: ["r8", "r9", "r10"] });
+  });
+  test.each([
+    ["/w/drift", true], ["/w/.ez/drift/fix-login", true], ["/w/drift/.claude/worktrees/abc", true],
+    ["/w/drift-tools", false], ["/w/other/drift", false], ["/w/.ez/drift-tools/x", false], ["", false],
+  ])("inScope %s -> %p (paths of gone folders)", (directory, want) => {
+    expect(inScope({ directory }, { repos: ["/w/drift"] })).toBe(want);
+  });
+  test("a checkout git knows is the repo it names; no scope keeps everything", () => {
+    const repoOf = (f) => (f === "/elsewhere/wt" ? "/w/drift/.git" : null);
+    expect(inScope({ directory: "/elsewhere/wt" }, { repos: ["/w/drift"] }, repoOf)).toBe(true);
+    expect(inScope({ directory: "/anything" }, null)).toBe(true);
+  });
 });

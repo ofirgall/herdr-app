@@ -42,6 +42,8 @@ export declare function lineAgent(line: any, agents: any): any;
  * With nothing installed and no on_new_space, Terminal is the default.
  */
 export declare function tiles(onNewSpace: any, agents: any, machine?: any, shell?: string): any[];
+/** The tiles a chat can start: agents only (those that take a first message), no plain terminal. */
+export declare const agentTiles: (list: any) => any;
 /** The tile to keep after the tiles change: the same key when it is still there, else the first. */
 export declare const keepTile: (list: any, key: any) => any;
 /** Why a branch name is refused (git check-ref-format's rules), or null when it is fine. */
@@ -58,27 +60,38 @@ export declare function spaceAt(path: any, places: any, others?: any[]): any;
  *     branch: null | name, repo: { main, registered, id } | null (for a branch),
  *     existing: { checkout, space } | null (the branch's checkout and the space showing it) ,
  *     repoId: the folder's registered repo (touched after a plain space) }
- * `context`: { connected, ez (ez answered on that machine), onCreate }. `onCreate: "none"` is for
+ * `context`: { connected, ez (ez answered on that machine), onCreate, chat, spaces }. `onCreate: "none"` is for
  * callers that place the space themselves (the phone): the `ez` step gets `--on-create none`, runs
  * in the foreground and has no `EZ_HERDR_BACKEND` env. Any other value is ez's own `--on-create`
  * plugin; left out, the app's way (the background `herdr` job for a bare space).
  * Returns one of
  *   { error }                                  stays open with the sentence
  *   { kind: "space", args, touch }             space.new, then `ez repo touch <touch>` unawaited
+ *   { kind: "tab", space, args }              chat mode (`context.chat`) only: `tab.new` in that open space with `args`
+ *                                              `{ machine, argv, task?, tab?, focus? }` (the agent, its first message); for the
+ *                                              open space of `context.spaces` ({ id, folder, machine? }) whose folder is the chosen
+ *                                              one, with the branch switch off. No such space, or a branch: the plans below
  *   { kind: "select", id }                     space.select
  *   { kind: "ez", args, cwd, env, background, space, toast }  ez session new; `space`: space.new args
  *                                              without folder, for after a foreground run
  *   { kind: "add", args, cwd, next, fallback } ez add first, then `next`, else `fallback`
  *   { kind: "worktree", props }                the ez-worktree dialog makes it
  * @param {any} choice
- * @param {{ connected?: boolean, ez?: boolean, onCreate?: string }} [context]
+ * @param {{ connected?: boolean, ez?: boolean, onCreate?: string, chat?: boolean, spaces?: { id: string, folder?: string | null, machine?: string | null }[] }} [context]
  */
-export declare function plan(choice: any, { connected, ez, onCreate }?: {
+export declare function plan(choice: any, { connected, ez, onCreate, chat, spaces }?: {
     connected?: boolean;
     ez?: boolean;
     onCreate?: string;
+    chat?: boolean;
+    spaces?: {
+        id: string;
+        folder?: string | null;
+        machine?: string | null;
+    }[];
 }): {
     error: string;
+    space?: undefined;
     touch?: undefined;
     id?: undefined;
     kind?: undefined;
@@ -88,6 +101,23 @@ export declare function plan(choice: any, { connected, ez, onCreate }?: {
     fallback?: undefined;
 } | {
     error?: undefined;
+    kind: string;
+    space: string;
+    args: {
+        machine: any;
+        argv: any;
+        task?: string;
+        tab?: string;
+        focus?: boolean;
+    };
+    touch?: undefined;
+    id?: undefined;
+    cwd?: undefined;
+    next?: undefined;
+    fallback?: undefined;
+} | {
+    error?: undefined;
+    space?: undefined;
     kind: string;
     args: {
         machine: any;
@@ -105,6 +135,7 @@ export declare function plan(choice: any, { connected, ez, onCreate }?: {
     fallback?: undefined;
 } | {
     error?: undefined;
+    space?: undefined;
     touch?: undefined;
     kind: string;
     id: any;
@@ -147,6 +178,7 @@ export declare function plan(choice: any, { connected, ez, onCreate }?: {
     toast: string;
 } | {
     error?: undefined;
+    space?: undefined;
     touch?: undefined;
     id?: undefined;
     kind: string;

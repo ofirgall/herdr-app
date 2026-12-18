@@ -1,7 +1,7 @@
 # @herdr/agent-model
 
 Pure model logic for Herdr agents: parsing, planning and bookkeeping that the
-desktop mods, the mobile web app and its host run unchanged. Version 1.1.1,
+desktop mods, the mobile web app and its host run unchanged. Version 1.1.2,
 semver: module names and exports are a contract; additions only, a removal or
 rename is a major version.
 
@@ -52,7 +52,7 @@ this package only.
 | `groups.js` | group lists shared by `herdr.space-meta` and `herdr.conversations`, parameterised by the entries key (`spaces` / `chats`): `groupsOf`, `withGroup`, `withNewGroup`, `withRenamedGroup`, `withoutGroup`, `withGroupMinimized`, `withGroupOrder`, `rootOf`, `familyOf`, `newGroupId` |
 | `space-meta.js` | `herdr.space-meta` reading and `with*` writers: nesting, folders, skip, minimized, links, groups (re-exports `groups.js`, so the API is unchanged) |
 | `conversations-doc.js` | `herdr.conversations` document: readers (`chatsOf`, `chatGroupsOf`, `pinsMigratedAt`, `writable`), pure `with*` writers (pin, archive, title, parent/root, move to group, order, groups, rename-auto-group, pins migration), `fit` pruning, `updater(write, now)` for `doc.update`, `chatKey`/`parseChatKey` |
-| `conversations.js` | the Chats list: `build({ machines, now, days, expanded, more })` joins terminals (by `session`) with fr sessions, groups by repo (`repoGroup`), nests, orders, pages, numbers 1–10; returns `{ cards, index, machines }` (see "Chats list" below) |
+| `conversations.js` | the Chats list: `build({ machines, now, days, expanded, more })` joins terminals (by `session`) with fr sessions, groups by repo (`repoGroup`), nests, orders, pages, numbers 1–10; returns `{ cards, index, machines }` (see "Chats list" below); also `runningOrder(cards)` and `stepChats(order, focused, dir)` (next/previous chat keys), `repoGroup` (re-exported from `worktrees.js`) |
 | `space-tree.js` | `nestSpaces` |
 | `links.js` | `isWebUrl`, `agentLinks` (`herdr.link.*`, legacy `ofir.link.*`) |
 | `status.js` | `URGENCY`, `mostUrgent`, `statusSummary`, `reviewProgress`, `inboxGroup`, `isPinned`, `DONE_COLOR` |
@@ -69,10 +69,10 @@ this package only.
 | `pr-budget.js` | poll delay from the rate budget |
 | `pr-peek.js` | PR peek model |
 | `ez.js` | ez arguments and parsers, job list |
-| `new-space.js` | new-space planning, project merge, fuzzy ranking |
-| `worktrees.js` | `git worktree` parsing, `place`, `spaceOf`, `goneWorktree` (repo of a deleted `.ez` / `.claude/worktrees` folder) |
+| `new-space.js` | new-space planning (`plan` with `{ chat, spaces }`: a tab in the open space of the folder), `agentTiles`, project merge, fuzzy ranking |
+| `worktrees.js` | `git worktree` parsing, `place`, `spaceOf`, `goneWorktree` (repo of a deleted `.ez` / `.claude/worktrees` folder), `repoGroup` (the repo key and name of a folder) |
 | `adoption.js` | adoption labels and ids, fresh mark, `adoptionNesting`, `pendingSpaces` |
-| `fr.js` | fr search arguments and parsing, `recentArgs(days)` (the Chats window), `mergeMachines`, `sessionKey` |
+| `fr.js` | fr search arguments and parsing, `recentArgs(days)` (the Chats window), `mergeMachines`, `sessionKey`, `scopeQueries(scope, text)` / `inScope(session, scope, repoOf)` (search limited to a card) |
 | `resume.js` | resume planning (`plan` also returns the matching open `space`), session modes, deleted-worktree recreation (`branchRefsArgs`, `parseRefs`, `worktreePlan`, `worktreeArgs`) |
 | `fork.js` | fork and resume argv, session ids |
 | `tools.js` | `ez`/`fr` detection (`TOOLS`, `detect`, `makeTools`), machine env |
@@ -101,9 +101,21 @@ const { cards, index, machines } = build({
 - A cached copy of an offline machine's inputs goes in with `online: false`: greyed, no numbers.
 - `cards`: `{ id, machine, kind: "pinned" | "repo" | "group" | "archived", group, title, sub, rows, folded, minimized, offline, counts }`,
   per machine: Pinned, the document's groups in order, other repos by recent activity, Archived.
-  A card's `rows` are `ChatRow`s (`depth` 0 top-level, children right after their parent) and a last
-  `{ kind: "more", hidden }` row. Folded cards still carry their rows: draw the header with `counts`.
+  A card's `rows` are `ChatRow`s (`depth` 0 top-level, children right after their parent), then
+  `{ kind: "more", hidden }` when closed chats are hidden, then `{ kind: "less", id, machine, cardId, shown }` while any closed chat
+  is revealed (the client sets `more[cardId] = 0` on it).
+  `card.scope` is `{ repos: [repo keys], names: [display names] }` for a repo card (its repo) and a user group (the distinct repos of
+  all its chats, hidden ones too), else `null`. Folded cards still carry their rows: draw the header with `counts`.
 - `index`: ctrl+N number (1..10) → the `ChatRow` of the running chat (`row.terminal` is the terminal to focus).
+- Card search: `fr.scopeQueries(card.scope, text, opts)` gives `{ queries, extra }`: one fr argument list per repo (`dir:<name> <text>`,
+  no date limit, at most `fr.SCOPE_REPOS` = 8 repos; `extra` is the rest as a scope, or null). Run them, merge the sessions by recency
+  (`fr.mergeMachines` or by timestamp), keep those with `fr.inScope(session, card.scope, repoOf)` (exact repo key, so `drift-tools`
+  is not `drift`; worktrees count).
+- Next/previous chat: `order = conversations.runningOrder(cards)` (running chats of online machines, beyond the first 10 too), then
+  `stepChats(order, focused, ±1, same?)` wraps; nothing focused gives the first (next) or the last (previous).
+- New chat: `new-space.agentTiles(tiles(...))`, and `plan(choice, { chat: true, spaces })` (`spaces`: `{ id, folder, machine? }`) returns
+  `{ kind: "tab", space, args: { machine, argv, task?, tab?, focus? } }` when an open space of that machine has the chosen folder and the
+  branch switch is off (run `tab.new` there), else the usual plan.
 - Opening: a running row → focus `row.terminal`; a closed row → `resume.plan(row.session, { spaces, terminals, ... })`
   (`space` set: `tab.new` there, else `space.new`; folder gone: `resume.worktreePlan`).
 - Writes go through `conversations-doc.js` `with*` + `updater(write, now)` + `makeDoc().update(name, ...)`

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { build, repoGroup, PER_GROUP } from "../conversations.js";
+import { build, repoGroup, runningOrder, stepChats, PER_GROUP } from "../conversations.js";
 import * as d from "../conversations-doc.js";
 
 const NOW = Date.parse("2026-12-17T12:00:00Z");
@@ -72,10 +72,10 @@ describe("Closed conversations window", () => {
     const id = idOf(sessions);
     const first = card(run([mach({ sessions, terminals: [live()] })], { more: { [id]: PER_GROUP } }), "app");
     expect(closedKeys(first)).toEqual(sessions.slice(0, PER_GROUP).map((s) => `claude:${s.id}`));
-    expect(first.rows.at(-1).hidden).toBe(15);
+    expect(first.rows.find((r) => r.kind === "more").hidden).toBe(15);
     const c = card(run([mach({ sessions, terminals: [live()] })], { more: { [id]: 2 * PER_GROUP } }), "app");
     expect(closed(c)).toHaveLength(20);
-    expect(c.rows.at(-1).hidden).toBe(5);
+    expect(c.rows.find((r) => r.kind === "more").hidden).toBe(5);
     const all = card(run([mach({ sessions, terminals: [live()] })], { more: new Map([[id, 25]]) }), "app");
     expect(all.rows.some((r) => r.kind === "more")).toBe(false);
   });
@@ -376,5 +376,83 @@ describe("titles and row fields", () => {
     const r = run([mach({ terminals: [term("t1", "n", { status: "idle" }), term("t2", "n", { status: "blocked" })] })]);
     expect(chats(r.cards[0])[0]).toMatchObject({ status: "blocked", terminals: ["t1", "t2"], terminal: "t1" });
     expect(r.cards[0].counts.status).toEqual([{ status: "blocked", count: 1 }]);
+  });
+});
+
+describe("Show less and the card scope", () => {
+  const many = (n, o = {}) => Array.from({ length: n }, (_, i) => sess(`c${i}`, { timestamp: iso(1 + i / 100), ...o }));
+  const one = (sessions, o = {}) => card(run([mach({ sessions, terminals: [live()] })], o), "app");
+
+  test("scenario: show less - revealed closed chats get a less row after the more row", () => {
+    const sessions = many(25);
+    const id = one(sessions).id;
+    expect(one(sessions).rows.some((r) => r.kind === "less")).toBe(false);
+    const c = one(sessions, { more: { [id]: PER_GROUP } });
+    expect(c.rows.slice(-2)).toMatchObject([{ kind: "more", hidden: 15 }, { kind: "less", cardId: id, shown: 10, machine: "mac" }]);
+    expect(c.rows.at(-1).id).toBe(`${id}\u0000less`);
+    const all = one(sessions, { more: { [id]: 25 } });
+    expect(all.rows.at(-1)).toMatchObject({ kind: "less", shown: 25 });
+    expect(all.rows.some((r) => r.kind === "more")).toBe(false);
+  });
+
+  test("scenario: nothing revealed - no less row (more 0, or no closed chats)", () => {
+    const id = one(many(3)).id;
+    expect(one(many(3), { more: { [id]: 0 } }).rows.some((r) => r.kind === "less")).toBe(false);
+    expect(one([], { more: { [id]: 10 } }).rows.some((r) => r.kind === "less")).toBe(false);
+  });
+
+  test("pinned and archived cards have no less row and no scope", () => {
+    const doc = { v: 1, chats: { "claude:c0": { pinned: 1 }, "claude:c1": { archived: 2 } } };
+    const r = run([mach({ doc, sessions: many(2) })]);
+    expect(r.cards.length).toBe(2);
+    for (const c of r.cards) { expect(c.scope).toBeNull(); expect(c.rows.some((x) => x.kind === "less")).toBe(false); }
+  });
+
+  test("a repo card's scope is its repo", () => {
+    expect(one(many(2)).scope).toEqual({ repos: ["/w/app"], names: ["app"] });
+  });
+
+  test("a user group's scope is the distinct repos of all its chats, hidden ones included", () => {
+    const base = { v: 1, groups: [{ id: "g-1", name: "Work" }], chats: { "claude:a": { group: "g-1" }, "claude:b": { group: "g-1" }, "claude:c": { group: "g-1" } } };
+    const sessions = [sess("a", { directory: "/w/app" }), sess("b", { directory: "/w/api" }), sess("c", { directory: "/w/api", timestamp: iso(2) })];
+    const g = card(run([mach({ doc: base, sessions, terminals: [term("t1", "a", { folder: "/w/app" })] })]), "Work");
+    expect(g.rows.some((x) => x.kind === "more")).toBe(true); // b and c are hidden
+    expect(g.scope).toEqual({ repos: ["/w/app", "/w/api"], names: ["app", "api"] });
+  });
+
+  test("worktrees count as their repo in a scope", () => {
+    const base = { v: 1, groups: [{ id: "g-1", name: "Work" }], chats: { "claude:a": { group: "g-1" }, "claude:b": { group: "g-1" } } };
+    const sessions = [sess("a", { directory: "/w/.ez/app/fix" }), sess("b", { directory: "/w/app" })];
+    expect(card(run([mach({ doc: base, sessions })]), "Work").scope).toEqual({ repos: ["/w/app"], names: ["app"] });
+  });
+});
+
+describe("stepChats and runningOrder", () => {
+  const order = ["a", "b", "c"];
+  test("steps with wrap", () => {
+    expect(stepChats(order, "b", 1)).toBe("c");
+    expect(stepChats(order, "c", 1)).toBe("a");
+    expect(stepChats(order, "a", -1)).toBe("c");
+    expect(stepChats(order, "b", -1)).toBe("a");
+  });
+  test("nothing focused: next is the first, previous the last", () => {
+    expect(stepChats(order, null, 1)).toBe("a");
+    expect(stepChats(order, null, -1)).toBe("c");
+    expect(stepChats(order, "zz", 1)).toBe("a");
+    expect(stepChats(order, "zz", -1)).toBe("c");
+  });
+  test("empty list and a custom comparison", () => {
+    expect(stepChats([], "a", 1)).toBeNull();
+    expect(stepChats([{ address: "1" }, { address: "2" }], "1", 1, (e, f) => e.address === f)).toEqual({ address: "2" });
+  });
+  test("runningOrder: running online chats in card order, beyond ten, skipping offline machines", () => {
+    const terminals = Array.from({ length: 12 }, (_, i) => term(`t${i}`, `s${i}`, { folder: "/w/app" }));
+    const sessions = terminals.map((t, i) => sess(`s${i}`));
+    const r = run([mach({ terminals, sessions }), mach({ name: "off", online: false, terminals: [term("x", "z", { folder: "/w/z" })], sessions: [sess("z", { directory: "/w/z" })] })]);
+    const o = runningOrder(r.cards);
+    expect(o).toHaveLength(12);
+    expect(o.every((x) => x.machine === "mac" && x.terminal)).toBe(true);
+    expect(o.slice(0, 10).map((x) => x.number)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+    expect(o[10].number).toBeNull();
   });
 });

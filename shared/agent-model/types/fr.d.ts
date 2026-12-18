@@ -35,6 +35,43 @@ export declare const RECENT_DAYS = 14;
  * @param {number} [days]
  */
 export declare function recentArgs(days?: number): string[];
+/** Repos one scoped search covers; the rest are reported as `extra` (a chip shows "+N"). */
+export declare const SCOPE_REPOS = 8;
+/**
+ * fr arguments for a search limited to a card (`card.scope`): one search per repo, the typed text plus
+ * fr's `dir:<repo name>` (a substring match, so worktrees `.ez/<repo>/<branch>` and `<repo>/.claude/worktrees/<x>`
+ * are found, and so are look-alikes such as `drift-tools` for `drift`: filter the results with `inScope`).
+ * No date limit. At most `SCOPE_REPOS` repos are searched; `extra` holds the rest (`{ repos, names }`, or null),
+ * searched when the caller asks again with them as the scope. Merge the answers by recency.
+ * `opts` are `searchArgs`' (account, agent, offset, limit, snippet).
+ * @param {{ repos: string[], names: string[] } | null | undefined} scope
+ * @param {string} text
+ * @param {Parameters<typeof searchArgs>[1]} [opts]
+ * @returns {{ queries: string[][], extra: { repos: string[], names: string[] } | null }}
+ */
+export declare function scopeQueries(scope: {
+    repos: string[];
+    names: string[];
+} | null | undefined, text: string, opts?: Parameters<typeof searchArgs>[1]): {
+    queries: string[][];
+    extra: {
+        repos: string[];
+        names: string[];
+    } | null;
+};
+/**
+ * Whether an fr session belongs to a scope: its folder's repo key (`repoGroup`, as the Chats list groups
+ * it: `repoOf` is git's common dir for a folder that exists, else the worktree path rules) is one of
+ * `scope.repos`. No scope: everything is in. Exact keys, so `drift-tools` is not `drift`.
+ * @param {{ directory?: string } | null | undefined} session
+ * @param {{ repos: string[] } | null | undefined} scope
+ * @param {((folder: string) => string | null | undefined) | undefined} [repoOf]
+ */
+export declare function inScope(session: {
+    directory?: string;
+} | null | undefined, scope: {
+    repos: string[];
+} | null | undefined, repoOf?: ((folder: string) => string | null | undefined) | undefined): boolean;
 /** The sessions of fr's JSON output. Unreadable output: `[]` with `parseError(result)` set. */
 export declare function parseSessions(stdout: any): any;
 /** fr's count of every match (its meta.total), or null. A number can't carry a reason: for why

@@ -1,5 +1,6 @@
 import { RECENT_DAYS } from "./fr.js";
-export { RECENT_DAYS };
+import { repoGroup } from "./worktrees.js";
+export { RECENT_DAYS, repoGroup };
 /** Closed conversations each "Show more" step reveals (clients add it to `more`); none show before the first. */
 export declare const PER_GROUP = 10;
 /** Running conversations that get a ctrl+N number. */
@@ -158,6 +159,20 @@ export type MoreRow = {
      */
     hidden: number;
 };
+export type LessRow = {
+    kind: "less";
+    id: string;
+    machine: string;
+    cardId: string;
+    /**
+     * closed conversations shown now
+     */
+    shown: number;
+};
+export type CardScope = {
+    repos: string[];
+    names: string[];
+};
 export type Card = {
     /**
      * `<machine>\0<group id>`; `<machine>\0pinned` and `<machine>\0archived` for the two fixed cards
@@ -178,9 +193,13 @@ export type Card = {
      */
     sub: string | null;
     /**
-     * top to bottom, children right after their parent (`depth`), "Show more" last
+     * top to bottom, children right after their parent (`depth`), then "Show more" and "Show less"
      */
-    rows: (ChatRow | MoreRow)[];
+    rows: (ChatRow | MoreRow | LessRow)[];
+    /**
+     * repo card: its repo; user group: the repos of all its chats (hidden ones too); pinned and archived: null
+     */
+    scope: CardScope | null;
     /**
      * minimized (or Archived) and not opened: draw the header only
      */
@@ -218,15 +237,24 @@ export type BuildResult = {
     }[];
 };
 /**
- * The repo a folder belongs to, for the automatic groups. `repoOf(folder)` (git: the common dir of a
- * folder that exists) decides when it answers; otherwise, for folders git cannot answer for, the path
- * rule: `<p>/.ez/<repo>/<branch>` is `<p>/<repo>`, `<repo>/.claude/worktrees/<x>` is `<repo>`, and any
- * other folder is its own repo (a folder that is not in a git repo is its own group). No folder: "".
- * @param {string | null | undefined} folder
- * @param {((folder: string) => string | null | undefined) | undefined} [repoOf]
- * @returns {Repo}
+ * The running chats of online machines in list order, as the cards draw them (beyond the ten that
+ * get a ctrl+N number too): what next/previous chat keys step through. Skips offline machines.
+ * @param {Card[]} cards  `build().cards`
+ * @returns {ChatRow[]}
  */
-export declare function repoGroup(folder: string | null | undefined, repoOf?: ((folder: string) => string | null | undefined) | undefined): Repo;
+export declare function runningOrder(cards: Card[]): ChatRow[];
+/**
+ * The next (`dir` 1) or previous (`dir` -1) entry of `order`, wrapping. Nothing focused (null, or not in
+ * the list): next is the first, previous the last. `same(a, b)` compares entries (default `===`);
+ * `focused` is an entry or whatever `same` accepts. An empty list gives null.
+ * @template T
+ * @param {T[]} order
+ * @param {any} focused
+ * @param {number} dir  1 or -1
+ * @param {(a: T, b: any) => boolean} [same]
+ * @returns {T | null}
+ */
+export declare function stepChats<T>(order: T[], focused: any, dir: number, same?: (a: T, b: any) => boolean): T | null;
 /**
  * Builds the Chats list.
  *
