@@ -243,6 +243,62 @@ export type BuildResult = {
  * @returns {ChatRow[]}
  */
 export declare function runningOrder(cards: Card[]): ChatRow[];
+export type StripChat = {
+    /**
+     * the row's id
+     */
+    id: string;
+    /**
+     * the row's chat key
+     */
+    key: string;
+    /**
+     * the row's ctrl+N number (1..10), null past ten
+     */
+    index: number | null;
+    title: string;
+    status: string | null;
+    /**
+     * the terminal to focus
+     */
+    terminal: string;
+    /**
+     * the chat runs in a worktree of its repo, not the main checkout
+     */
+    worktree: boolean;
+};
+/**
+ * One pill of the card strip.
+ * @typedef {object} StripChat
+ * @property {string} id        the row's id
+ * @property {string} key       the row's chat key
+ * @property {number | null} index  the row's ctrl+N number (1..10), null past ten
+ * @property {string} title
+ * @property {string | null} status
+ * @property {string} terminal  the terminal to focus
+ * @property {boolean} worktree the chat runs in a worktree of its repo, not the main checkout
+ */
+/**
+ * The window's tab strip in Chats mode: the running, online chats of the card that holds the focused
+ * terminal's chat, in the card's drawn order (nested rows right after their parent). `focusedTerminal`
+ * is a terminal address (a row matches by `terminal` or any of `terminals`); addresses are not
+ * unique across machines, so the first card holding it wins. null when no running online chat row
+ * runs that terminal (a shell, an unlisted agent, an offline machine, nothing focused). The Archived
+ * card is skipped: an archived chat is closed by definition (a running chat stays in its group), so
+ * it has no pills. A row running in several terminals is one pill, on its first terminal.
+ * @param {Card[]} cards  `build().cards`
+ * @param {string | null | undefined} focusedTerminal
+ * @returns {{ card: { id: string, title: string, kind: Card["kind"], machine: string }, chats: StripChat[] } | null}
+ */
+export declare function cardStrip(cards: Card[], focusedTerminal: string | null | undefined): {
+    card: {
+        id: string;
+        title: string;
+        kind: Card["kind"];
+        machine: string;
+    };
+    chats: StripChat[];
+} | null;
 /**
  * The next (`dir` 1) or previous (`dir` -1) entry of `order`, wrapping. Nothing focused (null, or not in
  * the list): next is the first, previous the last. `same(a, b)` compares entries (default `===`);

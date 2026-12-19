@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { build, repoGroup, runningOrder, stepChats, PER_GROUP } from "../conversations.js";
+import { build, cardStrip, repoGroup, runningOrder, stepChats, PER_GROUP } from "../conversations.js";
 import * as d from "../conversations-doc.js";
 
 const NOW = Date.parse("2026-12-17T12:00:00Z");
@@ -454,5 +454,115 @@ describe("stepChats and runningOrder", () => {
     expect(o.every((x) => x.machine === "mac" && x.terminal)).toBe(true);
     expect(o.slice(0, 10).map((x) => x.number)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
     expect(o[10].number).toBeNull();
+  });
+});
+
+describe("cardStrip: the focused card's running chats", () => {
+  // /w/app is the main checkout; /w/.ez/app/feat and /w/app/.claude/worktrees/x are its worktrees.
+  const repoOf = (f) => (f.startsWith("/w/app") || f.startsWith("/w/.ez/app") ? "/w/app/.git" : f.startsWith("/w/other") ? "/w/other/.git" : null);
+  const strip = (machines, at, o) => cardStrip(run(machines, o).cards, at);
+  const ids = (s) => s.chats.map((c) => c.key);
+
+  test("a repo card spanning a worktree: same pills whichever chat is focused", () => {
+    const m = mach({ repoOf, terminals: [term("t1", "a", { folder: "/w/app" }), term("t2", "b", { folder: "/w/app/src" }), term("t3", "c", { folder: "/w/.ez/app/feat" }), term("t4", "d", { folder: "/w/other" })],
+      sessions: [sess("a", { directory: "/w/app" }), sess("b", { directory: "/w/app/src" }), sess("c", { directory: "/w/.ez/app/feat" }), sess("d", { directory: "/w/other" })] });
+    const s2 = strip([m], "t2"), s3 = strip([m], "t3");
+    expect(s3).toEqual(s2);
+    expect(s2.card).toMatchObject({ title: "app", kind: "repo", machine: "mac" });
+    expect(s2.card.id).toBe("mac\u0000repo:/w/app");
+    expect(ids(s2).sort()).toEqual(["claude:a", "claude:b", "claude:c"]);
+    expect(Object.fromEntries(s2.chats.map((c) => [c.key, c.worktree]))).toEqual({ "claude:a": false, "claude:b": false, "claude:c": true });
+    expect(s2.chats.every((c) => c.terminal && c.id.startsWith("mac\u0000") && c.status === "idle")).toBe(true);
+    expect(s2.chats.map((c) => c.index).sort()).toEqual([1, 2, 3]);
+    expect(strip([m], "t4").chats.map((c) => c.key)).toEqual(["claude:d"]); // another card
+  });
+
+  test("a .claude/worktrees folder inside the repo counts as a worktree", () => {
+    const m = mach({ repoOf, terminals: [term("t1", "a", { folder: "/w/app/.claude/worktrees/x" })], sessions: [sess("a", { directory: "/w/app/.claude/worktrees/x" })] });
+    expect(strip([m], "t1").chats[0].worktree).toBe(true);
+  });
+
+  test("closed chats get no pill; the index is the ctrl+N number", () => {
+    const m = mach({ terminals: [term("t1", "a"), term("t2", "b")], sessions: [sess("a"), sess("b"), sess("z", { timestamp: iso(2) })] });
+    const r = run([m], { more: ALL });
+    const s = cardStrip(r.cards, "t1");
+    expect(s.chats.map((c) => c.key)).toEqual(["claude:a", "claude:b"]);
+    expect(s.chats.map((c) => r.index.get(c.index).key)).toEqual(["claude:a", "claude:b"]);
+  });
+
+  test("index is null past ten running chats", () => {
+    const n = Array.from({ length: 11 }, (_, i) => `c${String(i).padStart(2, "0")}`);
+    const m = mach({ terminals: n.map((id, i) => term(`t${i}`, id)), sessions: n.map((id) => sess(id)) });
+    const s = strip([m], "t0");
+    expect(s.chats).toHaveLength(11);
+    expect(s.chats.filter((c) => c.index === null)).toHaveLength(1);
+  });
+
+  test("Pinned: chats of several repos", () => {
+    const doc = { v: 1, chats: { "claude:a": { pinned: 1 }, "claude:d": { pinned: 2 } } };
+    const m = mach({ doc, repoOf, terminals: [term("t1", "a", { folder: "/w/app" }), term("t4", "d", { folder: "/w/other" }), term("t5", "e", { folder: "/w/app" })],
+      sessions: [sess("a"), sess("d", { directory: "/w/other" }), sess("e")] });
+    const s = strip([m], "t4");
+    expect(s.card).toMatchObject({ title: "Pinned", kind: "pinned" });
+    expect(ids(s)).toEqual(["claude:a", "claude:d"]);
+    expect(s.chats.every((c) => c.worktree === false)).toBe(true);
+    expect(strip([m], "t5").card.kind).toBe("repo");
+  });
+
+  test("a user group: chats of several repos", () => {
+    const doc = { v: 1, groups: [{ id: "g-1", name: "Auth" }], chats: { "claude:a": { group: "g-1" }, "claude:d": { group: "g-1" } } };
+    const m = mach({ doc, repoOf, terminals: [term("t1", "a", { folder: "/w/app" }), term("t4", "d", { folder: "/w/other" })], sessions: [sess("a"), sess("d", { directory: "/w/other" })] });
+    const s = strip([m], "t1");
+    expect(s.card).toMatchObject({ title: "Auth", kind: "group" });
+    expect(new Set(ids(s))).toEqual(new Set(["claude:a", "claude:d"]));
+  });
+
+  test("a shell terminal, an unknown or empty terminal: null", () => {
+    const m = mach({ terminals: [term("t1", "a"), { address: "sh1", status: "idle", labels: {} }], sessions: [sess("a")] });
+    for (const at of ["sh1", "nope", "", null, undefined]) expect(strip([m], at)).toBeNull();
+    expect(cardStrip([], "t1")).toBeNull();
+    expect(cardStrip(undefined, "t1")).toBeNull();
+  });
+
+  test("an offline machine has no strip, and does not hide another machine's", () => {
+    const off = mach({ name: "nas", online: false, terminals: [term("t1", "a")], sessions: [sess("a")] });
+    expect(strip([off], "t1")).toBeNull();
+    const on = mach({ name: "mac", terminals: [term("t2", "b")], sessions: [sess("b")] });
+    expect(strip([off, on], "t2").card.machine).toBe("mac");
+    expect(strip([off, on], "t2").chats.map((c) => c.key)).toEqual(["claude:b"]);
+  });
+
+  test("nested chats follow their parent in drawn order", () => {
+    const doc = { v: 1, chats: { "claude:c": { parent: "claude:a" } } };
+    const m = mach({ doc, lineage: [{ child: "b", parent: "a", at: 1 }], terminals: [term("t1", "a"), term("t2", "b"), term("t3", "c"), term("t4", "d")],
+      sessions: [sess("a", { timestamp: iso(3) }), sess("b", { timestamp: iso(2) }), sess("c", { timestamp: iso(1) }), sess("d", { timestamp: iso(0.5) })] });
+    const r = run([m]);
+    const drawn = r.cards[0].rows.filter((x) => x.kind === "chat");
+    expect(drawn.some((x) => x.depth > 0)).toBe(true);
+    const s = cardStrip(r.cards, "t3");
+    expect(s.chats.map((c) => c.key)).toEqual(drawn.map((x) => x.key));
+    const a = drawn.findIndex((x) => x.key === "claude:a");
+    expect(drawn[a + 1].depth).toBeGreaterThan(0); // a child sits right after its parent
+  });
+
+  test("a chat on two terminals is one pill and matches either terminal", () => {
+    const m = mach({ terminals: [term("t1", "a"), term("t2", "a")], sessions: [sess("a")] });
+    const s1 = strip([m], "t1"), s2 = strip([m], "t2");
+    expect(s1.chats).toHaveLength(1);
+    expect(s2).toEqual(s1);
+    expect(s1.chats[0].terminal).toBe("t1");
+  });
+
+  test("a terminal-keyed agent (no session) gets a pill", () => {
+    const m = mach({ terminals: [term("t9", null, { title: "scratch", folder: "/w/app" })] });
+    expect(strip([m], "t9").chats).toMatchObject([{ key: "terminal:t9", title: "scratch", worktree: false }]);
+  });
+
+  test("the Archived card is skipped; closed archived chats have no pills", () => {
+    const doc = { v: 1, chats: { "claude:z": { archived: 5 } } };
+    const m = mach({ doc, terminals: [term("t1", "a")], sessions: [sess("a"), sess("z")] });
+    const r = run([m]);
+    expect(strip([m], "t1").card.kind).toBe("repo");
+    expect(cardStrip(r.cards.filter((c) => c.kind === "archived"), "t1")).toBeNull();
   });
 });

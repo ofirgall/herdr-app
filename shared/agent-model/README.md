@@ -1,7 +1,7 @@
 # @herdr/agent-model
 
 Pure model logic for Herdr agents: parsing, planning and bookkeeping that the
-desktop mods, the mobile web app and its host run unchanged. Version 1.1.2,
+desktop mods, the mobile web app and its host run unchanged. Version 1.2.0,
 semver: module names and exports are a contract; additions only, a removal or
 rename is a major version.
 

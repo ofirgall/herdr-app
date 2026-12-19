@@ -1,6 +1,6 @@
 {
   "name": "@herdr/agent-model",
-  "version": "1.1.2",
+  "version": "1.2.0",
   "private": true,
   "type": "module",
   "description": "Pure model logic for Herdr agents, shared by the desktop mods, the mobile app and the host",
