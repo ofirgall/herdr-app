@@ -7,6 +7,9 @@
  * - The daemon's token is added here and never reaches the phone; only a few response headers pass back.
  * - Reads and the event stream are piped (no whole-response buffering); the upstream request ends when the
  *   phone's connection does.
+ * - `POST attachments?name=` is the one raw upload: the body is not JSON and has its own limit (20 MiB + 64 KiB, `413`
+ *   past it); it is read whole (so a retry or a 401 re-discovery can send it again), then sent to the daemon.
+ *   `GET attachments/<id>` is piped like `blob`, with the headers that make the file safe to show.
  * - Writes (`draft`, `submit`, `stop`, `controls`, `asks/<id>/answer`) need the header `X-Request-Id`; a retry with the same id within
  *   10 minutes gets the first answer and sends nothing again. The body is limited like the host's other POSTs (64 KiB).
  */
@@ -21,7 +24,13 @@ import { sessionOf, coreAddress, whereIs } from "./session.ts";
 const ASK_ID = /^[A-Za-z0-9._:@-]{1,200}$/;
 /** What a response from the daemon may carry back to the phone. */
 const PASS_HEADERS = ["content-type", "etag", "cache-control", "content-encoding", "x-mdp-truncated"];
+/** Passed back for an attachment read only: how to present the file, and what it may do. */
+const ATTACHMENT_HEADERS = ["content-disposition", "content-security-policy", "x-content-type-options", "content-length"];
 const MAX_WRITE_ANSWER = 1024 * 1024;
+/** An upload: 20 MiB of file and a little for the daemon to count against. */
+export const MAX_UPLOAD = 20 * 1024 * 1024 + 64 * 1024;
+const MAX_UPLOAD_ANSWER = 1024;
+const DRAIN_MS = 30_000;
 
 interface Allowed {
   /** Under `/api/s/<sid>/`. */
@@ -30,6 +39,8 @@ interface Allowed {
   query: string[];
   /** Content-addressed: its cache lifetime stays as the daemon says. */
   blob?: boolean;
+  /** Also passes `content-disposition`, `content-security-policy`, `x-content-type-options` and `content-length` back. */
+  attachment?: boolean;
   stream?: boolean;
   /** A revision named in the path (`t/3.2`). */
   rev?: string;
@@ -52,9 +63,12 @@ export function allow(method: string, path: string): Allowed | null {
     if (m) return { sub: `t/${m[1]}`, query: ["rev"], ...(m[2] ? { rev: m[2] } : {}) };
     m = /^blob\/([0-9a-f]{40})$/.exec(path);
     if (m) return { sub: `blob/${m[1]}`, query: ["full"], blob: true };
+    m = /^attachments\/([0-9a-f]{32})$/.exec(path);
+    if (m) return { sub: `attachments/${m[1]}`, query: [], blob: true, attachment: true };
     return null;
   }
   if (method === "POST") {
+    if (path === "attachments") return { sub: "attachments", query: ["name"] };
     if (path === "draft" || path === "submit" || path === "stop" || path === "controls") return { sub: path, query: [] };
     const m = /^asks\/([^/]+)\/answer$/.exec(path);
     if (m && ASK_ID.test(m[1]!)) return { sub: `asks/${m[1]}/answer`, query: [] };
@@ -73,9 +87,9 @@ export function tagIn(sid: string, header: string | undefined): string | undefin
   return mine.length ? mine.join(", ") : undefined;
 }
 
-function backHeaders(sid: string, blob: boolean, h: IncomingHttpHeaders): Record<string, string> {
+function backHeaders(sid: string, blob: boolean, h: IncomingHttpHeaders, attachment = false): Record<string, string> {
   const out: Record<string, string> = {};
-  for (const k of PASS_HEADERS) { const v = h[k]; if (typeof v === "string") out[k] = v; }
+  for (const k of attachment ? [...PASS_HEADERS, ...ATTACHMENT_HEADERS] : PASS_HEADERS) { const v = h[k]; if (typeof v === "string") out[k] = v; }
   if (out.etag) out.etag = tagOut(sid, out.etag);
   // Immutable is for content-addressed blobs; a turn's URL names the terminal, not the session.
   if (!blob && out["cache-control"] && /immutable/.test(out["cache-control"])) out["cache-control"] = "private, max-age=0, must-revalidate";
@@ -98,7 +112,8 @@ export function registerProxy(ctx: DataContext, client: MdpClient): void {
   const actions = actionsOf(ctx);
   const thisMachine = ctx.exec.thisMachine;
 
-  const handler = async (req: ApiRequest, res: ServerResponse): Promise<void> => {
+  /** The phone's request resolved to the terminal's own session and the daemon's path (or the HttpError that says why not). */
+  const resolve = (req: ApiRequest) => {
     let path: string, machine: string, address: string;
     try {
       path = decodeURIComponent(req.params.path!);
@@ -123,6 +138,11 @@ export function registerProxy(ctx: DataContext, client: MdpClient): void {
     const inm = tagIn(sid, req.headers["if-none-match"]);
     if (inm) headers["if-none-match"] = inm;
 
+    return { rule, on, sid, target, headers };
+  };
+
+  const handler = async (req: ApiRequest, res: ServerResponse): Promise<void> => {
+    const { rule, on, sid, target, headers } = resolve(req);
     if (req.method === "POST") return write(req, res, { on, sid, target, headers });
 
     const gone = new AbortController();
@@ -130,10 +150,56 @@ export function registerProxy(ctx: DataContext, client: MdpClient): void {
     let up;
     try { up = await client.request(on, { method: "GET", path: target, headers }, gone.signal); } catch (e) { if (gone.signal.aborted) return; throw fail(e); }
     if (gone.signal.aborted) { up.body.destroy(); return; }
-    res.writeHead(up.status, { ...backHeaders(sid, !!rule.blob, up.headers), ...(rule.stream ? { "X-Accel-Buffering": "no" } : {}) });
+    res.writeHead(up.status, { ...backHeaders(sid, !!rule.blob, up.headers, !!rule.attachment), ...(rule.stream ? { "X-Accel-Buffering": "no" } : {}) });
     if (rule.stream) res.flushHeaders();
     pipeline(up.body, res, () => { up.body.destroy(); });
   };
+
+  /** The raw body, up to `limit`; past it the rest is read and thrown away (the phone sees the 413, not a reset) and it throws. */
+  async function readBody(req: ApiRequest, limit: number): Promise<Buffer> {
+    const src = req.raw;
+    const tooLarge = () => new HttpError(413, "request body too large", { Connection: "close" });
+    const declared = Number(req.headers["content-length"] ?? 0);
+    const chunks: Buffer[] = [];
+    let size = 0;
+    let over = declared > limit;
+    const stop = setTimeout(() => src.destroy(), DRAIN_MS);
+    stop.unref?.();
+    try {
+      for await (const c of src) {
+        if (over) continue;
+        size += (c as Buffer).length;
+        if (size > limit) { over = true; chunks.length = 0; continue; }
+        chunks.push(c as Buffer);
+      }
+    } finally { clearTimeout(stop); }
+    if (over) throw tooLarge();
+    return Buffer.concat(chunks);
+  }
+
+  async function upload(req: ApiRequest, res: ServerResponse): Promise<void> {
+    const { on, sid, target, headers } = resolve(req);
+    const requestId = req.headers["x-request-id"];
+    if (typeof requestId !== "string" || !requestId || requestId.length > 200) throw new HttpError(400, "X-Request-Id is required", { Connection: "close" });
+    const body = await readBody(req, MAX_UPLOAD);
+    const type = req.headers["content-type"];
+    let out: Written;
+    try {
+      out = await actions.once(req, requestId, async () => {
+        const up = await client.request(on, { method: "POST", path: target, headers: { ...headers, ...(typeof type === "string" ? { "content-type": type } : {}) }, body });
+        const chunks: Buffer[] = [];
+        let n = 0;
+        for await (const c of up.body) { n += (c as Buffer).length; if (n > MAX_UPLOAD_ANSWER) { up.body.destroy(); throw new Error("the answer is too large"); } chunks.push(c as Buffer); }
+        const r = { status: up.status, headers: backHeaders(sid, false, up.headers), body: Buffer.concat(chunks) };
+        if (r.status >= 500) throw new Uncached(r.status, r.headers, r.body);
+        return r;
+      });
+    } catch (e) {
+      if (e instanceof Uncached) out = { status: e.status, headers: e.headers, body: e.body };
+      else throw fail(e);
+    }
+    res.writeHead(out.status, { ...out.headers, "Content-Length": String(out.body.length) }).end(out.body);
+  }
 
   async function write(req: ApiRequest, res: ServerResponse, o: { on: string; sid: string; target: string; headers: Record<string, string> }): Promise<void> {
     const requestId = req.headers["x-request-id"];
@@ -158,6 +224,8 @@ export function registerProxy(ctx: DataContext, client: MdpClient): void {
     res.writeHead(out.status, { ...out.headers, "Content-Length": String(out.body.length) }).end(out.body);
   }
 
+  // Before the generic POST route, which would parse the body as JSON: the router takes the first match.
+  ctx.addRawRoute("POST", /^\/api\/mdp\/(?<machine>[^/]+)\/(?<address>[^/]+)\/(?<path>attachments)$/, upload, { rawBody: true });
   ctx.addRawRoute("GET", /^\/api\/mdp\/(?<machine>[^/]+)\/(?<address>[^/]+)\/(?<path>.+)$/, handler);
   ctx.addRawRoute("POST", /^\/api\/mdp\/(?<machine>[^/]+)\/(?<address>[^/]+)\/(?<path>.+)$/, handler);
 }

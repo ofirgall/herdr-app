@@ -11,7 +11,14 @@ export type TransportState = "connecting" | "live" | "offline";
 /** Structurally the embed's `Transport` (its module is loaded lazily, so its types are not imported here). */
 export interface ConversationTransport {
   fetch(path: string, init?: RequestInit): Promise<Response>;
+  /** One file to `attachments?name=…`, with upload progress (`fetch` has none). The answer is a `Response`; an abort rejects with an `AbortError`, a network failure with a `TypeError` (as `fetch` does). */
+  upload?(path: string, body: Blob, o?: UploadOptions): Promise<Response>;
   events(path: string, on: (type: string, data: string, id?: string) => void, onState: (s: TransportState) => void): () => void;
+}
+
+export interface UploadOptions {
+  signal?: AbortSignal;
+  onProgress?(sent: number, total: number): void;
 }
 
 export interface TransportOptions {
@@ -22,6 +29,8 @@ export interface TransportOptions {
   token: () => string | null;
   /** Where requests go (the host API's fetch; the global one by default). */
   fetch?: (input: string, init?: RequestInit) => Promise<Response>;
+  /** The request object for an upload (the browser's `XMLHttpRequest` by default). */
+  xhr?: () => XMLHttpRequest;
   /** A fresh id per write; the host answers a repeat of one with its first answer. */
   requestId?: () => string;
   /** Sees every event of the stream before the embed does (the screen reads `ask-done` for its toast). */
@@ -51,6 +60,34 @@ export function createConversationTransport(o: TransportOptions): ConversationTr
     fetch(path, init = {}) {
       const write = !["GET", "HEAD"].includes((init.method ?? "GET").toUpperCase());
       return doFetch(url(path), { ...init, headers: plain(headersFor(init, write)) });
+    },
+    upload(path, body, { signal, onProgress } = {}) {
+      return new Promise<Response>((resolve, reject) => {
+        const abortError = () => new DOMException("aborted", "AbortError");
+        if (signal?.aborted) return reject(abortError());
+        const xhr = (o.xhr ?? (() => new XMLHttpRequest()))();
+        xhr.open("POST", url(path));
+        // A fresh id per try: the host keeps an answer for its id, so a retry of a failed try must not reuse one.
+        const h = headersFor({ headers: body.type ? { "content-type": body.type } : {} }, true);
+        h.forEach((v, k) => xhr.setRequestHeader(k, v));
+        xhr.responseType = "text";
+        const onAbort = () => xhr.abort();
+        signal?.addEventListener("abort", onAbort, { once: true });
+        const done = () => signal?.removeEventListener("abort", onAbort);
+        if (onProgress) xhr.upload.onprogress = (e) => { if (e.lengthComputable) onProgress(e.loaded, e.total); };
+        xhr.onload = () => {
+          done();
+          onProgress?.(body.size, body.size);
+          const type = xhr.getResponseHeader("content-type");
+          // 204/205/304 cannot carry a body in a `Response`.
+          const bodyless = [204, 205, 304].includes(xhr.status);
+          resolve(new Response(bodyless ? null : xhr.responseText, { status: xhr.status, headers: type ? { "content-type": type } : {} }));
+        };
+        xhr.onerror = () => { done(); reject(new TypeError("network error")); };
+        xhr.ontimeout = xhr.onerror;
+        xhr.onabort = () => { done(); reject(abortError()); };
+        xhr.send(body);
+      });
     },
     events(path, on, onState) {
       const ctl = new AbortController();

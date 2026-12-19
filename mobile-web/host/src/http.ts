@@ -177,7 +177,7 @@ export class Http {
         if (!device) throw new HttpError(401, "unauthorized", { "WWW-Authenticate": "Bearer" });
       }
       if (m.route.stream) return await this.stream(req, res, url, m.route.stream, m.params, device!);
-      const body = method === "GET" || method === "HEAD" ? undefined : await readJson(req, this.bodyLimit);
+      const body = method === "GET" || method === "HEAD" || m.route.rawBody ? undefined : await readJson(req, this.bodyLimit);
       const apiReq = {
         method, path: url.pathname, params: m.params, query: url.searchParams, headers: req.headers,
         body, device, remoteAddress: req.socket.remoteAddress, raw: req,

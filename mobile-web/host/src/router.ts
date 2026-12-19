@@ -59,7 +59,8 @@ export type StreamHandler = (req: ApiRequest, sink: StreamSink) => (() => void) 
 
 /**
  * A route that writes its own response (a pass-through: any status, headers and a streamed body).
- * It runs after auth, with the JSON body parsed as for `add`. A thrown `HttpError` before the first
+ * It runs after auth, with the JSON body parsed as for `add` (unless the route is added with `rawBody`: then `body` is
+ * undefined and the handler reads `req.raw` itself, with its own size limit). A thrown `HttpError` before the first
  * byte is answered as JSON; after that the handler owns the response.
  */
 export type RawHandler = (req: ApiRequest, res: ServerResponse) => void | Promise<void>;
@@ -71,6 +72,8 @@ interface Route {
   auth: Auth;
   stream?: StreamHandler;
   raw?: RawHandler;
+  /** The body is left unread on `req.raw` (an upload the handler streams or limits itself). */
+  rawBody?: boolean;
 }
 
 function compile(pattern: string | RegExp): Route["matcher"] {
@@ -125,8 +128,8 @@ export class Router {
   }
 
   /** Like `add` with `auth: "device"`, for a handler that writes the response itself. */
-  addRaw(method: string, path: string | RegExp, handler: RawHandler): void {
-    this.routes.push({ method: method.toUpperCase(), matcher: compile(path), handler: () => undefined, auth: "device", raw: handler });
+  addRaw(method: string, path: string | RegExp, handler: RawHandler, opts: { rawBody?: boolean } = {}): void {
+    this.routes.push({ method: method.toUpperCase(), matcher: compile(path), handler: () => undefined, auth: "device", raw: handler, ...(opts.rawBody ? { rawBody: true } : {}) });
   }
 
   match(method: string, path: string): Match {

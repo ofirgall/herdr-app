@@ -282,6 +282,8 @@ a session id from the phone is ignored):
 | `GET`, `POST` | `draft` | `draft` |
 | `POST` | `submit` | `submit` |
 | `POST` | `asks/<askId>/answer` | `asks/<askId>/answer` |
+| `POST` | `attachments?name=` | `attachments?name=` (one file, raw body; see below) |
+| `GET` | `attachments/<id>` (32 hex) | `attachments/<id>` |
 
 Anything else (the daemon's pages, other sessions, document routes) is a 404
 that never reaches the daemon. Statuses and bodies pass through (a 404 for an
@@ -295,6 +297,19 @@ terminal that later runs another session never revalidates into the old turns.
 10 minutes with the same id returns the first answer and sends nothing again
 (a daemon 5xx is not kept, so that retry runs again). The body is JSON, at most
 64 KiB, forwarded as is.
+
+**Attachments.** `POST attachments?name=<urlencoded name>` takes the file's bytes as
+the body (not JSON), with `Content-Type` passed on, and answers what the daemon
+answers (`201 {id, name, kind, mediaType, size}`, or `400/413/415` with
+`{error, message?, reason?}`). Its limit is 20 MiB + 64 KiB: a larger body is a
+`413` from the host (the rest is read and dropped, the daemon is not contacted).
+It needs `X-Request-Id` like any write (a `400` without), and the answer (at most
+1 KiB; a 5xx is not kept) is kept for a retry with the same id, so the file is
+not uploaded twice. `GET attachments/<id>` is piped like `blob` and also passes
+`content-disposition`, `content-security-policy`, `x-content-type-options` and
+`content-length`; there is no `DELETE`. `submit` forwards `attachments: [id]`
+unchanged. The app's transport sends uploads with `XMLHttpRequest` (for progress)
+and a fresh request id per try.
 
 The snapshot (and the `agent` events) gain, on every agent's summary (an agent
 the transcript tracker doesn't follow gets one with empty transcript fields):

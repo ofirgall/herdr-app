@@ -51,8 +51,8 @@ export async function startData(host: Host, opts: DataOptions = {}): Promise<Dat
     host.http.router.add(method, path, handler, { auth: "device" });
     routes.push(`${method.toUpperCase()} ${path}`);
   };
-  const rawRoute = (method: string, path: string | RegExp, handler: RawHandler) => {
-    host.http.router.addRaw(method, path, handler);
+  const rawRoute = (method: string, path: string | RegExp, handler: RawHandler, opts?: { rawBody?: boolean }) => {
+    host.http.router.addRaw(method, path, handler, opts);
     routes.push(`${method.toUpperCase()} ${path}`);
   };
   const ctx: DataContext = {

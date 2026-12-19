@@ -4,9 +4,12 @@
  */
 import { createServer, type IncomingHttpHeaders, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo, Socket } from "node:net";
+import { createHash } from "node:crypto";
 import { afterEach } from "vitest";
 
-export interface Seen { method: string; url: string; headers: IncomingHttpHeaders; body: string }
+export interface Seen { method: string; url: string; headers: IncomingHttpHeaders; body: string;
+  /** The exact bytes (`body` is their UTF-8 reading). */
+  raw: Buffer }
 
 export const HASH = "0123456789abcdef0123456789abcdef01234567";
 
@@ -36,6 +39,8 @@ export class StubDaemon {
   answers: Record<string, [number, unknown]> = {};
   /** A 401 for the next N requests (a daemon restarted with a new token). */
   rejectNext = 0;
+  /** Stored attachments by `<sid>/<id>`: what `POST attachments` kept. */
+  readonly attachments = new Map<string, { bytes: Buffer; name: string; type: string }>();
   private server: Server;
   private sockets = new Set<Socket>();
 
@@ -44,7 +49,7 @@ export class StubDaemon {
     this.server = createServer((req, res) => {
       const chunks: Buffer[] = [];
       req.on("data", (c) => chunks.push(c));
-      req.on("end", () => this.handle(req.method!, req.url!, req.headers, Buffer.concat(chunks).toString("utf8"), res));
+      req.on("end", () => { const raw = Buffer.concat(chunks); this.handle(req.method!, req.url!, req.headers, raw.toString("utf8"), res, raw); });
     });
     this.server.on("connection", (s) => { this.sockets.add(s); s.on("close", () => this.sockets.delete(s)); });
   }
@@ -84,8 +89,8 @@ export class StubDaemon {
   /** The requests that reached a route (the path before `?`). */
   hits(pattern: RegExp): Seen[] { return this.seen.filter((s) => pattern.test(s.url.split("?")[0]!)); }
 
-  private handle(method: string, url: string, headers: IncomingHttpHeaders, body: string, res: ServerResponse): unknown {
-    this.seen.push({ method, url, headers, body });
+  private handle(method: string, url: string, headers: IncomingHttpHeaders, body: string, res: ServerResponse, raw: Buffer): unknown {
+    this.seen.push({ method, url, headers, body, raw });
     const json = (status: number, v: unknown, h: Record<string, string> = {}) =>
       res.writeHead(status, { "Content-Type": "application/json", ...h }).end(JSON.stringify(v));
     if (headers.host !== `127.0.0.1:${this.port}`) return json(403, { error: "bad host" });
@@ -124,6 +129,22 @@ export class StubDaemon {
     if (method === "GET" && rest === "search") return json(200, { q: q.get("q"), in: q.get("in"), hits: [] });
     if (method === "GET" && rest === "draft") return json(200, { text: "", rev: 0 });
     if (method === "GET" && ["controls", "commands", "paths"].includes(rest)) return json(200, { ok: true, route: rest });
+    // The attachments (viewer daemon: raw body, 20 MiB cap, JSON errors; reads carry the safe-to-show headers).
+    if (method === "POST" && rest === "attachments") {
+      if (raw.length > 20 * 1024 * 1024) return json(413, { error: "too_large", message: "over 20 MiB" });
+      const id = createHash("sha256").update(raw).digest("hex").slice(0, 32);
+      const name = q.get("name") ?? "";
+      const type = String(headers["content-type"] ?? "application/octet-stream");
+      this.attachments.set(`${sid}/${id}`, { bytes: raw, name, type });
+      return json(201, { id, name, kind: type.startsWith("image/") ? "image" : "file", mediaType: type, size: raw.length });
+    }
+    const att = method === "GET" ? /^attachments\/([0-9a-f]{32})$/.exec(rest) : null;
+    if (att) {
+      const f = this.attachments.get(`${sid}/${att[1]}`);
+      if (!f) return json(404, { error: "not_found" });
+      res.writeHead(200, { "Content-Type": f.type, "Content-Length": String(f.bytes.length), "Content-Disposition": `inline; filename="${f.name}"`, "Content-Security-Policy": "default-src 'none'; sandbox", "X-Content-Type-Options": "nosniff", "Cache-Control": "private, max-age=31536000, immutable", "Set-Cookie": "k=v", "X-Secret": "no" }).end(f.bytes);
+      return;
+    }
     if (method === "POST" && (rest === "draft" || rest === "submit" || rest === "stop" || rest === "controls" || /^asks\/[^/]+\/answer$/.test(rest))) return json(200, { ok: true, route: rest });
     json(404, { error: "no route" });
   }

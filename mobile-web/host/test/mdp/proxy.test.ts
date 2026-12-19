@@ -27,6 +27,12 @@ describe("the allow-list", () => {
     expect(allow("GET", "commands")).toMatchObject({ sub: "commands", query: [] });
     expect(allow("GET", "paths")).toMatchObject({ sub: "paths", query: ["q", "limit"] });
     expect(allow("POST", "stop")).toMatchObject({ sub: "stop" });
+    const id = "0123456789abcdef0123456789abcdef";
+    expect(allow("POST", "attachments")).toMatchObject({ sub: "attachments", query: ["name"] });
+    expect(allow("GET", `attachments/${id}`)).toMatchObject({ sub: `attachments/${id}`, blob: true, attachment: true });
+    for (const [m, p] of [["DELETE", `attachments/${id}`], ["POST", `attachments/${id}`], ["GET", "attachments"], ["GET", "attachments/short"], ["GET", `attachments/${id.toUpperCase()}`], ["GET", `attachments/${id}0`], ["GET", `attachments/${id}/x`], ["POST", "attachments/"], ["PUT", "attachments"]] as const) {
+      expect(allow(m, p), `${m} ${p}`).toBeNull();
+    }
     expect(allow("POST", "controls")).toMatchObject({ sub: "controls" });
     for (const [m, p] of [["POST", "commands"], ["POST", "paths"], ["GET", "stop"], ["POST", "stop/x"], ["GET", "paths/x"], ["GET", "status"], ["GET", "s/abc"], ["GET", "../x"], ["GET", "t/x"], ["GET", "blob/short"], ["GET", "theme.css"], ["POST", "ingest"], ["POST", "ask"], ["POST", "index"], ["GET", "asks/x/answer"], ["POST", "asks/a/b/answer"], ["POST", "asks/a b/answer"]] as const) {
       expect(allow(m, p), `${m} ${p}`).toBeNull();
@@ -209,6 +215,123 @@ describe("POST writes", () => {
     const r = await h.call("/api/mdp/testbox/t1/draft", post("big", { text: "x".repeat(70 * 1024), base: 0 }));
     expect(r.status).toBe(413);
     expect(d.hits(/draft$/)).toHaveLength(0);
+  });
+});
+
+const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 255, 128]), Buffer.from("png-bytes")]);
+const bin = (n: number) => { const b = Buffer.alloc(n); for (let i = 0; i < n; i++) b[i] = (i * 31 + (i >> 8)) & 255; return b; };
+const upload = (id: string | null, body: Buffer, o: { type?: string } = {}) => ({
+  method: "POST", headers: { "Content-Type": o.type ?? "application/octet-stream", ...(id ? { "X-Request-Id": id } : {}) }, body: new Uint8Array(body),
+});
+const A = "/api/mdp/testbox/t1/attachments";
+
+describe("attachments", () => {
+  it("sends a 3 MiB binary body byte-identical to the daemon's session route, with the token, x-mdp and the type", async () => {
+    const { d, h } = await setup();
+    const body = bin(3 * 1024 * 1024);
+    const r = await h.call(`${A}?name=wiring%20%231.png&evil=1`, upload("u1", body, { type: "image/png" }));
+    expect(r.status).toBe(201);
+    const j = await r.json();
+    expect(j).toMatchObject({ name: "wiring #1.png", size: body.length });
+    const last = d.hits(/attachments$/).at(-1)!;
+    expect(last.url).toBe("/api/s/sess-1/attachments?name=wiring+%231.png");
+    expect(last.method).toBe("POST");
+    expect(last.raw.equals(body)).toBe(true);
+    expect(last.headers["content-type"]).toBe("image/png");
+    expect(last.headers["content-length"]).toBe(String(body.length));
+    expect(last.headers["x-mdp"]).toBe("1");
+    expect(last.headers.authorization).toBe(`Bearer ${d.token}`);
+    expect(last.headers["x-request-id"]).toBeUndefined();
+    expect(r.headers.get("set-cookie")).toBeNull();
+  });
+
+  it("answers a retry with the same request id from the cache, without a second upload", async () => {
+    const { d, h } = await setup();
+    const a = await h.call(`${A}?name=a.png`, upload("same", PNG, { type: "image/png" }));
+    const b = await h.call(`${A}?name=a.png`, upload("same", PNG, { type: "image/png" }));
+    expect(a.status).toBe(201);
+    expect(b.status).toBe(201);
+    expect(await b.json()).toEqual(await a.json());
+    expect(d.hits(/attachments$/)).toHaveLength(1);
+    await h.call(`${A}?name=a.png`, upload("other", PNG, { type: "image/png" }));
+    expect(d.hits(/attachments$/)).toHaveLength(2);
+  });
+
+  it("does not keep a 5xx answer, so the same id uploads again; keeps a 4xx", async () => {
+    const { d, h } = await setup();
+    d.answers["POST attachments"] = [503, { error: "busy" }];
+    expect((await h.call(`${A}?name=a`, upload("w1", PNG))).status).toBe(503);
+    delete d.answers["POST attachments"];
+    expect((await h.call(`${A}?name=a`, upload("w1", PNG))).status).toBe(201);
+    d.answers["POST attachments"] = [415, { error: "unsupported", reason: "video" }];
+    const r = await h.call(`${A}?name=a`, upload("w2", PNG));
+    expect(r.status).toBe(415);
+    expect(await r.json()).toEqual({ error: "unsupported", reason: "video" });
+    delete d.answers["POST attachments"];
+    expect((await h.call(`${A}?name=a`, upload("w2", PNG))).status).toBe(415);
+    expect(d.hits(/attachments$/)).toHaveLength(3);
+  });
+
+  it("refuses a body over 20 MiB + 64 KiB with 413 (drained, so the phone sees the answer) and never contacts the daemon", async () => {
+    const { d, h } = await setup();
+    const r = await h.call(`${A}?name=big.bin`, upload("big", Buffer.alloc(21 * 1024 * 1024, 7)));
+    expect(r.status).toBe(413);
+    expect(d.hits(/attachments$/)).toHaveLength(0);
+    // 20 MiB exactly is the daemon's to judge: it passes through.
+    const ok = await h.call(`${A}?name=max.bin`, upload("max", Buffer.alloc(20 * 1024 * 1024, 7)));
+    expect(ok.status).toBe(201);
+  });
+
+  it("needs X-Request-Id, and a paired device", async () => {
+    const { d, h } = await setup();
+    expect((await h.call(`${A}?name=a`, upload(null, PNG))).status).toBe(400);
+    expect((await fetch(h.base + `${A}?name=a`, { method: "POST", body: new Uint8Array(PNG) })).status).toBe(401);
+    expect(d.hits(/attachments$/)).toHaveLength(0);
+  });
+
+  it("keeps POST draft on the JSON path with its 64 KiB limit", async () => {
+    const { d, h } = await setup();
+    expect((await h.call("/api/mdp/testbox/t1/draft", post("dj", { text: "ok", base: 0 }))).status).toBe(200);
+    expect(JSON.parse(d.hits(/draft$/).at(-1)!.body)).toEqual({ text: "ok", base: 0 });
+    expect((await h.call("/api/mdp/testbox/t1/draft", post("dbig", { text: "x".repeat(70 * 1024), base: 0 }))).status).toBe(413);
+    expect(d.hits(/draft$/)).toHaveLength(1);
+  });
+
+  it("refuses DELETE and other attachment forms with no daemon contact", async () => {
+    const { d, h } = await setup();
+    const id = "0123456789abcdef0123456789abcdef";
+    const before = d.requests.length;
+    expect((await h.call(`${A}/${id}`, { method: "DELETE", headers: { "X-Request-Id": "x" } })).status).toBeGreaterThanOrEqual(404);
+    expect((await h.call(`${A}/nothex`)).status).toBe(404);
+    expect((await h.call(`${A}/${id}`, post("p", {}))).status).toBe(404);
+    expect(d.requests.length).toBe(before);
+  });
+
+  it("serves a stored image and a PDF back with their headers and exact bytes, and nothing else the daemon sets", async () => {
+    const { h } = await setup();
+    const pdf = Buffer.concat([Buffer.from("%PDF-1.7\n"), bin(5000)]);
+    for (const [bytes, type, name] of [[PNG, "image/png", "wiring.png"], [pdf, "application/pdf", "spec.pdf"]] as const) {
+      const up = await (await h.call(`${A}?name=${name}`, upload(`up-${name}`, bytes, { type }))).json();
+      const r = await h.call(`${A}/${up.id}`);
+      expect(r.status).toBe(200);
+      expect(Buffer.from(await r.arrayBuffer()).equals(bytes)).toBe(true);
+      expect(r.headers.get("content-type")).toBe(type);
+      expect(r.headers.get("content-disposition")).toBe(`inline; filename="${name}"`);
+      expect(r.headers.get("content-security-policy")).toBe("default-src 'none'; sandbox");
+      expect(r.headers.get("x-content-type-options")).toBe("nosniff");
+      expect(r.headers.get("content-length")).toBe(String(bytes.length));
+      expect(r.headers.get("cache-control")).toContain("immutable");
+      expect(r.headers.get("set-cookie")).toBeNull();
+      expect(r.headers.get("x-secret")).toBeNull();
+    }
+    expect((await h.call(`${A}/${"0".repeat(32)}`)).status).toBe(404);
+  });
+
+  it("passes submit's attachments through unchanged", async () => {
+    const { d, h } = await setup();
+    const body = { mode: "submit", text: "look", attachments: ["0123456789abcdef0123456789abcdef", "fedcba9876543210fedcba9876543210"] };
+    expect((await h.call("/api/mdp/testbox/t1/submit", post("sub", body))).status).toBe(200);
+    expect(JSON.parse(d.hits(/submit$/).at(-1)!.body)).toEqual(body);
   });
 });
 

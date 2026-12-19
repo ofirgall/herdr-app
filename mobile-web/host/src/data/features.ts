@@ -39,7 +39,7 @@ export interface DataContext {
   /** A device-authenticated route (fail closed). */
   addRoute(method: string, path: string | RegExp, handler: ApiHandler): void;
   /** A device-authenticated route that writes its own response (a pass-through). */
-  addRawRoute(method: string, path: string | RegExp, handler: RawHandler): void;
+  addRawRoute(method: string, path: string | RegExp, handler: RawHandler, opts?: { rawBody?: boolean }): void;
   /** The viewer daemon links of every machine (mdp/link.ts). */
   mdp: MdpLinks;
   /** Declares an action this host serves; the snapshot's `actions` is exactly these, in order. */

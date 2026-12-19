@@ -105,3 +105,96 @@ describe("the conversation transport over the host proxy", () => {
     expect(f.calls.map((c) => c.url)).toEqual(["/api/mdp/m/a/events?since=3", "/api/mdp/m/a/events?since=12"]);
   });
 });
+
+/** A stand-in XMLHttpRequest the test drives by hand. */
+class StubXhr {
+  method = ""; url = ""; headers: Record<string, string> = {}; sent: unknown; responseType = ""; aborted = false;
+  status = 0; responseText = ""; resHeaders: Record<string, string> = {};
+  upload: { onprogress: ((e: { lengthComputable: boolean; loaded: number; total: number }) => void) | null } = { onprogress: null };
+  onload: (() => void) | null = null; onerror: (() => void) | null = null; ontimeout: (() => void) | null = null; onabort: (() => void) | null = null;
+  open(m: string, u: string) { this.method = m; this.url = u; }
+  setRequestHeader(k: string, v: string) { this.headers[k.toLowerCase()] = v; }
+  getResponseHeader(k: string) { return this.resHeaders[k.toLowerCase()] ?? null; }
+  send(b: unknown) { this.sent = b; }
+  abort() { this.aborted = true; this.onabort?.(); }
+  answer(status: number, text: string, type = "application/json") { this.status = status; this.responseText = text; this.resHeaders["content-type"] = type; this.onload?.(); }
+}
+
+describe("upload", () => {
+  const make = (extra: Partial<Parameters<typeof createConversationTransport>[0]> = {}) => {
+    const xhrs: StubXhr[] = [];
+    let n = 0;
+    const t = createConversationTransport({ machine: "m 1", address: "t/1", token: () => "tok", fetch: vi.fn(), requestId: () => `id-${++n}`, xhr: () => { const x = new StubXhr(); xhrs.push(x); return x as unknown as XMLHttpRequest; }, ...extra });
+    return { t, xhrs };
+  };
+  const blob = () => new Blob([new Uint8Array([1, 2, 3, 4])], { type: "image/jpeg" });
+
+  it("posts the blob as it is to the proxy with the Bearer token, its type and a fresh X-Request-Id per try", async () => {
+    const { t, xhrs } = make();
+    const b = blob();
+    const p = t.upload!("attachments?name=a%20b.jpg", b);
+    const p2 = t.upload!("attachments?name=a%20b.jpg", b);
+    expect(xhrs[0]!.method).toBe("POST");
+    expect(xhrs[0]!.url).toBe("/api/mdp/m%201/t%2F1/attachments?name=a%20b.jpg");
+    expect(xhrs[0]!.headers).toMatchObject({ authorization: "Bearer tok", "content-type": "image/jpeg", "x-request-id": "id-1" });
+    expect(xhrs[1]!.headers["x-request-id"]).toBe("id-2");
+    expect(xhrs[0]!.sent).toBe(b);
+    xhrs[0]!.answer(201, "{}"); xhrs[1]!.answer(201, "{}");
+    await Promise.all([p, p2]);
+  });
+
+  it("reports progress and resolves the answer as a Response (status, JSON body, content-type)", async () => {
+    const { t, xhrs } = make();
+    const seen: [number, number][] = [];
+    const p = t.upload!("attachments?name=a.jpg", blob(), { onProgress: (s, tot) => seen.push([s, tot]) });
+    xhrs[0]!.upload.onprogress!({ lengthComputable: true, loaded: 1, total: 4 });
+    xhrs[0]!.upload.onprogress!({ lengthComputable: false, loaded: 2, total: 0 });
+    xhrs[0]!.upload.onprogress!({ lengthComputable: true, loaded: 3, total: 4 });
+    xhrs[0]!.answer(201, JSON.stringify({ id: "x".repeat(32), size: 4 }));
+    const r = await p;
+    expect(seen).toEqual([[1, 4], [3, 4], [4, 4]]);
+    expect(r).toBeInstanceOf(Response);
+    expect(r.status).toBe(201);
+    expect(r.headers.get("content-type")).toBe("application/json");
+    expect(await r.json()).toEqual({ id: "x".repeat(32), size: 4 });
+  });
+
+  it("hands a refusal back as a Response, not a throw", async () => {
+    const { t, xhrs } = make();
+    const p = t.upload!("attachments?name=a", blob());
+    xhrs[0]!.answer(413, JSON.stringify({ error: "too_large" }));
+    const r = await p;
+    expect(r.ok).toBe(false);
+    expect(r.status).toBe(413);
+    expect(await r.json()).toEqual({ error: "too_large" });
+  });
+
+  it("aborts the request when the signal fires, and rejects with an AbortError; an already-aborted signal sends nothing", async () => {
+    const { t, xhrs } = make();
+    const ac = new AbortController();
+    const p = t.upload!("attachments?name=a", blob(), { signal: ac.signal });
+    ac.abort();
+    await expect(p).rejects.toMatchObject({ name: "AbortError" });
+    expect(xhrs[0]!.aborted).toBe(true);
+    const done = new AbortController();
+    done.abort();
+    await expect(t.upload!("attachments?name=a", blob(), { signal: done.signal })).rejects.toMatchObject({ name: "AbortError" });
+    expect(xhrs).toHaveLength(1);
+  });
+
+  it("a network failure rejects with a TypeError, like fetch", async () => {
+    const { t, xhrs } = make();
+    const p = t.upload!("attachments?name=a", blob());
+    xhrs[0]!.onerror!();
+    await expect(p).rejects.toBeInstanceOf(TypeError);
+  });
+
+  it("sends no Authorization without a token, and no content-type for an untyped blob", async () => {
+    const { t, xhrs } = make({ token: () => null });
+    const p = t.upload!("attachments?name=a", new Blob([new Uint8Array([1])]));
+    expect(xhrs[0]!.headers.authorization).toBeUndefined();
+    expect(xhrs[0]!.headers["content-type"]).toBeUndefined();
+    xhrs[0]!.answer(401, "{}");
+    expect((await p).status).toBe(401);
+  });
+});

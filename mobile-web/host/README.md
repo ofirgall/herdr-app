@@ -217,6 +217,13 @@ and `asks.ts` (what the hub says per agent), `facts.ts` (the merge with the tran
 asked once one of its agents is a Claude agent with a session; `mdp` missing or a daemon that can't be reached
 leaves that machine's agents opening as terminals.
 
+Two routes carry files. `POST attachments?name=` takes a raw (non-JSON) body of at most 20 MiB + 64 KiB (`413`
+past it; the body is read whole and sent to the daemon, which enforces the 20 MiB), needs `X-Request-Id`, and keeps
+its answer (≤ 1 KiB, never a 5xx) for a retry with the same id. It is registered with `rawBody` (`router.addRaw`'s
+option, `ctx.addRawRoute(.., { rawBody: true })`) so `http.ts` does not parse it as JSON under the 64 KiB limit that
+every other POST has. `GET attachments/<id>` (`/^[0-9a-f]{32}$/`) is piped like `blob`, with `content-disposition`,
+`content-security-policy`, `x-content-type-options` and `content-length` passed back.
+
 ## Notifications
 
 On by default per device: **Needs you** (an agent is blocked and stays blocked

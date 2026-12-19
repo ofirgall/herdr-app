@@ -7,6 +7,14 @@ import { demoSnapshot } from "../host-data";
 import { emitDemoEvent } from "./jobs";
 import { reply, type DemoHandler } from "./index";
 
+/** 32 hex chars from the name: the demo keeps no bytes, so a read of one is a 404 (the chip shows "no longer available"). */
+const demoAttachmentId = (name: string): string => {
+  let h = 0x811c9dc5;
+  let out = "";
+  for (let i = 0; out.length < 32; i++) { h = Math.imul(h ^ (name.charCodeAt(i % Math.max(1, name.length)) + i), 16777619) >>> 0; out += h.toString(16).padStart(8, "0"); }
+  return out.slice(0, 32);
+};
+
 const MDP = /^\/api\/mdp\/([^/]+)\/([^/]+)\/(.+)$/;
 
 const PROMPTS = [
@@ -55,6 +63,12 @@ export const routes: DemoHandler[] = [
     }
     if (req.method === "GET" && path === "draft") return reply(200, { text: "", rev: 0 });
     if (req.method === "POST" && path === "draft") return reply(200, { ok: true, rev: 1, text: String(req.body?.text ?? "") });
+    if (req.method === "POST" && path === "attachments") {
+      const name = req.url.searchParams.get("name") ?? "file";
+      return reply(201, { id: demoAttachmentId(name), name, kind: /\.(png|jpe?g|gif|webp)$/i.test(name) ? "image" : "file", mediaType: "application/octet-stream", size: 0 });
+    }
+    const att = req.method === "GET" ? /^attachments\/([0-9a-f]{32})$/.exec(path) : null;
+    if (att) return reply(404, { error: "not_found" });
     if (req.method === "POST" && path === "submit") return reply(200, { ok: true });
     const a = req.method === "POST" ? /^asks\/([^/]+)\/answer$/.exec(path) : null;
     if (a) {
