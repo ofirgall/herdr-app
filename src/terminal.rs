@@ -1781,6 +1781,8 @@ fn paste_image_fallback(vt: &mut vt::Vt, text: Option<&str>) -> Option<Vec<u8>> 
 }
 
 fn synthetic_key(keys: &str) -> Result<KeyDownEvent, String> {
+    // `backtab` is the agent-keys name for Shift+Tab (ESC [ Z); keys.json spells it `shift-tab`.
+    let keys = if keys.eq_ignore_ascii_case("backtab") { "shift-tab" } else { keys };
     let invalid = || format!("unknown terminal key {keys:?}; use one key in keys.json syntax");
     let mut keystroke = Keystroke::parse(keys).map_err(|_| invalid())?;
     let (key, shifted, base) = map_key(&keystroke.key).ok_or_else(invalid)?;
@@ -5756,6 +5758,18 @@ mod tests {
         }
         for spec in ["ctrl-frobnicate", "ctrl-b ctrl-b", "b->text", ""] {
             assert!(super::synthetic_key(spec).unwrap_err().contains("unknown terminal key"));
+        }
+    }
+
+    #[test]
+    fn synthetic_backtab_is_shift_tab() {
+        for (setup, expected) in [(b"".as_slice(), b"\x1b[Z".as_slice()), (b"\x1b[>1u", b"\x1b[9;2u"), (b"\x1b[>9u", b"\x1b[9;2u")] {
+            let mut vt = Vt::new(20, 3);
+            vt.write(setup);
+            for spec in ["backtab", "BackTab", "shift-tab"] {
+                let event = super::synthetic_key(spec).unwrap();
+                assert_eq!(super::key_bytes_with_alt_override(&mut vt, &event, true).as_deref(), Some(expected), "{spec}, setup={setup:?}");
+            }
         }
     }
 

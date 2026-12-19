@@ -94,7 +94,8 @@ herdr-app do pane.swap '{"pane":"p12","target":"p14"}'
 
 `terminal.send_key {keys, terminal?}` sends one key such as `ctrl-b` in keys.json
 syntax. It defaults to the focused terminal, requires an attached view, and uses
-the program's current keyboard mode and the same connection as typing.
+the program's current keyboard mode and the same connection as typing. Shift+Tab
+is `shift-tab`; `backtab` is accepted as the same key (`ESC [ Z` in a plain terminal).
 
 `terminal.select_all {terminal?}` selects a terminal's whole screen and scrollback,
 ready for `terminal.copy`. Without a target it follows keyboard focus. In vim and

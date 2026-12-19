@@ -23,7 +23,12 @@ describe("the allow-list", () => {
     expect(allow("GET", `blob/${HASH}`)).toMatchObject({ sub: `blob/${HASH}`, blob: true });
     expect(allow("GET", "events")).toMatchObject({ stream: true, query: ["since"] });
     expect(allow("POST", "asks/toolu_01:a/answer")).toMatchObject({ sub: "asks/toolu_01:a/answer" });
-    for (const [m, p] of [["GET", "status"], ["GET", "s/abc"], ["GET", "../x"], ["GET", "t/x"], ["GET", "blob/short"], ["GET", "theme.css"], ["POST", "ingest"], ["POST", "ask"], ["POST", "index"], ["GET", "asks/x/answer"], ["POST", "asks/a/b/answer"], ["POST", "asks/a b/answer"]] as const) {
+    expect(allow("GET", "controls")).toMatchObject({ sub: "controls", query: [] });
+    expect(allow("GET", "commands")).toMatchObject({ sub: "commands", query: [] });
+    expect(allow("GET", "paths")).toMatchObject({ sub: "paths", query: ["q", "limit"] });
+    expect(allow("POST", "stop")).toMatchObject({ sub: "stop" });
+    expect(allow("POST", "controls")).toMatchObject({ sub: "controls" });
+    for (const [m, p] of [["POST", "commands"], ["POST", "paths"], ["GET", "stop"], ["POST", "stop/x"], ["GET", "paths/x"], ["GET", "status"], ["GET", "s/abc"], ["GET", "../x"], ["GET", "t/x"], ["GET", "blob/short"], ["GET", "theme.css"], ["POST", "ingest"], ["POST", "ask"], ["POST", "index"], ["GET", "asks/x/answer"], ["POST", "asks/a/b/answer"], ["POST", "asks/a b/answer"]] as const) {
       expect(allow(m, p), `${m} ${p}`).toBeNull();
     }
   });
@@ -44,6 +49,8 @@ describe("GET /api/mdp/:machine/:address/*", () => {
       ["index", /^\/api\/s\/sess-1\/index$/], ["t/1?rev=2", /^\/api\/s\/sess-1\/t\/1\?rev=2$/], ["t/1.2", /^\/api\/s\/sess-1\/t\/1\?rev=2$/],
       [`blob/${HASH}?full=1`, new RegExp(`^/api/s/sess-1/blob/${HASH}\\?full=1$`)], ["file?path=%2Fwork%2Fa.md", /^\/api\/s\/sess-1\/file\?path=%2Fwork%2Fa\.md$/],
       ["search?q=hello&in=prompts,code", /^\/api\/s\/sess-1\/search\?q=hello&in=prompts%2Ccode$/], ["draft", /^\/api\/s\/sess-1\/draft$/],
+      ["controls", /^\/api\/s\/sess-1\/controls$/], ["commands", /^\/api\/s\/sess-1\/commands$/],
+      ["paths?q=src%2Fa&limit=20&evil=1&in=x", /^\/api\/s\/sess-1\/paths\?q=src%2Fa&limit=20$/],
     ];
     for (const [p, expected] of paths) {
       const r = await h.call(`/api/mdp/testbox/t1/${p}`);
@@ -147,6 +154,27 @@ describe("POST writes", () => {
     const before = d.requests.length;
     expect((await h.call("/api/mdp/testbox/t1/submit", post(null))).status).toBe(400);
     expect(d.requests.length).toBe(before);
+  });
+
+  it("forwards stop and controls with the token and x-mdp, refuses them without a request id, and de-duplicates a retried Stop", async () => {
+    const { d, h } = await setup();
+    for (const [p, body] of [["stop", {}], ["controls", { set: { mode: "plan" } }]] as const) {
+      const r = await h.call(`/api/mdp/testbox/t1/${p}`, post(`id-${p}`, body));
+      expect(r.status, p).toBe(200);
+      const last = d.requests.at(-1)!;
+      expect(last.url).toBe(`/api/s/sess-1/${p}`);
+      expect(last.method).toBe("POST");
+      expect(JSON.parse(last.body)).toEqual(body);
+      expect(last.headers["x-mdp"]).toBe("1");
+      expect(last.headers.authorization).toBe(`Bearer ${d.token}`);
+      const before = d.requests.length;
+      expect((await h.call(`/api/mdp/testbox/t1/${p}`, post(null, body))).status, p).toBe(400);
+      expect(d.requests.length).toBe(before);
+    }
+    const a = await h.call("/api/mdp/testbox/t1/stop", post("s1"));
+    const b = await h.call("/api/mdp/testbox/t1/stop", post("s1"));
+    expect(await b.json()).toEqual(await a.json());
+    expect(d.hits(/stop$/)).toHaveLength(2); // "id-stop" above, and "s1" once
   });
 
   it("a retried send with the same request id is delivered once, and both answers are the same", async () => {

@@ -123,7 +123,8 @@ export class StubDaemon {
     if (method === "GET" && rest === "file") return json(200, { path: q.get("path") });
     if (method === "GET" && rest === "search") return json(200, { q: q.get("q"), in: q.get("in"), hits: [] });
     if (method === "GET" && rest === "draft") return json(200, { text: "", rev: 0 });
-    if (method === "POST" && (rest === "draft" || rest === "submit" || /^asks\/[^/]+\/answer$/.test(rest))) return json(200, { ok: true, route: rest });
+    if (method === "GET" && ["controls", "commands", "paths"].includes(rest)) return json(200, { ok: true, route: rest });
+    if (method === "POST" && (rest === "draft" || rest === "submit" || rest === "stop" || rest === "controls" || /^asks\/[^/]+\/answer$/.test(rest))) return json(200, { ok: true, route: rest });
     json(404, { error: "no route" });
   }
 

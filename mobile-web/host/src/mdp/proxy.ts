@@ -7,7 +7,7 @@
  * - The daemon's token is added here and never reaches the phone; only a few response headers pass back.
  * - Reads and the event stream are piped (no whole-response buffering); the upstream request ends when the
  *   phone's connection does.
- * - Writes (`draft`, `submit`, `asks/<id>/answer`) need the header `X-Request-Id`; a retry with the same id within
+ * - Writes (`draft`, `submit`, `stop`, `controls`, `asks/<id>/answer`) need the header `X-Request-Id`; a retry with the same id within
  *   10 minutes gets the first answer and sends nothing again. The body is limited like the host's other POSTs (64 KiB).
  */
 import type { IncomingHttpHeaders, ServerResponse } from "node:http";
@@ -43,6 +43,10 @@ export function allow(method: string, path: string): Allowed | null {
     if (path === "draft") return { sub: "draft", query: [] };
     if (path === "file") return { sub: "file", query: ["path"] };
     if (path === "search") return { sub: "search", query: ["q", "in"] };
+    // The composer's controls (mode, model, effort), its slash commands, and the files a `@` can name.
+    if (path === "controls") return { sub: "controls", query: [] };
+    if (path === "commands") return { sub: "commands", query: [] };
+    if (path === "paths") return { sub: "paths", query: ["q", "limit"] };
     // `t/<n>` with `?rev=<r>` (the viewer's own form), or `t/<n>.<r>`.
     let m = /^t\/(\d{1,9})(?:\.(\d{1,9}))?$/.exec(path);
     if (m) return { sub: `t/${m[1]}`, query: ["rev"], ...(m[2] ? { rev: m[2] } : {}) };
@@ -51,7 +55,7 @@ export function allow(method: string, path: string): Allowed | null {
     return null;
   }
   if (method === "POST") {
-    if (path === "draft" || path === "submit") return { sub: path, query: [] };
+    if (path === "draft" || path === "submit" || path === "stop" || path === "controls") return { sub: path, query: [] };
     const m = /^asks\/([^/]+)\/answer$/.exec(path);
     if (m && ASK_ID.test(m[1]!)) return { sub: `asks/${m[1]}/answer`, query: [] };
   }
