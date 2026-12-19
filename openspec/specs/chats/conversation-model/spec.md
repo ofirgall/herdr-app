@@ -37,6 +37,17 @@ Closed conversations SHALL come from fr on each machine: those with a last turn 
 - **WHEN** fr lists a session started in a temporary folder
 - **THEN** it appears in the group for that folder like any other
 
+### Requirement: Show less
+While any closed conversations are revealed in a card, the card SHALL end with a "Show less" row that hides them all again.
+
+#### Scenario: Hide revealed chats
+- **WHEN** the user has revealed 20 closed conversations in a card and clicks "Show less"
+- **THEN** the card shows only its running conversations and "Show 25 more", and no "Show less"
+
+#### Scenario: Nothing revealed
+- **WHEN** a card shows no closed conversations
+- **THEN** it has no "Show less" row
+
 ### Requirement: Automatic repo groups
 Each conversation SHALL belong to an automatic group for its repo on its machine, unless the conversation document puts it (or its root) in a user group. Worktrees of a repo SHALL share the repo's group, including folders that no longer exist. An automatic repo card SHALL be drawn only while the group has at least one running conversation.
 
@@ -104,3 +115,14 @@ The list SHALL be computed by one shared pure function from the same inputs on t
 #### Scenario: Same input, same rows
 - **WHEN** the shared function gets the same terminals, fr sessions, lineage and document on both clients
 - **THEN** it returns identical rows
+
+### Requirement: Card strip
+The shared model SHALL give, for a focused running chat, the card that holds its row and that card's strip: its running, online chats in row order with their index, title, status, terminal and whether their folder is a worktree of the card's repo. It SHALL give no strip when the focused terminal runs no listed chat. Desktop and phone SHALL use this one computation.
+
+#### Scenario: Same members on both clients
+- **WHEN** the desktop and the phone read the same machines' data with the same chat focused
+- **THEN** both strips list the same chats in the same order with the same numbers
+
+#### Scenario: Pinned chat
+- **WHEN** the focused chat is pinned
+- **THEN** its card is Pinned and the strip is Pinned's running chats

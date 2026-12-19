@@ -41,3 +41,32 @@ Tapping a card header SHALL fold or unfold it; the card's menu (long-press on th
 #### Scenario: Fold
 - **WHEN** the user taps the Archived card header
 - **THEN** its archived chats are listed
+
+### Requirement: Show less on the phone
+A card showing a "Show less" row SHALL hide its revealed closed conversations when it is tapped.
+
+#### Scenario: Collapse
+- **WHEN** the user taps "Show less" on a card
+- **THEN** the card is back to its running chats and "Show N more"
+
+### Requirement: Search a card on the phone
+Repo and user-group cards SHALL have a search button that opens Search › Past chats scoped to the card (its repo with worktrees, or a user group's repos), shown as a removable chip; results SHALL not be limited to the 14-day window.
+
+#### Scenario: Repo search
+- **WHEN** the user taps search on the drift card
+- **THEN** Past chats opens with a "drift" chip and lists only drift conversations
+
+#### Scenario: Remove the scope
+- **WHEN** the user removes the chip
+- **THEN** Past chats searches every conversation again
+
+### Requirement: Pager across the card's chats
+A running chat's screen on the phone (terminal or conversation) SHALL show its card's name, its position among the card's running chats ("2 of 3") and dots. A horizontal swipe on the screen's header bar, or its previous/next arrows, SHALL open the previous/next running chat of the card, wrapping at the ends, on the same kind of screen. Swipes on the terminal or conversation content SHALL keep their current behavior. With one running chat in the card, no pager SHALL be shown.
+
+#### Scenario: Swipe to the next chat
+- **WHEN** the phone shows chat 2 of a card with three running chats and the person swipes left on the header
+- **THEN** chat 3 opens
+
+#### Scenario: Single chat
+- **WHEN** the card has only the open chat running
+- **THEN** the header shows no pager
