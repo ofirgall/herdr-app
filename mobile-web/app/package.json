@@ -17,7 +17,7 @@
     "@preact/signals": "^2.12.0",
     "@xterm/addon-fit": "^0.11.0",
     "@xterm/xterm": "^6.0.0",
-    "claude-markdown-viewer": "https://codeload.github.com/ofirgall/claude-markdown-viewer/tar.gz/1b102f2322a0fc072641a6811e0189b4ca01daa1",
+    "claude-markdown-viewer": "https://codeload.github.com/ofirgall/claude-markdown-viewer/tar.gz/9166ad3b777a523ebbc33d32cb93e352008f15fe",
     "preact": "^11.3.0"
   },
   "devDependencies": {
