@@ -4,6 +4,7 @@
  * sheets read the same view through `useChats`.
  */
 import { signal } from "@preact/signals";
+import { cardStrip } from "@herdr/agent-model/conversations.js";
 import { RECENT_DAYS } from "@herdr/agent-model/fr.js";
 import { useEffect, useState } from "preact/hooks";
 import { chatsView, slotsOf, type ChatsView, type Slot, type SlotCache } from "../model/chats";
@@ -27,11 +28,27 @@ const parseFolds = (raw: string | undefined): Folds => {
   } catch { return { expanded: [], folded: [] }; }
 };
 
+/** The running chats of the card an open terminal belongs to (the shared model's `cardStrip`), with the route's machine id. */
+export type CardStrip = NonNullable<ReturnType<typeof cardStrip>> & { machineId: string };
+
+/**
+ * The strip for the terminal `address` of the stored machine `machineId`: only cards of that terminal's own machine
+ * count (addresses repeat across machines). null for a shell, an unlisted agent, an offline machine.
+ */
+export function stripOf(view: ChatsView, slots: readonly Slot[], machineId: string, address: string): CardStrip | null {
+  const slot = slots.find((s) => s.sessionId === machineId && s.terminals.some((t) => t.address === address));
+  if (!slot) return null;
+  const strip = cardStrip(view.cards.filter((c) => c.machine === slot.name), address);
+  return strip && strip.card.machine === slot.name ? { ...strip, machineId: slot.sessionId } : null;
+}
+
 export interface UseChats {
   view: ChatsView;
   slots: Slot[];
   slot(name: string): Slot | undefined;
   caches: ReadonlyMap<string, SlotCache>;
+  /** The card strip of an open terminal (see `stripOf`). */
+  strip(machineId: string, address: string): CardStrip | null;
   /** The card is drawn as its header only: folded by the model (a minimized group, Archived) or by this phone. */
   collapsed(card: ChatsView["cards"][number]): boolean;
   toggle(card: ChatsView["cards"][number]): void;
@@ -68,6 +85,7 @@ export function useChats(): UseChats {
   return {
     view, slots, caches: chats.machines, now, days: ui.days,
     slot: (name) => slots.find((s) => s.name === name),
+    strip: (machineId, address) => stripOf(view, slots, machineId, address),
     collapsed: (card) => card.folded || folds.folded.includes(card.id),
     toggle: (card) => {
       // A minimized group and Archived open and close through the model's `expanded`; the rest fold on this phone.

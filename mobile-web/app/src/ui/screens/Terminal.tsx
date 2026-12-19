@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { documentVisibility, locate, originOf, programOf, statusWord, type VisibilitySource } from "../../core";
 import { prsByBranch } from "@herdr/agent-model/pull-requests.js";
 import { findPr } from "../../model/prs";
+import { CardPagerRow, pagerProps, useCardPager } from "../card-pager";
 import { Icon, StatusMark } from "../components";
 import { agentBranch } from "../git";
 import { openAgentSheet, useWatching } from "../sheets/AgentSheet";
@@ -195,6 +196,8 @@ export function TerminalScreen({ machineId, address, back, createView, visibilit
     ctl.current?.viewportChanged();
   };
 
+  const pager = useCardPager("terminal", machineId, address);
+
   if (!session) {
     return (
       <div class="screen">
@@ -238,7 +241,7 @@ export function TerminalScreen({ machineId, address, back, createView, visibilit
 
   return (
     <div class="term-screen">
-      <header class="term-head">
+      <header class="term-head" {...pagerProps(pager)}>
         <a class="back" href={hrefOf(back)} aria-label="Back">{Icon.back()}</a>
         <div class="titles">
           <div class="t1">{place ? `${place} · ${program}` : program}</div>
@@ -269,6 +272,7 @@ export function TerminalScreen({ machineId, address, back, createView, visibilit
           </button>
         ) : <span class="spacer" />}
       </header>
+      <CardPagerRow pager={pager} />
       <div class="term-body" ref={host}>
         {note ? <div class="term-note" role="status">{note}</div> : null}
         {fontPx !== null ? (

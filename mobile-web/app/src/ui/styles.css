@@ -8,6 +8,7 @@
 @import "./styles/arrange.css";
 @import "./styles/create.css";
 @import "./styles/chats.css";
+@import "./styles/pager.css";
 
 :root {
   /* ofirkai (ux-spec 8.1) */

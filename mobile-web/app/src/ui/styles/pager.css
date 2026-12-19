@@ -1,0 +1,12 @@
+/* The card pager under a chat's header: name, "i of n", dots, arrows. The header bar and this row take the swipe. */
+.term-head[data-pager], .conv-bar[data-pager], .card-pager { touch-action: pan-y; }
+.card-pager { display: flex; align-items: center; gap: 4px; padding: 0 8px; background: var(--bg); border-bottom: 1px solid var(--border); transition: transform 0.12s ease-out; }
+.card-pager .pg-arrow { min-width: 44px; height: 44px; border: 0; background: none; color: var(--muted); cursor: pointer; display: flex; align-items: center; justify-content: center; }
+.card-pager .pg-arrow.next svg { transform: scaleX(-1); }
+.card-pager .pg-mid { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: center; gap: 8px; font-size: 12.5px; }
+.card-pager .pg-name { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.card-pager .pg-pos { color: var(--muted); font-family: var(--mono); white-space: nowrap; }
+.card-pager .pg-dots { display: flex; gap: 4px; }
+.card-pager .pg-dots i { width: 6px; height: 6px; border-radius: 50%; background: var(--border); }
+.card-pager .pg-dots i.on { background: var(--accent); }
+@media (prefers-reduced-motion: reduce) { .card-pager { transition: none; transform: none !important; } }

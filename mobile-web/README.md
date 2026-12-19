@@ -137,6 +137,9 @@ with `+` between Chats and Spaces. A machine chip in every header opens Machines
     `herdr.conversations` on the chat's own machine.
   - Tap a card header to fold it; long-press it for Rename, New group, Move up/down, Minimize, Delete
     (renaming a repo card makes it your own group). Folds are kept on this phone.
+  - A running chat's screen (terminal or conversation) shows a pager under its header when its card runs more than one
+    chat: the card name, "2 of 3", dots and arrows. Swipe the header bar (or tap an arrow) to open the previous/next
+    running chat of the card, wrapping, on the same kind of screen; Back still returns to the list.
 
 - **Inbox.** Agents grouped Needs you / Working / Done / Idle, across machines,
   with quick replies on blocked ones. Swipe left (or the agent sheet's Pin) pins the

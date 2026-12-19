@@ -10,6 +10,7 @@ import { Icon, StatusMark } from "../components";
 import { createConversationTransport } from "../conversation-transport";
 import { loadEmbed, type Unmount } from "../conversation-embed";
 import { longPress, useSubscription } from "../hooks";
+import { CardPagerRow, pagerProps, useCardPager } from "../card-pager";
 import { agentTarget } from "../open-agent";
 import { hrefOf, navigate, terminalHref, type Route } from "../route";
 import { useServices } from "../services";
@@ -70,6 +71,7 @@ export function ConversationScreen({ machineId, address, ask, back, covered, wai
   const goTerminal = () => navigate(terminalHref(latest.current.machineId, latest.current.address));
   const sheet = () => openAgentSheet({ machineId: latest.current.machineId, address: latest.current.address, from: "terminal" });
   const press = useRef(longPress(() => sheet())).current;
+  const pager = useCardPager("conversation", machineId, address, () => press.onPointerCancel());
 
   const retarget = useRef<((id: string) => void) | null>(null);
   useEffect(() => { if (ask) retarget.current?.(ask); }, [ask]);
@@ -168,9 +170,10 @@ export function ConversationScreen({ machineId, address, ask, back, covered, wai
     : "";
   return (
     <div class={`conv-screen${covered ? " covered" : ""}`} aria-hidden={covered ? "true" : undefined} inert={covered || undefined}>
-      <div class="conv-bar"
-        onPointerDown={(e) => { if (!(e.target as HTMLElement).closest("button, a")) press.onPointerDown(); }}
-        onPointerUp={press.onPointerUp} onPointerLeave={press.onPointerLeave} onPointerCancel={press.onPointerCancel} onContextMenu={press.onContextMenu}>
+      <div class="conv-bar" {...pagerProps(pager)}
+        onPointerDown={(e) => { if (!(e.target as HTMLElement).closest("button, a")) press.onPointerDown(); pager?.handlers.onPointerDown(e); }}
+        onPointerUp={(e) => { press.onPointerUp(); pager?.handlers.onPointerUp(e); }} onPointerLeave={press.onPointerLeave}
+        onPointerCancel={(e) => { press.onPointerCancel(); pager?.handlers.onPointerCancel(e); }} onContextMenu={press.onContextMenu}>
         <a class="back" href={hrefOf(back)} aria-label="Back">{Icon.back()}</a>
         <div class="titles">
           <div class="t1">{place ? `${place} · ${program}` : program}</div>
@@ -181,6 +184,7 @@ export function ConversationScreen({ machineId, address, ask, back, covered, wai
         </div>
         <button class="morebtn" aria-label="Agent actions" onClick={sheet}>{Icon.more()}</button>
       </div>
+      <CardPagerRow pager={pager} />
       {note ? (
         <div class="conv-note" role="status">
           <span>{note}</span>
