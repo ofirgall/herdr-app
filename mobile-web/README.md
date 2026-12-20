@@ -275,10 +275,14 @@ a session id from the phone is ignored):
 |---|---|---|
 | `GET` | `index` | `index` |
 | `GET` | `t/<n>` (`?rev=`), or `t/<n>.<rev>` | `t/<n>` |
+| `GET` | `changes/t/<n>` (`?rev=&path=&full=&ctx=`), or `changes/t/<n>.<rev>` | `changes/t/<n>` (a turn's changes, for the review) |
+| `GET` | `changes/file?path=&ctx=` | `changes/file` |
+| `GET` | `git?base=` (`head` or `branch`) | `git` (the worktree's diff summary) |
+| `GET` | `git/file?base=&path=&full=&ctx=` | `git/file` |
 | `GET` | `blob/<hash>` (`?full=1`) | `blob/<hash>` |
 | `GET` | `file?path=` | `file` |
 | `GET` | `search?q=&in=` | `search` |
-| `GET` | `events?since=` | `events` (server-sent events, streamed live) |
+| `GET` | `events?since=` | `events` (server-sent events, streamed live; the `worktree` event passes as any other) |
 | `GET`, `POST` | `draft` | `draft` |
 | `POST` | `submit` | `submit` |
 | `POST` | `asks/<askId>/answer` | `asks/<askId>/answer` |

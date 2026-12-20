@@ -61,6 +61,12 @@ export function allow(method: string, path: string): Allowed | null {
     // `t/<n>` with `?rev=<r>` (the viewer's own form), or `t/<n>.<r>`.
     let m = /^t\/(\d{1,9})(?:\.(\d{1,9}))?$/.exec(path);
     if (m) return { sub: `t/${m[1]}`, query: ["rev"], ...(m[2] ? { rev: m[2] } : {}) };
+    // The review's change routes (viewer protocol 1.1): a turn's changes, a file's changes, the worktree's git diff.
+    m = /^changes\/t\/(\d{1,9})(?:\.(\d{1,9}))?$/.exec(path);
+    if (m) return { sub: `changes/t/${m[1]}`, query: ["rev", "path", "full", "ctx"], ...(m[2] ? { rev: m[2] } : {}) };
+    if (path === "changes/file") return { sub: "changes/file", query: ["path", "ctx"] };
+    if (path === "git") return { sub: "git", query: ["base"] };
+    if (path === "git/file") return { sub: "git/file", query: ["base", "path", "full", "ctx"] };
     m = /^blob\/([0-9a-f]{40})$/.exec(path);
     if (m) return { sub: `blob/${m[1]}`, query: ["full"], blob: true };
     m = /^attachments\/([0-9a-f]{32})$/.exec(path);

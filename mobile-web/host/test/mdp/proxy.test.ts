@@ -39,6 +39,18 @@ describe("the allow-list", () => {
     }
   });
 
+  it("allows the review's change routes with their own query keys, GET only", () => {
+    expect(allow("GET", "changes/t/3")).toMatchObject({ sub: "changes/t/3", query: ["rev", "path", "full", "ctx"] });
+    expect(allow("GET", "changes/t/3.2")).toMatchObject({ sub: "changes/t/3", rev: "2" });
+    expect(allow("GET", "changes/file")).toMatchObject({ sub: "changes/file", query: ["path", "ctx"] });
+    expect(allow("GET", "git")).toMatchObject({ sub: "git", query: ["base"] });
+    expect(allow("GET", "git/file")).toMatchObject({ sub: "git/file", query: ["base", "path", "full", "ctx"] });
+    expect(allow("GET", "changes/t/3")).not.toHaveProperty("blob");
+    for (const [m, p] of [["POST", "changes/t/3"], ["POST", "changes/file"], ["POST", "git"], ["POST", "git/file"], ["DELETE", "git"], ["GET", "git/anything-else"], ["GET", "git/file/x"], ["GET", "git/"], ["GET", "changes"], ["GET", "changes/"], ["GET", "changes/t/x"], ["GET", "changes/t/3.x"], ["GET", "changes/t/3.2.1"], ["GET", "changes/t/3/x"], ["GET", "changes/file/x"], ["GET", "changes/other"], ["GET", "git/../index"]] as const) {
+      expect(allow(m, p), `${m} ${p}`).toBeNull();
+    }
+  });
+
   it("etags name the session and only a matching tag comes back", () => {
     expect(tagOut("s1", '"7"')).toBe('"s1~7"');
     expect(tagOut("s1", 'W/"7"')).toBe('W/"s1~7"');
@@ -68,6 +80,42 @@ describe("GET /api/mdp/:machine/:address/*", () => {
       expect(last.headers.host).toBe(`127.0.0.1:${d.port}`);
       expect(last.headers.cookie).toBeUndefined();
     }
+  });
+
+  it("forwards the change routes with only their own query keys", async () => {
+    const { d, h } = await setup();
+    const cases: [string, RegExp][] = [
+      ["changes/t/4?rev=2&path=src%2Fa.ts&full=1&ctx=all&evil=1", /^\/api\/s\/sess-1\/changes\/t\/4\?rev=2&path=src%2Fa\.ts&full=1&ctx=all$/],
+      ["changes/t/4.2?path=a.ts", /^\/api\/s\/sess-1\/changes\/t\/4\?path=a\.ts&rev=2$/],
+      ["changes/file?path=a.ts&ctx=all&full=1", /^\/api\/s\/sess-1\/changes\/file\?path=a\.ts&ctx=all$/],
+      ["git?base=branch&path=x", /^\/api\/s\/sess-1\/git\?base=branch$/],
+      ["git", /^\/api\/s\/sess-1\/git$/],
+      ["git/file?base=head&path=a%2Fb.ts&full=1&ctx=all&rev=3", /^\/api\/s\/sess-1\/git\/file\?base=head&path=a%2Fb\.ts&full=1&ctx=all$/],
+    ];
+    for (const [p, expected] of cases) {
+      const r = await h.call(`/api/mdp/testbox/t1/${p}`);
+      expect(r.status, p).toBe(200);
+      expect(d.requests.at(-1)!.url, p).toMatch(expected);
+      expect(d.requests.at(-1)!.method).toBe("GET");
+    }
+    const before = d.requests.length;
+    for (const p of ["git/anything-else", "git/file/x", "changes/t/x"]) expect((await h.call(`/api/mdp/testbox/t1/${p}`)).status, p).toBe(404);
+    for (const p of ["git", "git/file", "changes/file", "changes/t/1"]) expect((await h.call(`/api/mdp/testbox/t1/${p}`, { method: "POST", headers: { "X-Request-Id": "x", "Content-Type": "application/json" }, body: "{}" })).status, p).toBe(404);
+    expect(d.requests.length).toBe(before);
+  });
+
+  it("revalidates a sealed turn's changes instead of caching them as immutable (the url names the terminal)", async () => {
+    const { h } = await setup();
+    const r = await h.call("/api/mdp/testbox/t1/changes/t/1.7");
+    expect(r.headers.get("cache-control")).not.toContain("immutable");
+    expect(r.headers.get("etag")).toBe('"sess-1~c1"');
+  });
+
+  it("passes the index with its protocol field unchanged", async () => {
+    const { d, h } = await setup();
+    d.answers["GET index"] = [200, { seq: 9, turns: [], protocol: { major: 1, minor: 1 } }];
+    const body = await (await h.call("/api/mdp/testbox/t1/index")).json();
+    expect(body).toEqual({ seq: 9, turns: [], protocol: { major: 1, minor: 1 } });
   });
 
   it("needs a paired device", async () => {
@@ -360,6 +408,9 @@ describe("events", () => {
     d.emit("live", { n: 2, items: ["streaming"] });
     await readUntil("streaming", 1000);
     expect(Date.now() - t0).toBeLessThan(1000);
+    d.emit("worktree", {});
+    await readUntil("event: worktree", 1000);
+    expect(text).toContain("event: worktree\ndata: {}");
     ac.abort();
     await waitFor(() => d.streamsClosed === 1 && d.streams.size === 0, 5000);
   });

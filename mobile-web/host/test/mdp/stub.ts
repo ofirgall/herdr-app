@@ -124,6 +124,8 @@ export class StubDaemon {
       return;
     }
     if (method === "GET" && /^t\/\d+$/.test(rest)) return json(200, { n: 1, rev: 7, sealed: true, items: [] }, { ETag: '"7"', "Cache-Control": q.get("rev") ? "public, max-age=31536000, immutable" : "no-cache" });
+    // The review routes: echo the route and the query the daemon saw.
+    if (method === "GET" && (/^changes\/t\/\d+$/.test(rest) || rest === "changes/file" || rest === "git" || rest === "git/file")) return json(200, { route: rest, query: Object.fromEntries(q) }, { ETag: '"c1"', "Cache-Control": q.get("rev") ? "public, max-age=31536000, immutable" : "no-cache" });
     if (method === "GET" && rest === `blob/${HASH}`) { res.writeHead(200, { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "public, max-age=31536000, immutable", "X-MDP-Truncated": "99999", "Set-Cookie": "k=v" }).end("blob text"); return; }
     if (method === "GET" && rest === "file") return json(200, { path: q.get("path") });
     if (method === "GET" && rest === "search") return json(200, { q: q.get("q"), in: q.get("in"), hits: [] });
