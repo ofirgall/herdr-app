@@ -74,6 +74,22 @@ describe("the conversation transport over the host proxy", () => {
     expect(states).toEqual(["live", "offline"]);
   });
 
+  it("passes the agents and agent events whole; their frames carry no id, so the id handed on is the last turn event's (subagent-view 7.2)", async () => {
+    const f = streamingFetch();
+    const t = createConversationTransport({ machine: "m", address: "a", token: () => "tok", fetch: f.fetch });
+    const got: unknown[] = [];
+    t.events("events?since=7", (type, data, id) => got.push([type, data, id]), () => {});
+    await until(() => f.calls.length === 1);
+    // right after the connect: `agents` first (no id yet); then a turn event with its id; then agent frames with none
+    f.push('event: version\ndata: {"assets":"x"}\n\nevent: agents\ndata: {"agents":[]}\n\nid: 8\nevent: turn\ndata: {"n":4}\n\nevent: agent\ndata: {"id":"ag1"}\n\nevent: agent\ndata: {"id":"ag1","status":"completed"}\n\n');
+    await until(() => got.length === 5);
+    expect(got).toEqual([
+      ["version", '{"assets":"x"}', undefined], ["agents", '{"agents":[]}', undefined], ["turn", '{"n":4}', "8"],
+      ["agent", '{"id":"ag1"}', "8"], ["agent", '{"id":"ag1","status":"completed"}', "8"],
+    ]);
+    f.finish();
+  });
+
   it("reports offline for a refusal, and the closer stops the stream and silences it", async () => {
     const refuse = vi.fn(async () => new Response("no", { status: 503 }));
     const t = createConversationTransport({ machine: "m", address: "a", token: () => "tok", fetch: refuse });

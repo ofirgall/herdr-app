@@ -10,7 +10,7 @@
  * - `POST attachments?name=` is the one raw upload: the body is not JSON and has its own limit (20 MiB + 64 KiB, `413`
  *   past it); it is read whole (so a retry or a 401 re-discovery can send it again), then sent to the daemon.
  *   `GET attachments/<id>` is piped like `blob`, with the headers that make the file safe to show.
- * - Writes (`draft`, `submit`, `stop`, `controls`, `asks/<id>/answer`) need the header `X-Request-Id`; a retry with the same id within
+ * - Writes (`draft`, `submit`, `stop`, `controls`, `asks/<id>/answer`, `agents/<id>/stop`) need the header `X-Request-Id`; a retry with the same id within
  *   10 minutes gets the first answer and sends nothing again. The body is limited like the host's other POSTs (64 KiB).
  */
 import type { IncomingHttpHeaders, ServerResponse } from "node:http";
@@ -22,6 +22,8 @@ import { MdpUnavailable, type MdpClient } from "./client.ts";
 import { sessionOf, coreAddress, whereIs } from "./session.ts";
 
 const ASK_ID = /^[A-Za-z0-9._:@-]{1,200}$/;
+/** An agent's id as the viewer daemon checks it (subagent-view D5): a teammate's address has an `@`; never a `/` or a leading `.`. */
+const AGENT_ID = /^[A-Za-z0-9][A-Za-z0-9._@-]{0,127}$/;
 /** What a response from the daemon may carry back to the phone. */
 const PASS_HEADERS = ["content-type", "etag", "cache-control", "content-encoding", "x-mdp-truncated"];
 /** Passed back for an attachment read only: how to present the file, and what it may do. */
@@ -67,6 +69,15 @@ export function allow(method: string, path: string): Allowed | null {
     if (path === "changes/file") return { sub: "changes/file", query: ["path", "ctx"] };
     if (path === "git") return { sub: "git", query: ["base"] };
     if (path === "git/file") return { sub: "git/file", query: ["base", "path", "full", "ctx"] };
+    // The session's agents (subagent-view D6, D9): the list, one agent, one of its runs (`a/<id>/r/<k>` with `?rev=<r>`, or `a/<id>/r/<k>.<r>`),
+    // and the agent's changes. Runs are not blobs, so an immutable answer is revalidated like a turn's.
+    if (path === "agents") return { sub: "agents", query: [] };
+    m = /^a\/([^/]+)$/.exec(path);
+    if (m && AGENT_ID.test(m[1]!)) return { sub: `a/${m[1]}`, query: ["rev"] };
+    m = /^a\/([^/]+)\/r\/(\d{1,9})(?:\.(\d{1,9}))?$/.exec(path);
+    if (m && AGENT_ID.test(m[1]!)) return { sub: `a/${m[1]}/r/${m[2]}`, query: ["rev"], ...(m[3] ? { rev: m[3] } : {}) };
+    m = /^changes\/a\/([^/]+)$/.exec(path);
+    if (m && AGENT_ID.test(m[1]!)) return { sub: `changes/a/${m[1]}`, query: ["rev", "path", "full", "ctx"] };
     m = /^blob\/([0-9a-f]{40})$/.exec(path);
     if (m) return { sub: `blob/${m[1]}`, query: ["full"], blob: true };
     m = /^attachments\/([0-9a-f]{32})$/.exec(path);
@@ -78,6 +89,9 @@ export function allow(method: string, path: string): Allowed | null {
     if (path === "draft" || path === "submit" || path === "stop" || path === "controls") return { sub: path, query: [] };
     const m = /^asks\/([^/]+)\/answer$/.exec(path);
     if (m && ASK_ID.test(m[1]!)) return { sub: `asks/${m[1]}/answer`, query: [] };
+    // Stop one agent (subagent-view D8), next to `stop`: the body is `{from?}`; the daemon de-duplicates on X-Request-Id too.
+    const a = /^agents\/([^/]+)\/stop$/.exec(path);
+    if (a && AGENT_ID.test(a[1]!)) return { sub: `agents/${a[1]}/stop`, query: [] };
   }
   return null;
 }

@@ -34,7 +34,54 @@ const turnMd = (n: number): string => [para(n), n === 1 ? CODE : n === 3 ? MERMA
 
 /** Asks answered by the person this run (by `<address>/<id>`). */
 const answered = new Set<string>();
-const streams = new Set<(type: string, data: unknown) => void>();
+/** `noId`: an event the daemon sends without an `id:` (`agent`, `agents`), so the stream's last event id stays the turn's. */
+const streams = new Set<(type: string, data: unknown, noId?: boolean) => void>();
+
+// ---- Agents (viewer protocol 1.5): two for every demo session, a foreground Explore that is still running and a finished background
+// audit with two runs. They have no tool calls (the demo's turns have none either), so a run is a task and a report.
+interface DemoAgent {
+  id: string; call: string; type: string; description: string; model: string; background: boolean; turn: number; startedAt: number;
+  endedAt?: number; durationMs?: number; runs: { prompt: string; md: string }[]; edits?: number;
+}
+const START = Date.now();
+const AGENTS: DemoAgent[] = [
+  {
+    id: "a-demo-audit", call: "toolu_demo_audit", type: "general-purpose", description: "audit the routes for missing limits", model: "claude-sonnet-5-5", background: true, turn: 1,
+    startedAt: START - 400_000, endedAt: START - 150_000, durationMs: 250_000, edits: 2,
+    runs: [
+      { prompt: "List every route that has no rate limit, and say which ones should have one.", md: "Three routes have no limit: `/users/:id/export`, `/billing/webhook` and `/health`. The first two should have one; `/health` should not." },
+      { prompt: "Check `/billing/webhook` again: does it verify the signature before it counts?", md: "It counts first. Moving the check ahead of the counter means a forged request never spends a token's budget." },
+    ],
+  },
+  {
+    id: "a-demo-explore", call: "toolu_demo_explore", type: "Explore", description: "find every use of the old limiter", model: "claude-haiku-5-5", background: false, turn: 2,
+    startedAt: START - 75_000,
+    runs: [{ prompt: "Find every file that still imports the old `limiter.ts`, and say how each one calls it.", md: "Found 14 usages in 6 files. Most call `limiter(60)` with a number; `billing.ts` passes an options object." }],
+  },
+];
+/** Agents stopped by the person this run. */
+const stoppedAgents = new Set<string>();
+const agentById = (id: string): DemoAgent | undefined => AGENTS.find((a) => a.id === id);
+const demoRunning = (a: DemoAgent): boolean => a.endedAt === undefined && !stoppedAgents.has(a.id);
+const demoStatus = (a: DemoAgent): string => (stoppedAgents.has(a.id) ? "stopped" : a.endedAt !== undefined ? "completed" : "running");
+function agentSummary(a: DemoAgent) {
+  const ended = !demoRunning(a);
+  const status = demoStatus(a);
+  return {
+    id: a.id, call: a.call, turn: a.turn, type: a.type, description: a.description, model: a.model, background: a.background, kind: "subagent", status,
+    startedAt: a.startedAt, ...(ended ? { endedAt: a.endedAt ?? START, durationMs: a.durationMs ?? 12_000 } : {}),
+    runs: a.runs.length, rev: ended ? 5 : 3, sealed: ended, ...(ended ? {} : { live: { k: a.runs.length, rev: 3 } }), ...(a.edits ? { edits: a.edits } : {}),
+  };
+}
+const agentCounts = () => ({ total: AGENTS.length, running: AGENTS.filter(demoRunning).length });
+const runOf = (a: DemoAgent, k: number) => {
+  const r = a.runs[k - 1];
+  if (!r) return undefined;
+  const sealed = k < a.runs.length || !demoRunning(a);
+  return { n: k, rev: sealed ? 5 : 3, sealed, prompt: r.prompt, failed: false, items: [{ kind: "text", md: r.md }] };
+};
+const demoCache = (sealed: boolean, rev: string | null): Record<string, string> =>
+  sealed ? { "cache-control": rev ? "public, max-age=31536000, immutable" : "no-cache" } : { "cache-control": "no-store" };
 
 export const routes: DemoHandler[] = [
   (req) => {
@@ -49,7 +96,7 @@ export const routes: DemoHandler[] = [
       return reply(200, {
         id: `demo-${key}`, seq: 10, title: "Rate limit the users routes",
         meta: { title: "Rate limit the users routes", id: `demo-${key}`, workspace: "/home/me/code/api", branch: "mobile-tree", repoUrl: null, pr: null },
-        options: {}, turnCount: PROMPTS.length, files: [],
+        options: {}, turnCount: PROMPTS.length, files: [], agents: agentCounts(),
         turns: PROMPTS.map((prompt, i) => ({ n: i + 1, rev: 1, sealed: true, prompt, failed: false, counts: { code: i === 2 ? 0 : 1, diagrams: i === 2 ? 1 : 0 }, items: 1 })),
         prompt: { reachable: true, ops: { read: "plugin", fill: "plugin", submit: "plugin", steer: null } },
         asks: hasAsk ? [{ id: "ask1", kind: "permission", payload: { tool: "Edit", summary: "src/middleware/limit.ts", input: "add the sliding window", choices: [{ id: "allow_once", label: "Allow once" }, { id: "deny", label: "Deny and interrupt" }] }, answerable: true, openedAt: Date.now() - 60_000, state: "open" }] : [],
@@ -60,6 +107,29 @@ export const routes: DemoHandler[] = [
     if (t) {
       const n = Number(t[1]);
       return reply(200, { n, rev: 1, sealed: true, prompt: PROMPTS[n - 1] ?? "", failed: false, items: [{ kind: "text", md: turnMd(n) }] });
+    }
+    // The agents (subagent-view): the list, one agent with its runs, a run, and Stop. The ids are the demo's own; anything else is a 404.
+    if (req.method === "GET" && path === "agents") return reply(200, { agents: AGENTS.map(agentSummary) }, { "cache-control": "no-cache" });
+    const ag = req.method === "GET" ? /^a\/([^/]+)(?:\/r\/(\d+)(?:\.\d+)?)?$/.exec(path) : null;
+    if (ag) {
+      const a = agentById(decodeURIComponent(ag[1]!));
+      if (!a) return reply(404, { error: "not found" });
+      const s = agentSummary(a);
+      if (ag[2] === undefined) {
+        return reply(200, { ...s, runList: a.runs.map((r, i) => ({ n: i + 1, rev: s.sealed || i + 1 < a.runs.length ? 5 : 3, sealed: s.sealed || i + 1 < a.runs.length, prompt: r.prompt, failed: false, counts: { code: 0, diagrams: 0 }, items: 1 })) },
+          demoCache(s.sealed, req.url.searchParams.get("rev")));
+      }
+      const run = runOf(a, Number(ag[2]));
+      return run ? reply(200, run, demoCache(run.sealed, req.url.searchParams.get("rev"))) : reply(404, { error: "not found" });
+    }
+    const stop = req.method === "POST" ? /^agents\/([^/]+)\/stop$/.exec(path) : null;
+    if (stop) {
+      const a = agentById(decodeURIComponent(stop[1]!));
+      if (!a) return reply(404, { error: "not_found", message: "this agent is not known to the session" });
+      if (!demoRunning(a)) return reply(200, { result: "not-running" });
+      stoppedAgents.add(a.id);
+      for (const s of streams) s("agent", agentSummary(a), true);
+      return reply(200, { result: "stopped" });
     }
     if (req.method === "GET" && path === "draft") return reply(200, { text: "", rev: 0 });
     if (req.method === "POST" && path === "draft") return reply(200, { ok: true, rev: 1, text: String(req.body?.text ?? "") });
@@ -88,10 +158,12 @@ export const routes: DemoHandler[] = [
       let beat: ReturnType<typeof setInterval> | undefined;
       const body = new ReadableStream<Uint8Array>({
         start(ctl) {
-          const send = (type: string, data: unknown) => { try { ctl.enqueue(enc.encode(`id: ${++seq}\nevent: ${type}\ndata: ${JSON.stringify(data)}\n\n`)); } catch { /* closed */ } };
+          const send = (type: string, data: unknown, noId = false) => { try { ctl.enqueue(enc.encode(`${noId ? "" : `id: ${++seq}\n`}event: ${type}\ndata: ${JSON.stringify(data)}\n\n`)); } catch { /* closed */ } };
           streams.add(send);
           off = () => streams.delete(send);
           ctl.enqueue(enc.encode("retry: 2000\n\n"));
+          // every connect gets the agents first, with no id (as the daemon sends them)
+          send("agents", { agents: AGENTS.map(agentSummary) }, true);
           beat = setInterval(() => { try { ctl.enqueue(enc.encode(": ping\n\n")); } catch { /* closed */ } }, 15_000);
         },
         cancel() { off?.(); clearInterval(beat); },

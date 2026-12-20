@@ -35,6 +35,8 @@ export class StubDaemon {
   readonly streams = new Set<ServerResponse>();
   readonly askStreams = new Set<ServerResponse>();
   streamsClosed = 0;
+  /** The `Last-Event-ID` header of each event stream request that reached the daemon ('' when none). */
+  readonly lastEventIds: string[] = [];
   /** Answers by route name: `[status, body]`. */
   answers: Record<string, [number, unknown]> = {};
   /** A 401 for the next N requests (a daemon restarted with a new token). */
@@ -79,8 +81,8 @@ export class StubDaemon {
   }
 
   /** Writes an SSE event to every session event stream. */
-  emit(event: string, data: unknown): void {
-    for (const r of this.streams) r.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+  emit(event: string, data: unknown, id?: number): void {
+    for (const r of this.streams) r.write(`${id === undefined ? "" : `id: ${id}\n`}event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
   }
 
   /** What reached the daemon, without the host's own background checks (`status`, the ask stream). */
@@ -117,6 +119,7 @@ export class StubDaemon {
     if (!this.known.has(sid)) return json(404, { error: "unknown session" });
     if (method === "GET" && rest === "index") return json(200, { seq: 3, title: "t", turns: [], asks: this.asks.get(sid) ?? [], protocol: { major: 1, minor: 0 } }, { ETag: '"3"', "Cache-Control": "no-cache", "Set-Cookie": "mdp=leak; Path=/" });
     if (method === "GET" && rest === "events") {
+      this.lastEventIds.push(String(headers["last-event-id"] ?? ""));
       res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-store" });
       res.write(`event: index\nid: 3\ndata: ${JSON.stringify({ since: q.get("since") })}\n\n`);
       this.streams.add(res);
@@ -126,6 +129,9 @@ export class StubDaemon {
     if (method === "GET" && /^t\/\d+$/.test(rest)) return json(200, { n: 1, rev: 7, sealed: true, items: [] }, { ETag: '"7"', "Cache-Control": q.get("rev") ? "public, max-age=31536000, immutable" : "no-cache" });
     // The review routes: echo the route and the query the daemon saw.
     if (method === "GET" && (/^changes\/t\/\d+$/.test(rest) || rest === "changes/file" || rest === "git" || rest === "git/file")) return json(200, { route: rest, query: Object.fromEntries(q) }, { ETag: '"c1"', "Cache-Control": q.get("rev") ? "public, max-age=31536000, immutable" : "no-cache" });
+    // The agent routes (subagent-view): echo the route and the query the daemon saw; a run or agent at an explicit rev is `immutable` like a sealed one.
+    if (method === "GET" && (rest === "agents" || /^a\/[^/]+(\/r\/\d+)?$/.test(rest) || /^changes\/a\/[^/]+$/.test(rest))) return json(200, { route: rest, query: Object.fromEntries(q) }, { ETag: '"a1"', "Cache-Control": q.get("rev") ? "public, max-age=31536000, immutable" : "no-cache" });
+    if (method === "POST" && /^agents\/[^/]+\/stop$/.test(rest)) return json(200, { result: "stopped", route: rest });
     if (method === "GET" && rest === `blob/${HASH}`) { res.writeHead(200, { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "public, max-age=31536000, immutable", "X-MDP-Truncated": "99999", "Set-Cookie": "k=v" }).end("blob text"); return; }
     if (method === "GET" && rest === "file") return json(200, { path: q.get("path") });
     if (method === "GET" && rest === "search") return json(200, { q: q.get("q"), in: q.get("in"), hits: [] });

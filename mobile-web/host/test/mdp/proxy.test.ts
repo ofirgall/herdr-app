@@ -51,6 +51,30 @@ describe("the allow-list", () => {
     }
   });
 
+  it("allows the agent routes with their own query keys, and the stop write next to `stop`", () => {
+    expect(allow("GET", "agents")).toMatchObject({ sub: "agents", query: [] });
+    expect(allow("GET", "a/ag1")).toMatchObject({ sub: "a/ag1", query: ["rev"] });
+    expect(allow("GET", "a/ag1/r/2")).toMatchObject({ sub: "a/ag1/r/2", query: ["rev"] });
+    expect(allow("GET", "a/ag1/r/2.5")).toMatchObject({ sub: "a/ag1/r/2", rev: "5" });
+    expect(allow("GET", "changes/a/ag1")).toMatchObject({ sub: "changes/a/ag1", query: ["rev", "path", "full", "ctx"] });
+    expect(allow("POST", "agents/ag1/stop")).toMatchObject({ sub: "agents/ag1/stop", query: [] });
+    // a teammate's address has an @, a plugin's agent a dot
+    expect(allow("GET", "a/helper@session-1a2b3c4d")).toMatchObject({ sub: "a/helper@session-1a2b3c4d" });
+    expect(allow("POST", "agents/helper@session-1a2b3c4d/stop")).toMatchObject({ sub: "agents/helper@session-1a2b3c4d/stop" });
+    expect(allow("GET", "a/a.b_c-d")).toMatchObject({ sub: "a/a.b_c-d" });
+    for (const route of [allow("GET", "agents"), allow("GET", "a/ag1"), allow("GET", "a/ag1/r/2"), allow("GET", "changes/a/ag1"), allow("POST", "agents/ag1/stop")]) expect(route).not.toHaveProperty("blob");
+    const long = "a".repeat(129);
+    for (const [m, p] of [
+      ["GET", "a/.."], ["GET", "a/../index"], ["GET", "a/a/b"], ["GET", "a/ag1/x"], ["GET", "a/"], ["GET", "a"], ["GET", "a/ag1/r"], ["GET", "a/ag1/r/x"], ["GET", "a/ag1/r/1.x"], ["GET", "a/ag1/r/1.2.3"], ["GET", "a/ag1/r/1/x"],
+      ["GET", "a/.hidden"], ["GET", "a/-x"], ["GET", `a/${long}`], ["GET", "a/a b"], ["GET", "a/a%2Fb"], ["GET", "a/a\\b"], ["GET", "a/x?y"],
+      ["GET", "agents/ag1"], ["GET", "agents/"], ["GET", "agents/ag1/stop"], ["POST", "agents"], ["POST", "a/ag1"], ["POST", "a/ag1/r/1"], ["DELETE", "a/ag1"], ["PUT", "agents/ag1/stop"],
+      ["POST", "agents/../stop"], ["POST", "agents/a/b/stop"], ["POST", "agents//stop"], ["POST", "agents/ag1/stop/x"], ["POST", `agents/${long}/stop`], ["POST", "agents/ag1"], ["POST", "stop/ag1"],
+      ["GET", "changes/a"], ["GET", "changes/a/"], ["GET", "changes/a/..", ], ["GET", "changes/a/a/b"], ["GET", "changes/a/ag1/x"], ["POST", "changes/a/ag1"],
+    ] as const) {
+      expect(allow(m, p), `${m} ${p}`).toBeNull();
+    }
+  });
+
   it("etags name the session and only a matching tag comes back", () => {
     expect(tagOut("s1", '"7"')).toBe('"s1~7"');
     expect(tagOut("s1", 'W/"7"')).toBe('W/"s1~7"');
@@ -102,6 +126,56 @@ describe("GET /api/mdp/:machine/:address/*", () => {
     for (const p of ["git/anything-else", "git/file/x", "changes/t/x"]) expect((await h.call(`/api/mdp/testbox/t1/${p}`)).status, p).toBe(404);
     for (const p of ["git", "git/file", "changes/file", "changes/t/1"]) expect((await h.call(`/api/mdp/testbox/t1/${p}`, { method: "POST", headers: { "X-Request-Id": "x", "Content-Type": "application/json" }, body: "{}" })).status, p).toBe(404);
     expect(d.requests.length).toBe(before);
+  });
+
+  it("forwards the agent routes with the Bearer token and x-mdp, and only their own query keys", async () => {
+    const { d, h } = await setup();
+    const cases: [string, RegExp][] = [
+      ["agents?evil=1&rev=2", /^\/api\/s\/sess-1\/agents$/],
+      ["a/ag1?rev=4&evil=1&path=x", /^\/api\/s\/sess-1\/a\/ag1\?rev=4$/],
+      ["a/ag1", /^\/api\/s\/sess-1\/a\/ag1$/],
+      ["a/ag1/r/2?rev=6&since=1", /^\/api\/s\/sess-1\/a\/ag1\/r\/2\?rev=6$/],
+      ["a/ag1/r/2.6", /^\/api\/s\/sess-1\/a\/ag1\/r\/2\?rev=6$/],
+      ["changes/a/ag1?rev=3&path=src%2Fa.ts&full=1&ctx=all&evil=1", /^\/api\/s\/sess-1\/changes\/a\/ag1\?rev=3&path=src%2Fa\.ts&full=1&ctx=all$/],
+      ["a/helper@session-1a2b3c4d", /^\/api\/s\/sess-1\/a\/helper@session-1a2b3c4d$/],
+      ["a/helper%40session-1a2b3c4d/r/1", /^\/api\/s\/sess-1\/a\/helper@session-1a2b3c4d\/r\/1$/],
+    ];
+    for (const [p, expected] of cases) {
+      const r = await h.call(`/api/mdp/testbox/t1/${p}`);
+      expect(r.status, p).toBe(200);
+      const last = d.requests.at(-1)!;
+      expect(last.url, p).toMatch(expected);
+      expect(last.method).toBe("GET");
+      expect(last.headers.authorization).toBe(`Bearer ${d.token}`);
+      expect(last.headers["x-mdp"]).toBe("1");
+      expect(last.headers.host).toBe(`127.0.0.1:${d.port}`);
+      expect(last.headers.cookie).toBeUndefined();
+    }
+  });
+
+  it("refuses an agent id with a slash or dots without reaching the daemon, and drops nothing but unknown parameters", async () => {
+    const { d, h } = await setup();
+    const before = d.requests.length;
+    // (a literal `..` never reaches the host: the client collapses it before the request; the allow-list test above covers the raw strings)
+    for (const p of ["a/a%2Fb", "a/a%2Fb/r/1", "a/ag1/r/1/x", "changes/a/a%2F..%2Findex", "changes/a/a%2Fb", "a/.x", "a/-x", "a/ag1%00", "a/a%20b"]) {
+      expect((await h.call(`/api/mdp/testbox/t1/${p}`)).status, p).toBe(404);
+    }
+    for (const p of ["agents/a%2Fb/stop", "agents/a%2F..%2Fb/stop", "agents/.x/stop", "agents/a%20b/stop"]) {
+      expect((await h.call(`/api/mdp/testbox/t1/${p}`, post(`bad-${p}`))).status, p).toBe(404);
+    }
+    expect(d.requests.length).toBe(before);
+  });
+
+  it("revalidates an immutable run or agent instead of caching it (the url names the terminal), and keeps the session-tagged etag", async () => {
+    const { h } = await setup();
+    for (const p of ["a/ag1/r/1?rev=7", "a/ag1/r/1.7", "a/ag1?rev=7", "changes/a/ag1?rev=7"]) {
+      const r = await h.call(`/api/mdp/testbox/t1/${p}`);
+      expect(r.headers.get("cache-control"), p).not.toContain("immutable");
+      expect(r.headers.get("cache-control"), p).toBe("private, max-age=0, must-revalidate");
+      expect(r.headers.get("etag"), p).toBe('"sess-1~a1"');
+    }
+    // without a rev the daemon's own `no-cache` stays
+    expect((await h.call("/api/mdp/testbox/t1/a/ag1")).headers.get("cache-control")).toBe("no-cache");
   });
 
   it("revalidates a sealed turn's changes instead of caching them as immutable (the url names the terminal)", async () => {
@@ -256,6 +330,33 @@ describe("POST writes", () => {
     delete d.answers["POST asks/:id/answer"];
     const r2 = await h.call("/api/mdp/testbox/t1/asks/toolu_1/answer", post("w1", { answer: {}, from: "phone" }));
     expect(r2.status).toBe(200); // the same id after a 503: it runs again
+  });
+
+  it("stops one agent: forwarded with the Bearer token, x-mdp and the body; no X-Request-Id is refused; a retry is answered from the cache", async () => {
+    const { d, h } = await setup();
+    expect((await h.call("/api/mdp/testbox/t1/agents/ag1/stop", post(null, { from: "phone" }))).status).toBe(400);
+    expect(d.hits(/\/stop$/)).toHaveLength(0);
+    const a = await h.call("/api/mdp/testbox/t1/agents/ag1/stop", post("stop-1", { from: "phone" }));
+    expect(a.status).toBe(200);
+    expect(await a.json()).toMatchObject({ result: "stopped", route: "agents/ag1/stop" });
+    const sent = d.hits(/\/stop$/);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]!.url).toBe("/api/s/sess-1/agents/ag1/stop");
+    expect(sent[0]!.method).toBe("POST");
+    expect(sent[0]!.headers.authorization).toBe(`Bearer ${d.token}`);
+    expect(sent[0]!.headers["x-mdp"]).toBe("1");
+    expect(JSON.parse(sent[0]!.body)).toEqual({ from: "phone" });
+    const b = await h.call("/api/mdp/testbox/t1/agents/ag1/stop", post("stop-1", { from: "phone" }));
+    expect(await b.json()).toMatchObject({ result: "stopped" });
+    expect(d.hits(/\/stop$/)).toHaveLength(1); // answered from the cache: no second relay
+    await h.call("/api/mdp/testbox/t1/agents/ag1/stop", post("stop-2", {}));
+    expect(d.hits(/\/stop$/)).toHaveLength(2);
+    // the main Stop beside it is unchanged
+    expect((await h.call("/api/mdp/testbox/t1/stop", post("main-1", {}))).status).toBe(200);
+    expect(d.hits(/\/stop$/).at(-1)!.url).toBe("/api/s/sess-1/stop");
+    // the daemon's refusals pass: 404 not found, 409 unsupported, 503 (not kept for a retry)
+    d.answers["POST agents/ag1/stop"] = [404, { error: "not_found" }];
+    expect((await h.call("/api/mdp/testbox/t1/agents/ag1/stop", post("stop-3"))).status).toBe(404);
   });
 
   it("keeps the 64 KiB body limit", async () => {
@@ -413,6 +514,43 @@ describe("events", () => {
     expect(text).toContain("event: worktree\ndata: {}");
     ac.abort();
     await waitFor(() => d.streamsClosed === 1 && d.streams.size === 0, 5000);
+  });
+
+  it("passes the agent and agents events, which carry no id, and leaves the turn event's id alone (subagent-view 7.2)", async () => {
+    const { d, h } = await setup();
+    const ac = new AbortController();
+    const r = await h.call("/api/mdp/testbox/t1/events?since=3", { signal: ac.signal });
+    const reader = r.body!.getReader();
+    const dec = new TextDecoder();
+    let text = "";
+    const readUntil = async (needle: string, ms: number) => {
+      const end = Date.now() + ms;
+      while (!text.includes(needle)) {
+        if (Date.now() > end) throw new Error(`no ${needle} in ${ms} ms: ${text}`);
+        const { value } = await Promise.race([reader.read(), new Promise<{ value: undefined }>((res) => setTimeout(() => res({ value: undefined }), 50))]);
+        if (value) text += dec.decode(value);
+      }
+    };
+    await readUntil("event: index", 1000);
+    d.emit("agents", { agents: [{ id: "ag1", status: "running" }] });
+    d.emit("turn", { n: 4, rev: 9 }, 7);
+    for (let i = 0; i < 3; i++) d.emit("agent", { id: "ag1", rev: i + 1, status: "running" });
+    d.emit("agent", { id: "ag1", rev: 5, status: "completed", sealed: true });
+    await readUntil('"status":"completed"', 1000);
+    // every frame is byte for byte what the daemon wrote: names kept, data intact, no id added, none renumbered
+    expect(text).toContain('event: agents\ndata: {"agents":[{"id":"ag1","status":"running"}]}\n\n');
+    expect(text).toContain('id: 7\nevent: turn\ndata: {"n":4,"rev":9}\n\n');
+    expect(text.match(/event: agent\n/g)).toHaveLength(4);
+    expect(text).toContain('event: agent\ndata: {"id":"ag1","rev":5,"status":"completed","sealed":true}\n\n');
+    expect(text.match(/^id: /gm)).toHaveLength(2); // the stub's index frame (id 3) and the turn (id 7): the agent frames added none
+    ac.abort();
+    await waitFor(() => d.streams.size === 0, 5000);
+    // after them the client's Last-Event-ID is still the last turn event's, and the host passes it on at the reconnect
+    const again = await h.call("/api/mdp/testbox/t1/events?since=7", { headers: { "Last-Event-ID": "7" } });
+    expect(again.status).toBe(200);
+    await waitFor(() => d.lastEventIds.length === 2, 5000);
+    expect(d.lastEventIds).toEqual(["", "7"]);
+    await again.body!.cancel();
   });
 });
 

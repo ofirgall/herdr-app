@@ -279,10 +279,15 @@ a session id from the phone is ignored):
 | `GET` | `changes/file?path=&ctx=` | `changes/file` |
 | `GET` | `git?base=` (`head` or `branch`) | `git` (the worktree's diff summary) |
 | `GET` | `git/file?base=&path=&full=&ctx=` | `git/file` |
+| `GET` | `agents` | `agents` (the session's subagents, teammates and background agents) |
+| `GET` | `a/<agent>` (`?rev=`) | `a/<agent>` (one agent: its summary and the list of its runs) |
+| `GET` | `a/<agent>/r/<k>` (`?rev=`), or `a/<agent>/r/<k>.<rev>` | `a/<agent>/r/<k>` (one run of the agent) |
+| `GET` | `changes/a/<agent>` (`?rev=&path=&full=&ctx=`) | `changes/a/<agent>` (the agent's changes, for the review) |
+| `POST` | `agents/<agent>/stop` (`X-Request-Id`) | `agents/<agent>/stop` (stops that one agent; Claude's turn and the other agents go on) |
 | `GET` | `blob/<hash>` (`?full=1`) | `blob/<hash>` |
 | `GET` | `file?path=` | `file` |
 | `GET` | `search?q=&in=` | `search` |
-| `GET` | `events?since=` | `events` (server-sent events, streamed live; the `worktree` event passes as any other) |
+| `GET` | `events?since=` | `events` (server-sent events, streamed live; `worktree`, `agent` and `agents` pass as any other; `agent` and `agents` carry no `id:`) |
 | `GET`, `POST` | `draft` | `draft` |
 | `POST` | `submit` | `submit` |
 | `POST` | `asks/<askId>/answer` | `asks/<askId>/answer` |
