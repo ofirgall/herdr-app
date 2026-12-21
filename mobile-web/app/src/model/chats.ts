@@ -9,7 +9,7 @@
  */
 import { build, type MachineInput } from "@herdr/agent-model/conversations.js";
 import { parseForks } from "@herdr/agent-model/lineage.js";
-import { cwdOf, programOf, statusWord, type MachineSession, type TerminalRecord } from "../core";
+import { cwdOf, groupOf, programOf, statusWord, type MachineSession, type TerminalRecord } from "../core";
 import type { ChatRow as FrRow, RecentChats } from "../host/api";
 
 export { build };
@@ -53,14 +53,18 @@ export function slotsOf(sessions: readonly MachineSession[]): Slot[] {
   return out;
 }
 
+/** The core's idle word made seen-aware like the Inbox: "done" while its last turn is not yet looked at (`herdr.seen`). */
+const chatStatus = (t: TerminalRecord, word: string | null): string | null => (word === "idle" || word === "done" ? groupOf(t) : word);
+
 /** A running agent terminal as the model reads it. Subagents (`parent`) are activity rows, never conversations. */
 export function chatTerminal(t: TerminalRecord) {
-  const word = statusWord(t.status);
+  const raw = statusWord(t.status);
+  const word = chatStatus(t, raw);
   const program = programOf(t);
   return {
     address: t.address, status: word, title: t.title ?? "", labels: t.labels ?? {},
     ...(t.session ? { session: t.session } : {}), folder: cwdOf(t), agent: program || "agent",
-    ...(t.session || word ? { program: { agent: true, key: program || "agent" } } : {}),
+    ...(t.session || raw ? { program: { agent: true, key: program || "agent" } } : {}),
   };
 }
 
