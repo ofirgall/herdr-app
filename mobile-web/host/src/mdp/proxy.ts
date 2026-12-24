@@ -56,10 +56,11 @@ export function allow(method: string, path: string): Allowed | null {
     if (path === "draft") return { sub: "draft", query: [] };
     if (path === "file") return { sub: "file", query: ["path"] };
     if (path === "search") return { sub: "search", query: ["q", "in"] };
-    // The composer's controls (mode, model, effort), its slash commands, and the files a `@` can name.
+    // The composer's controls (mode, model, effort), its slash commands, the files a `@` can name, and the conversation's words for completion.
     if (path === "controls") return { sub: "controls", query: [] };
     if (path === "commands") return { sub: "commands", query: [] };
     if (path === "paths") return { sub: "paths", query: ["q", "limit"] };
+    if (path === "words") return { sub: "words", query: [] };
     // `t/<n>` with `?rev=<r>` (the viewer's own form), or `t/<n>.<r>`.
     let m = /^t\/(\d{1,9})(?:\.(\d{1,9}))?$/.exec(path);
     if (m) return { sub: `t/${m[1]}`, query: ["rev"], ...(m[2] ? { rev: m[2] } : {}) };

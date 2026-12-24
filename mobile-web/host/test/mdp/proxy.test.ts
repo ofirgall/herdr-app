@@ -26,6 +26,7 @@ describe("the allow-list", () => {
     expect(allow("GET", "controls")).toMatchObject({ sub: "controls", query: [] });
     expect(allow("GET", "commands")).toMatchObject({ sub: "commands", query: [] });
     expect(allow("GET", "paths")).toMatchObject({ sub: "paths", query: ["q", "limit"] });
+    expect(allow("GET", "words")).toMatchObject({ sub: "words", query: [] });
     expect(allow("POST", "stop")).toMatchObject({ sub: "stop" });
     const id = "0123456789abcdef0123456789abcdef";
     expect(allow("POST", "attachments")).toMatchObject({ sub: "attachments", query: ["name"] });
@@ -34,7 +35,7 @@ describe("the allow-list", () => {
       expect(allow(m, p), `${m} ${p}`).toBeNull();
     }
     expect(allow("POST", "controls")).toMatchObject({ sub: "controls" });
-    for (const [m, p] of [["POST", "commands"], ["POST", "paths"], ["GET", "stop"], ["POST", "stop/x"], ["GET", "paths/x"], ["GET", "status"], ["GET", "s/abc"], ["GET", "../x"], ["GET", "t/x"], ["GET", "blob/short"], ["GET", "theme.css"], ["POST", "ingest"], ["POST", "ask"], ["POST", "index"], ["GET", "asks/x/answer"], ["POST", "asks/a/b/answer"], ["POST", "asks/a b/answer"]] as const) {
+    for (const [m, p] of [["POST", "commands"], ["POST", "paths"], ["POST", "words"], ["GET", "words/x"], ["GET", "stop"], ["POST", "stop/x"], ["GET", "paths/x"], ["GET", "status"], ["GET", "s/abc"], ["GET", "../x"], ["GET", "t/x"], ["GET", "blob/short"], ["GET", "theme.css"], ["POST", "ingest"], ["POST", "ask"], ["POST", "index"], ["GET", "asks/x/answer"], ["POST", "asks/a/b/answer"], ["POST", "asks/a b/answer"]] as const) {
       expect(allow(m, p), `${m} ${p}`).toBeNull();
     }
   });
@@ -93,6 +94,7 @@ describe("GET /api/mdp/:machine/:address/*", () => {
       ["search?q=hello&in=prompts,code", /^\/api\/s\/sess-1\/search\?q=hello&in=prompts%2Ccode$/], ["draft", /^\/api\/s\/sess-1\/draft$/],
       ["controls", /^\/api\/s\/sess-1\/controls$/], ["commands", /^\/api\/s\/sess-1\/commands$/],
       ["paths?q=src%2Fa&limit=20&evil=1&in=x", /^\/api\/s\/sess-1\/paths\?q=src%2Fa&limit=20$/],
+      ["words", /^\/api\/s\/sess-1\/words$/], ["words?evil=1", /^\/api\/s\/sess-1\/words$/],
     ];
     for (const [p, expected] of paths) {
       const r = await h.call(`/api/mdp/testbox/t1/${p}`);
@@ -244,6 +246,17 @@ describe("GET /api/mdp/:machine/:address/*", () => {
     expect(d.requests.at(-1)!.headers["if-none-match"]).toBe('"3"');
     await h.call("/api/mdp/testbox/t1/index", { headers: { "If-None-Match": '"zzz~3"' } });
     expect(d.requests.at(-1)!.headers["if-none-match"]).toBeUndefined();
+  });
+
+  it("tags the words' etag with the session, and answers 304 to a matching If-None-Match", async () => {
+    const { d, h } = await setup();
+    const r = await h.call("/api/mdp/testbox/t1/words");
+    expect(r.headers.get("etag")).toBe('"sess-1~w1"');
+    expect(await r.json()).toEqual({ rev: 1, words: ["allowList"] });
+    const again = await h.call("/api/mdp/testbox/t1/words", { headers: { "If-None-Match": '"sess-1~w1"' } });
+    expect(d.requests.at(-1)!.headers["if-none-match"]).toBe('"w1"');
+    expect(again.status).toBe(304);
+    expect(again.headers.get("etag")).toBe('"sess-1~w1"');
   });
 
   it("a daemon 404 passes through; mdp missing or unreachable is a 503 that says why", async () => {

@@ -137,6 +137,10 @@ export class StubDaemon {
     if (method === "GET" && rest === "search") return json(200, { q: q.get("q"), in: q.get("in"), hits: [] });
     if (method === "GET" && rest === "draft") return json(200, { text: "", rev: 0 });
     if (method === "GET" && ["controls", "commands", "paths"].includes(rest)) return json(200, { ok: true, route: rest });
+    if (method === "GET" && rest === "words") {
+      if (headers["if-none-match"] === '"w1"') return res.writeHead(304, { ETag: '"w1"' }).end();
+      return json(200, { rev: 1, words: ["allowList"] }, { ETag: '"w1"' });
+    }
     // The attachments (viewer daemon: raw body, 20 MiB cap, JSON errors; reads carry the safe-to-show headers).
     if (method === "POST" && rest === "attachments") {
       if (raw.length > 20 * 1024 * 1024) return json(413, { error: "too_large", message: "over 20 MiB" });

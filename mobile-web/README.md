@@ -287,6 +287,7 @@ a session id from the phone is ignored):
 | `GET` | `blob/<hash>` (`?full=1`) | `blob/<hash>` |
 | `GET` | `file?path=` | `file` |
 | `GET` | `search?q=&in=` | `search` |
+| `GET` | `words` | `words` (identifiers from the conversation, for the composer's word completion) |
 | `GET` | `events?since=` | `events` (server-sent events, streamed live; `worktree`, `agent` and `agents` pass as any other; `agent` and `agents` carry no `id:`) |
 | `GET`, `POST` | `draft` | `draft` |
 | `POST` | `submit` | `submit` |
