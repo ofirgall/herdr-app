@@ -2804,19 +2804,19 @@ fn paint_grid(bounds: Bounds<Pixels>, grid: &Rc<RefCell<Grid>>, focused: bool, f
                 RowOp::Decoration { from, to, underline, strike } => {
                     let width = cell.width * (to - from) as f32;
                     let line = |offset: Pixels, thickness: Pixels| snap_box(Bounds::new(on(*from, top) + point(px(0.0), offset), size(width, thickness)));
-                    let (top, thick) = (metrics.underline, metrics.underline_thickness);
+                    let (under, thick) = (metrics.underline, metrics.underline_thickness);
                     match *underline {
                         None => {}
-                        Some((vt::Underline::Single, color)) => window.paint_quad(fill(line(top, thick), color)),
+                        Some((vt::Underline::Single, color)) => window.paint_quad(fill(line(under, thick), color)),
                         Some((vt::Underline::Double, color)) => {
                             // A line above and a line below where the single one is, as Ghostty draws it.
-                            let top = top.min(cell.height - thick * 2.0);
-                            window.paint_quad(fill(line(top - thick, thick), color));
-                            window.paint_quad(fill(line(top + thick, thick), color));
+                            let under = under.min(cell.height - thick * 2.0);
+                            window.paint_quad(fill(line(under - thick, thick), color));
+                            window.paint_quad(fill(line(under + thick, thick), color));
                         }
                         Some((vt::Underline::Curly, color)) => {
                             // GPUI's wave is three thicknesses tall, around its middle.
-                            let offset = (top - thick).min(cell.height - thick * 3.0);
+                            let offset = (under - thick).min(cell.height - thick * 3.0);
                             let style = UnderlineStyle { thickness: thick, color: Some(color), wavy: true };
                             window.paint_underline(on(*from, top) + point(px(0.0), offset), width, &style);
                         }
@@ -2825,7 +2825,7 @@ fn paint_grid(bounds: Bounds<Pixels>, grid: &Rc<RefCell<Grid>>, focused: bool, f
                             let (width, radius) = (f32::from(cell.width) * scale, std::f32::consts::FRAC_1_SQRT_2 * f32::from(thick) * scale);
                             let count = (width / (4.0 * radius)).ceil().min((width / (3.0 * radius)).floor()).min((width / (2.0 * radius + 1.0)).floor()).max(1.0);
                             let (step, dot) = (cell.width / count, px(2.0 * radius / scale));
-                            let offset = (top + (thick - dot) / 2.0).min(cell.height - dot);
+                            let offset = (under + (thick - dot) / 2.0).min(cell.height - dot);
                             for i in 0..(to - from) * count as usize {
                                 let b = Bounds::new(on(*from, top) + point(step * (i as f32 + 0.5) - dot / 2.0, offset), size(dot, dot));
                                 window.paint_quad(fill(b, color).corner_radii(dot / 2.0));
@@ -2837,7 +2837,7 @@ fn paint_grid(bounds: Bounds<Pixels>, grid: &Rc<RefCell<Grid>>, focused: bool, f
                             let dash = (width / 3.0).floor() + 1.0;
                             for x in *from..*to {
                                 for (start, len) in [(0.0, dash.min(width)), (2.0 * dash, (width - 2.0 * dash).max(0.0))] {
-                                    let b = Bounds::new(on(x, top) + point(px(start / scale), top), size(px(len / scale), thick));
+                                    let b = Bounds::new(on(x, top) + point(px(start / scale), under), size(px(len / scale), thick));
                                     window.paint_quad(fill(snap_box(b), color));
                                 }
                             }
