@@ -443,6 +443,9 @@ pub struct AppWindow {
     web_events: async_channel::Sender<crate::webview::Event>,
     overlays: Vec<Overlay>,
     toast_scroll: ScrollHandle,
+    /// Where the toast stack was last painted. Toasts sit in a corner, so they cover (freeze
+    /// to a still) only the web panes they overlap, not every one in the window.
+    toast_bounds: Rc<std::cell::Cell<Option<Bounds<Pixels>>>>,
     folders: BTreeMap<String, Found>,
     link_handlers: Rc<RefCell<crate::links::Handlers>>,
     failed_link_enrollments: HashSet<String>,
@@ -595,6 +598,7 @@ impl AppWindow {
             web_events,
             overlays: Vec::new(),
             toast_scroll: ScrollHandle::new(),
+            toast_bounds: Default::default(),
             folders: mods::scan(&BTreeMap::new()),
             link_handlers: Rc::default(),
             failed_link_enrollments: HashSet::new(),
@@ -5195,6 +5199,8 @@ impl AppWindow {
         let dim = settings::color_or_literal("dim");
         let id = id.to_owned();
         let bar = self.web_bar(&id, &pane, cx);
+        // Its own statement: a borrow left in `element`'s arguments would outlive into its borrow_mut.
+        let covered = self.web_pane_covered(&pane.borrow());
         // The cursor trail slides to the bar's title when focus comes here, as it does
         // between terminals (the page itself draws over anything under it).
         let trail = has_focus.then(|| {
@@ -5214,9 +5220,19 @@ impl AppWindow {
                 move |this, _, window, cx| this.focus_web(&id, window, cx)
             }))
             .child(bar)
-            .child(div().flex_1().min_h_0().child(crate::webview::element(pane, has_focus, false, !self.overlays.is_empty() || self.web_covered, fg, dim)))
+            .child(div().flex_1().min_h_0().child(crate::webview::element(pane, has_focus, false, covered, fg, dim)))
             .children(trail)
             .into_any_element()
+    }
+
+    /// Whether something of the app's draws over this web pane (its page would draw over it):
+    /// a dialog, popup or window anywhere, a mod's card (`setWebCovered`), or a toast over it.
+    fn web_pane_covered(&self, pane: &crate::webview::WebPane) -> bool {
+        if self.web_covered || self.overlays.iter().any(|o| o.kind != OverlayKind::Toast) {
+            return true;
+        }
+        self.overlays.iter().any(|o| o.kind == OverlayKind::Toast)
+            && self.toast_bounds.get().zip(pane.bounds()).is_some_and(|(t, p)| t.intersects(&p))
     }
 
     /// A web pane's bar: the page's title, and buttons to zoom the pane, reload
@@ -5627,6 +5643,11 @@ impl AppWindow {
         let (update_pill_slot, update_pill) = self.render_update_pill(cx).map(|body| OverlaySlot::new(body, None)).unzip();
         // The padding gives the cards' shadows room while keeping their positions.
         let shadow = px(16.0);
+        let has_toasts = !toasts.is_empty();
+        let toast_bounds = self.toast_bounds.clone();
+        if !has_toasts {
+            toast_bounds.set(None);
+        }
         windows.push(
             div().absolute().right(inset).bottom(inset)
                 .max_h((viewport.height - inset * 2.0).max(px(0.0)))
@@ -5640,6 +5661,13 @@ impl AppWindow {
                         .children(toasts.into_iter().rev()),
                 ))
                 .children(update_pill_slot)
+                // Measures the corner the toasts take, for `web_pane_covered`; a change redraws.
+                .when(has_toasts, |layer| layer.child(canvas(move |b, window, _| {
+                    if toast_bounds.get() != Some(b) {
+                        toast_bounds.set(Some(b));
+                        window.refresh();
+                    }
+                }, |_, _, _, _| {}).absolute().inset_0()))
                 .into_any_element(),
         );
         windows.extend(overlays);
@@ -7575,6 +7603,38 @@ mod tests {
         assert_eq!(popup(&view, cx), (true, true), "on the new VM the popup shows its mod again");
         assert!(view.update(cx, |this, _| !this.overlays.iter().any(|o| o.id == "note")), "a toast is not shown twice");
         assert_eq!(view.update(cx, |this, _| this.copies.values().filter(|c| c.root.is_some()).count()), 2, "the block and the popup");
+    }
+
+    #[test]
+    fn a_toast_covers_only_the_web_panes_under_it() {
+        in_own_process("toast_covers_web_under_it");
+    }
+
+    /// A toast in its corner freezes (turns to a still) only a web pane it overlaps: one
+    /// elsewhere keeps its live page. A popup still covers every web pane.
+    #[gpui::test]
+    fn toast_covers_web_under_it(cx: &mut gpui::TestAppContext) {
+        use gpui::{bounds, point, px, size};
+        if !running_alone("toast_covers_web_under_it") {
+            return;
+        }
+        let (view, cx) = open_heavy(cx, 1);
+        let web = |at: gpui::Bounds<gpui::Pixels>| {
+            let (tx, _rx) = async_channel::unbounded();
+            let origin = crate::webview::Origin { machine: None, core: view.read_with(cx, |this, _| this.core.clone()) };
+            let mut p = crate::webview::WebPane::new("w".into(), "https://x.dev".into(), origin, tx);
+            p.set_bounds(at);
+            p
+        };
+        let (left, right) = (web(bounds(point(px(0.), px(0.)), size(px(300.), px(600.)))), web(bounds(point(px(700.), px(0.)), size(px(300.), px(600.)))));
+        let covered = |cx: &mut gpui::VisualTestContext| view.read_with(cx, |this, _| (this.web_pane_covered(&left), this.web_pane_covered(&right)));
+        assert_eq!(covered(cx), (false, false), "nothing open");
+        let note = serde_json::json!({ "kind": "toast", "notification": { "title": "Saved", "level": "info", "timeout": 60000 } });
+        cx.update(|window, cx| view.update(cx, |this, cx| this.open_overlay("note".into(), note, window, cx)));
+        view.update(cx, |this, _| this.toast_bounds.set(Some(bounds(point(px(640.), px(480.)), size(px(340.), px(100.))))));
+        assert_eq!(covered(cx), (false, true), "the toast covers only the pane under it");
+        cx.update(|window, cx| view.update(cx, |this, cx| this.open_overlay("menu".into(), serde_json::json!({ "kind": "popup", "mod": "heavy" }), window, cx)));
+        assert_eq!(covered(cx), (true, true), "a popup covers every web pane");
     }
 
     #[test]

@@ -142,6 +142,8 @@ pub struct WebPane {
     still: std::rc::Rc<RefCell<Option<std::sync::Arc<Image>>>>,
     /// A still was asked for and hasn't come yet.
     still_asked: bool,
+    /// Bumped on uncover: a still asked for under an older cover is dropped when it comes.
+    still_gen: std::rc::Rc<std::cell::Cell<u64>>,
 }
 
 impl WebPane {
@@ -162,6 +164,7 @@ impl WebPane {
             shown: false,
             still: Default::default(),
             still_asked: false,
+            still_gen: Default::default(),
         }
     }
 
@@ -169,6 +172,9 @@ impl WebPane {
     /// Uncovered: drops it. Returns the still to draw, if there is one.
     fn cover(&mut self, on: bool) -> Option<std::sync::Arc<Image>> {
         if !on {
+            if self.still_asked {
+                self.still_gen.set(self.still_gen.get() + 1);
+            }
             self.still_asked = false;
             self.still.borrow_mut().take();
             return None;
@@ -180,7 +186,7 @@ impl WebPane {
             self.still_asked = true;
             #[cfg(target_os = "macos")]
             if let Some(v) = &self.view {
-                take_still(v, self.still.clone(), self.id.clone(), self.events.clone());
+                take_still(v, self.still.clone(), self.still_gen.clone(), self.id.clone(), self.events.clone());
             }
         }
         None
@@ -224,6 +230,16 @@ impl WebPane {
     }
 
     /// Hides the view (pane off screen or under an overlay).
+    /// Where the page was last placed, in window coordinates.
+    pub fn bounds(&self) -> Option<Bounds<Pixels>> {
+        self.bounds
+    }
+
+    #[cfg(test)]
+    pub fn set_bounds(&mut self, bounds: Bounds<Pixels>) {
+        self.bounds = Some(bounds);
+    }
+
     pub fn hide(&mut self) {
         if self.visible {
             #[cfg(any(target_os = "macos", windows))]
@@ -327,12 +343,14 @@ fn holds_keyboard(_view: &wry::WebView, set: bool) -> bool {
 /// Asks WebKit for a picture of the page as it shows now; it lands in `slot` (as TIFF, which
 /// GPUI decodes) and the window hears of it through `Event::Still`.
 #[cfg(target_os = "macos")]
-fn take_still(view: &wry::WebView, slot: std::rc::Rc<RefCell<Option<std::sync::Arc<Image>>>>, id: String, events: async_channel::Sender<Event>) {
+fn take_still(view: &wry::WebView, slot: std::rc::Rc<RefCell<Option<std::sync::Arc<Image>>>>, generation: std::rc::Rc<std::cell::Cell<u64>>, id: String, events: async_channel::Sender<Event>) {
     use objc2::{msg_send, runtime::AnyObject};
     use wry::WebViewExtMacOS;
     let wk = view.webview();
+    let asked = generation.get();
     let done = block2::RcBlock::new(move |image: *mut AnyObject, _error: *mut AnyObject| {
-        if image.is_null() {
+        // Uncovered since it was asked for: a still kept now would show an old page next cover.
+        if image.is_null() || generation.get() != asked {
             return;
         }
         // SAFETY: `image` is the NSImage WebKit hands the completion handler, alive for the call.
