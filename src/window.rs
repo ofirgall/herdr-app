@@ -443,9 +443,10 @@ pub struct AppWindow {
     web_events: async_channel::Sender<crate::webview::Event>,
     overlays: Vec<Overlay>,
     toast_scroll: ScrollHandle,
-    /// Where the toast stack was last painted. Toasts sit in a corner, so they cover (freeze
-    /// to a still) only the web panes they overlap, not every one in the window.
-    toast_bounds: Rc<std::cell::Cell<Option<Bounds<Pixels>>>>,
+    /// Where each toast (by overlay id) was last painted. A web page draws above the app, so
+    /// a toast over a web pane is cut out of its page (`webview::element`'s holes) on macOS;
+    /// elsewhere it covers (freezes to a still) only the web panes it overlaps.
+    toast_rects: Rc<RefCell<HashMap<String, Bounds<Pixels>>>>,
     folders: BTreeMap<String, Found>,
     link_handlers: Rc<RefCell<crate::links::Handlers>>,
     failed_link_enrollments: HashSet<String>,
@@ -598,7 +599,7 @@ impl AppWindow {
             web_events,
             overlays: Vec::new(),
             toast_scroll: ScrollHandle::new(),
-            toast_bounds: Default::default(),
+            toast_rects: Default::default(),
             folders: mods::scan(&BTreeMap::new()),
             link_handlers: Rc::default(),
             failed_link_enrollments: HashSet::new(),
@@ -723,6 +724,7 @@ impl AppWindow {
                 let done = this.update_in(cx, |this, window, cx| match event {
                     crate::webview::Event::Focus(id) => this.focus_web(&id, window, cx),
                     crate::webview::Event::Still(_) => cx.notify(),
+                    crate::webview::Event::HoleClick(id, x, y) => this.click_toast_through(&id, x, y, window, cx),
                     crate::webview::Event::Title(id, title) => {
                         if let Some(p) = this.webs.borrow().get(&id) {
                             p.borrow_mut().title = title;
@@ -4432,6 +4434,7 @@ impl AppWindow {
                 self.win_drag = None;
             }
             self.bounds.borrow_mut().remove(&o.slot);
+            self.toast_rects.borrow_mut().remove(&o.id);
             self.remove_copy(&o.slot, window, cx);
             if o.layout.is_some() {
                 self.sync(window, cx);
@@ -5199,8 +5202,9 @@ impl AppWindow {
         let dim = settings::color_or_literal("dim");
         let id = id.to_owned();
         let bar = self.web_bar(&id, &pane, cx);
-        // Its own statement: a borrow left in `element`'s arguments would outlive into its borrow_mut.
+        // Their own statements: a borrow left in `element`'s arguments would outlive into its borrow_mut.
         let covered = self.web_pane_covered(&pane.borrow());
+        let holes = self.toast_holes(&pane.borrow());
         // The cursor trail slides to the bar's title when focus comes here, as it does
         // between terminals (the page itself draws over anything under it).
         let trail = has_focus.then(|| {
@@ -5220,19 +5224,54 @@ impl AppWindow {
                 move |this, _, window, cx| this.focus_web(&id, window, cx)
             }))
             .child(bar)
-            .child(div().flex_1().min_h_0().child(crate::webview::element(pane, has_focus, false, covered, fg, dim)))
+            .child(div().flex_1().min_h_0().child(crate::webview::element(pane, has_focus, false, covered, holes, fg, dim)))
             .children(trail)
             .into_any_element()
     }
 
     /// Whether something of the app's draws over this web pane (its page would draw over it):
-    /// a dialog, popup or window anywhere, a mod's card (`setWebCovered`), or a toast over it.
+    /// a dialog, popup or window anywhere, a mod's card (`setWebCovered`), or, where pages
+    /// can't have holes cut in them (`webview::HOLES`), a toast over it.
     fn web_pane_covered(&self, pane: &crate::webview::WebPane) -> bool {
         if self.web_covered || self.overlays.iter().any(|o| o.kind != OverlayKind::Toast) {
             return true;
         }
-        self.overlays.iter().any(|o| o.kind == OverlayKind::Toast)
-            && self.toast_bounds.get().zip(pane.bounds()).is_some_and(|(t, p)| t.intersects(&p))
+        !crate::webview::HOLES && !self.toast_overlaps(pane).is_empty()
+    }
+
+    /// The toasts over this web pane (window coordinates, clipped to it), by overlay id.
+    fn toast_overlaps(&self, pane: &crate::webview::WebPane) -> Vec<(String, Bounds<Pixels>)> {
+        let Some(p) = pane.bounds() else { return Vec::new() };
+        let rects = self.toast_rects.borrow();
+        self.overlays.iter().filter(|o| o.kind == OverlayKind::Toast)
+            .filter_map(|o| rects.get(&o.id).filter(|r| r.intersects(&p)).map(|r| (o.id.clone(), r.intersect(&p))))
+            .collect()
+    }
+
+    /// The holes to cut in this web pane's live page so the toasts over it show (`webview::HOLES`).
+    fn toast_holes(&self, pane: &crate::webview::WebPane) -> Vec<Bounds<Pixels>> {
+        if !crate::webview::HOLES {
+            return Vec::new();
+        }
+        self.toast_overlaps(pane).into_iter().map(|(_, r)| r).collect()
+    }
+
+    /// A click in a page's toast hole (`x`, `y`: in the page) is a click on that toast:
+    /// what its mod does on click (`notify`'s contract): run its action and close it.
+    fn click_toast_through(&mut self, pane: &str, x: f32, y: f32, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(p) = self.webs.borrow().get(pane).cloned() else { return };
+        let Some(origin) = p.borrow().bounds().map(|b| b.origin) else { return };
+        let at = point(origin.x + px(x), origin.y + px(y));
+        let hit = self.toast_overlaps(&p.borrow()).into_iter().find(|(_, r)| r.contains(&at)).map(|(id, _)| id);
+        let Some(id) = hit else { return };
+        let action = self.overlays.iter().find(|o| o.id == id)
+            .and_then(|o| self.copies.get(&o.slot))
+            .map(|c| c.inst.props.get("action").cloned().unwrap_or(Value::Null));
+        if let Some(name) = action.as_ref().and_then(|a| a.get("name")).and_then(Value::as_str).map(str::to_owned) {
+            let args = action.as_ref().and_then(|a| a.get("args")).cloned().unwrap_or_else(|| json!({}));
+            self.run(&name, args, window, cx);
+        }
+        self.close_overlay(&id, window, cx);
     }
 
     /// A web pane's bar: the page's title, and buttons to zoom the pane, reload
@@ -5583,7 +5622,17 @@ impl AppWindow {
                     cx.stop_propagation();
                 })))
                 .when(o.kind != OverlayKind::Window, |d| d.on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation()))
-                .child(content);
+                .child(content)
+                // Where the card is, for the web panes under it (`toast_rects`); a move redraws them.
+                .when(o.kind == OverlayKind::Toast, |d| {
+                    let rects = self.toast_rects.clone();
+                    let id = o.id.clone();
+                    d.relative().child(canvas(move |b, window, _| {
+                        if rects.borrow_mut().insert(id, b) != Some(b) {
+                            window.refresh();
+                        }
+                    }, |_, _, _, _| {}).absolute().inset_0())
+                });
             match o.kind {
                 OverlayKind::Window => windows.push(self.render_window(o, body, viewport, cx)),
                 OverlayKind::Dialog => overlays.push(
@@ -5643,11 +5692,6 @@ impl AppWindow {
         let (update_pill_slot, update_pill) = self.render_update_pill(cx).map(|body| OverlaySlot::new(body, None)).unzip();
         // The padding gives the cards' shadows room while keeping their positions.
         let shadow = px(16.0);
-        let has_toasts = !toasts.is_empty();
-        let toast_bounds = self.toast_bounds.clone();
-        if !has_toasts {
-            toast_bounds.set(None);
-        }
         windows.push(
             div().absolute().right(inset).bottom(inset)
                 .max_h((viewport.height - inset * 2.0).max(px(0.0)))
@@ -5661,13 +5705,6 @@ impl AppWindow {
                         .children(toasts.into_iter().rev()),
                 ))
                 .children(update_pill_slot)
-                // Measures the corner the toasts take, for `web_pane_covered`; a change redraws.
-                .when(has_toasts, |layer| layer.child(canvas(move |b, window, _| {
-                    if toast_bounds.get() != Some(b) {
-                        toast_bounds.set(Some(b));
-                        window.refresh();
-                    }
-                }, |_, _, _, _| {}).absolute().inset_0()))
                 .into_any_element(),
         );
         windows.extend(overlays);
@@ -7610,8 +7647,8 @@ mod tests {
         in_own_process("toast_covers_web_under_it");
     }
 
-    /// A toast in its corner freezes (turns to a still) only a web pane it overlaps: one
-    /// elsewhere keeps its live page. A popup still covers every web pane.
+    /// A toast over a web pane: on macOS it is cut out of the live page (a hole), elsewhere the
+    /// page turns to a still; a web pane it doesn't overlap is left alone. A popup covers them all.
     #[gpui::test]
     fn toast_covers_web_under_it(cx: &mut gpui::TestAppContext) {
         use gpui::{bounds, point, px, size};
@@ -7627,14 +7664,24 @@ mod tests {
             p
         };
         let (left, right) = (web(bounds(point(px(0.), px(0.)), size(px(300.), px(600.)))), web(bounds(point(px(700.), px(0.)), size(px(300.), px(600.)))));
-        let covered = |cx: &mut gpui::VisualTestContext| view.read_with(cx, |this, _| (this.web_pane_covered(&left), this.web_pane_covered(&right)));
-        assert_eq!(covered(cx), (false, false), "nothing open");
+        let state = |cx: &mut gpui::VisualTestContext| view.read_with(cx, |this, _| {
+            ((this.web_pane_covered(&left), this.web_pane_covered(&right)), (this.toast_holes(&left), this.toast_holes(&right)))
+        });
+        assert_eq!(state(cx), ((false, false), (vec![], vec![])), "nothing open");
         let note = serde_json::json!({ "kind": "toast", "notification": { "title": "Saved", "level": "info", "timeout": 60000 } });
         cx.update(|window, cx| view.update(cx, |this, cx| this.open_overlay("note".into(), note, window, cx)));
-        view.update(cx, |this, _| this.toast_bounds.set(Some(bounds(point(px(640.), px(480.)), size(px(340.), px(100.))))));
-        assert_eq!(covered(cx), (false, true), "the toast covers only the pane under it");
+        let card = bounds(point(px(640.), px(480.)), size(px(340.), px(100.)));
+        view.update(cx, |this, _| this.toast_rects.borrow_mut().insert("note".into(), card));
+        let under = bounds(point(px(700.), px(480.)), size(px(280.), px(100.)));
+        if crate::webview::HOLES {
+            assert_eq!(state(cx), ((false, false), (vec![], vec![under])), "the toast is cut out of the page under it, which stays live");
+        } else {
+            assert_eq!(state(cx), ((false, true), (vec![], vec![])), "the toast covers only the pane under it");
+        }
         cx.update(|window, cx| view.update(cx, |this, cx| this.open_overlay("menu".into(), serde_json::json!({ "kind": "popup", "mod": "heavy" }), window, cx)));
-        assert_eq!(covered(cx), (true, true), "a popup covers every web pane");
+        assert_eq!(state(cx).0, (true, true), "a popup covers every web pane");
+        cx.update(|window, cx| view.update(cx, |this, cx| this.close_overlay("note", window, cx)));
+        assert!(view.read_with(cx, |this, _| this.toast_rects.borrow().is_empty()), "a closed toast leaves no hole");
     }
 
     #[test]

@@ -108,6 +108,10 @@ pub fn open_in_browser(url: &str) {
     let _ = r;
 }
 
+/// Whether a toast over a live page can be cut out of it (a mask on the web view), so the
+/// page stays live under it. Elsewhere the page turns to a still (or hides) while one is over it.
+pub const HOLES: bool = cfg!(target_os = "macos");
+
 /// What a pane's web view asks of the window.
 pub enum Event {
     /// A click inside the page: make its pane the focused one.
@@ -116,6 +120,8 @@ pub enum Event {
     Title(String, String),
     /// A still of the page arrived (pane): draw it while the page is covered.
     Still(String),
+    /// A click in one of the page's holes (pane, x, y in the page): a click on the toast there.
+    HoleClick(String, f32, f32),
 }
 
 /// One pane's web view, made when the pane is first painted.
@@ -144,6 +150,10 @@ pub struct WebPane {
     still_asked: bool,
     /// Bumped on uncover: a still asked for under an older cover is dropped when it comes.
     still_gen: std::rc::Rc<std::cell::Cell<u64>>,
+    /// Toasts over the page (window coordinates): cut out of it, so they show while it stays live.
+    holes: Vec<Bounds<Pixels>>,
+    /// The bounds and holes the view's mask was last made for.
+    masked: Option<(Bounds<Pixels>, Vec<Bounds<Pixels>>)>,
 }
 
 impl WebPane {
@@ -165,6 +175,8 @@ impl WebPane {
             still: Default::default(),
             still_asked: false,
             still_gen: Default::default(),
+            holes: Vec::new(),
+            masked: None,
         }
     }
 
@@ -305,6 +317,14 @@ impl WebPane {
                 let _ = if focused { v.focus() } else { v.focus_parent() };
             }
             self.focused = focused;
+            let want = (bounds, self.holes.clone());
+            if self.masked.as_ref() != Some(&want) {
+                // No mask was ever made, and none is wanted: nothing to undo.
+                if self.masked.is_some() || !want.1.is_empty() {
+                    cut_holes(v, bounds, &want.1);
+                }
+                self.masked = Some(want);
+            }
         }
     }
 }
@@ -384,6 +404,78 @@ fn rect(b: Bounds<Pixels>) -> wry::Rect {
     }
 }
 
+/// Swallows the page's clicks inside `window.__herdrHoles` ([x, y, w, h] in the page, set by
+/// `cut_holes`), where a toast is cut out of it, and posts `hole:x,y` for the toast instead.
+const HOLE_GUARD: &str = "(()=>{const inHole=e=>(window.__herdrHoles||[]).some(([x,y,w,h])=>e.clientX>=x&&e.clientX<x+w&&e.clientY>=y&&e.clientY<y+h);\
+for(const t of['pointerdown','pointerup','mousedown','mouseup','click','dblclick','auxclick','contextmenu'])\
+addEventListener(t,e=>{if(!inHole(e))return;e.preventDefault();e.stopImmediatePropagation();\
+if(t==='click'){const i=window.ipc||window.webkit?.messageHandlers?.ipc;i?.postMessage('hole:'+e.clientX+','+e.clientY)}},true)})()";
+
+/// Cuts `holes` (window coordinates) out of the view, so the app's toasts under them show while
+/// the page stays live, and tells the page where they are (`HOLE_GUARD`). No holes: no mask.
+#[cfg(target_os = "macos")]
+fn cut_holes(view: &wry::WebView, bounds: Bounds<Pixels>, holes: &[Bounds<Pixels>]) {
+    use objc2::{msg_send, runtime::{AnyClass, AnyObject, Bool}};
+    use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
+    use std::ffi::c_void;
+    use wry::WebViewExtMacOS;
+    #[link(name = "CoreGraphics", kind = "framework")]
+    unsafe extern "C" {
+        fn CGPathCreateMutable() -> *mut c_void;
+        fn CGPathAddRect(path: *mut c_void, transform: *const c_void, rect: NSRect);
+        fn CGPathRelease(path: *mut c_void);
+    }
+    let local: Vec<[f32; 4]> = holes.iter().map(|h| [
+        f32::from(h.origin.x - bounds.origin.x), f32::from(h.origin.y - bounds.origin.y),
+        f32::from(h.size.width), f32::from(h.size.height),
+    ]).collect();
+    let _ = view.evaluate_script(&format!("window.__herdrHoles={}", serde_json::to_string(&local).unwrap_or_else(|_| "[]".into())));
+    let wk = view.webview();
+    // SAFETY: AppKit and Core Animation calls on the main thread, on the live web view's layer;
+    // the mask layer is retained by the layer it's set on, the path by the mask.
+    unsafe {
+        let _: () = msg_send![&*wk, setWantsLayer: true];
+        let layer: *mut AnyObject = msg_send![&*wk, layer];
+        if layer.is_null() {
+            return;
+        }
+        let (Some(transaction), Some(shape)) = (AnyClass::get(c"CATransaction"), AnyClass::get(c"CAShapeLayer")) else { return };
+        let _: () = msg_send![transaction, begin];
+        let _: () = msg_send![transaction, setDisableActions: true];
+        if local.is_empty() {
+            let _: () = msg_send![layer, setMask: std::ptr::null_mut::<AnyObject>()];
+        } else {
+            // Which way y runs in the layer: up, as on a Mac's screen, unless an odd number of
+            // the layers down to it are flipped (a flipped view's layer is).
+            let mut flips = 0;
+            let mut l = layer;
+            while !l.is_null() {
+                let flipped: Bool = msg_send![l, isGeometryFlipped];
+                flips += usize::from(flipped.as_bool());
+                l = msg_send![l, superlayer];
+            }
+            let down = flips % 2 == 1;
+            let lb: NSRect = msg_send![layer, bounds];
+            let mask: *mut AnyObject = msg_send![shape, layer];
+            let _: () = msg_send![mask, setFrame: lb];
+            let path = CGPathCreateMutable();
+            CGPathAddRect(path, std::ptr::null(), lb);
+            for [x, y, w, h] in &local {
+                let y = if down { *y as f64 } else { lb.size.height - *y as f64 - *h as f64 };
+                CGPathAddRect(path, std::ptr::null(), NSRect::new(NSPoint::new(lb.origin.x + *x as f64, lb.origin.y + y), NSSize::new(*w as f64, *h as f64)));
+            }
+            let _: () = msg_send![mask, setPath: path];
+            CGPathRelease(path);
+            let _: () = msg_send![mask, setFillRule: &*NSString::from_str("even-odd")];
+            let _: () = msg_send![layer, setMask: mask];
+        }
+        let _: () = msg_send![transaction, commit];
+    }
+}
+
+#[cfg(windows)]
+fn cut_holes(_view: &wry::WebView, _bounds: Bounds<Pixels>, _holes: &[Bounds<Pixels>]) {}
+
 const SCHEME: &str = "herdrfile";
 
 /// The url the web view loads: files through the `herdrfile` scheme.
@@ -435,6 +527,8 @@ fn build(id: &str, url: &str, origin: &Origin, bounds: Bounds<Pixels>, events: a
         .with_devtools(true)
         // a click in the page tells herdr its pane is the focused one, in its frames too
         // (where only WebKit's handler is defined, not `window.ipc`)
+        // a click where a toast is cut out of the page (`cut_holes`) goes to the toast, not the page
+        .with_initialization_script_for_main_only(HOLE_GUARD, false)
         .with_initialization_script_for_main_only(
             "addEventListener('mousedown',()=>{const i=window.ipc||window.webkit?.messageHandlers?.ipc||window.chrome?.webview;i?.postMessage('focus')},true)",
             false,
@@ -444,6 +538,10 @@ fn build(id: &str, url: &str, origin: &Origin, bounds: Bounds<Pixels>, events: a
         .with_ipc_handler(move |req| {
             if req.body() == "focus" {
                 let _ = events.try_send(Event::Focus(focus_id.clone()));
+            } else if let Some((x, y)) = req.body().strip_prefix("hole:").and_then(|p| p.split_once(','))
+                && let (Ok(x), Ok(y)) = (x.parse(), y.parse())
+            {
+                let _ = events.try_send(Event::HoleClick(focus_id.clone(), x, y));
             }
         })
         .with_document_title_changed_handler(move |title| {
@@ -526,8 +624,9 @@ fn read_there(core: &crate::hc::Core, machine: &str, path: &str) -> Result<Vec<u
 
 /// The pane: a box whose bounds the web view follows, or, where there is no
 /// web view, the url and a button to open it in the browser.
-pub fn element(pane: Rc<RefCell<WebPane>>, focused: bool, blocked: bool, covered: bool, fg: Hsla, dim: Hsla) -> AnyElement {
+pub fn element(pane: Rc<RefCell<WebPane>>, focused: bool, blocked: bool, covered: bool, holes: Vec<Bounds<Pixels>>, fg: Hsla, dim: Hsla) -> AnyElement {
     pane.borrow_mut().shown = !blocked;
+    pane.borrow_mut().holes = holes;
     // Covered by a card of the app's: its still, where there is one (else the live page, until
     // the still comes; without stills, as on Windows, the page hides).
     let still = pane.borrow_mut().cover(covered);
